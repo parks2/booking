@@ -1,0 +1,13 @@
+# Rust
+/target/
+server/target/
+
+# Node / React
+node_modules/
+web/dist/
+
+# Env & local data
+.env
+.env.*
+!.env.example
+data/
