@@ -7,6 +7,7 @@
 
 ## 문서
 
+- **서비스 기획서**: [docs/01-planning/02-service-plan.md](docs/01-planning/02-service-plan.md)
 - 방향성 토론 결론: [docs/01-planning/debate/00-conclusion.md](docs/01-planning/debate/00-conclusion.md)
 - 준비사항: [docs/01-planning/01-preparation-checklist.md](docs/01-planning/01-preparation-checklist.md)
 - 조사 자료: [docs/01-planning/research](docs/01-planning/research/)
