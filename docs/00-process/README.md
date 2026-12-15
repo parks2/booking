@@ -7,7 +7,7 @@
 | ① 기획 | 조사 자료 5건 | `docs/01-planning/research/` | ✅ 완료 |
 | | 방향성 토론(2라운드)과 결론 | `docs/01-planning/debate/` | ✅ 완료 |
 | | 준비사항 체크리스트 | `docs/01-planning/01-preparation-checklist.md` | ✅ 완료 |
-| | 기획서 (MVP 기능 명세, 사용자 여정) | `docs/01-planning/02-service-plan.md` | 📝 초안 — 검토 대기 |
-| ② 설계·분석 | 요구사항 명세, 정보구조(IA)·화면 흐름, ERD, API 명세, 시스템 구성도, 시퀀스(결제·발급·발송) | `docs/02-design/` | 대기 |
+| | 기획서 (MVP 기능 명세, 사용자 여정) | `docs/01-planning/02-service-plan.md` | ✅ 확정 (D1~D4) |
+| ② 설계·분석 | 요구사항 명세, 정보구조(IA)·화면 흐름, ERD, API 명세, 시스템 구성도, 시퀀스(결제·발급·발송) | `docs/02-design/` | 📝 초안 — 검토 대기 |
 | | 디자인 (브리프 → 시스템 → 와이어 → 시안 → 프로토타입) | `design/` | 대기 ([가이드](design-with-claude-code.md)) |
 | ③ 개발 | Rust 서버, React 웹(앱) | `server/`, `web/` | 대기 |

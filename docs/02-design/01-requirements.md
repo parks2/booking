@@ -86,7 +86,9 @@ stateDiagram-v2
   issuing --> issue_failed : 재시도 소진 (BR-22, 자동 부분취소)
   active --> used : 매장 사용 / 직원 확인 / 벤더 사용 동기화
   used --> active : 가맹점 당일 취소 (BR-46)
-  active --> cancelled : 7일 청약철회 (BR-40)
+  active --> refund_pending : 7일 청약철회 접수 (BR-40)
+  refund_pending --> cancelled : 벤더 취소 + PG 부분취소 완료
+  refund_pending --> used : 철회 중 벤더가 사용됨을 응답 (철회 불가)
   active --> expired : 만료일 경과 (BR-51)
   active --> refund_pending : 탈퇴·양수인 환불 신청 (BR-43)
   expired --> refund_pending : 만료 후 환불 신청 (BR-42)
