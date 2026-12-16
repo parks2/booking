@@ -1,0 +1,157 @@
+-- =====================================================================
+-- schema.sql 제약 검증 스크립트 — 빈 DB 에 schema.sql 적용 후 실행
+--   psql -d <db> -f schema.sql && psql -d <db> -f schema_checks.sql
+-- 각 시나리오는 PASS/FAIL 을 출력한다. 개발 단계에서 sqlx 테스트로 옮긴다.
+-- =====================================================================
+\set ON_ERROR_STOP 1
+SET client_min_messages = warning;
+
+CREATE TEMP TABLE check_results (no int, name text, result text);
+
+-- 기대: 오류 발생
+CREATE OR REPLACE FUNCTION pg_temp.expect_fail(p_no int, p_name text, p_sql text) RETURNS void AS $$
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+    SET CONSTRAINTS ALL IMMEDIATE;
+    INSERT INTO check_results VALUES (p_no, p_name, 'FAIL (통과되면 안 됨)');
+  EXCEPTION WHEN OTHERS THEN
+    INSERT INTO check_results VALUES (p_no, p_name, 'PASS — ' || left(regexp_replace(SQLERRM, '^new row for relation ', ''), 70));
+  END;
+  SET CONSTRAINTS ALL DEFERRED;
+END $$ LANGUAGE plpgsql;
+
+-- 기대: 성공
+CREATE OR REPLACE FUNCTION pg_temp.expect_ok(p_no int, p_name text, p_sql text) RETURNS void AS $$
+BEGIN
+  EXECUTE p_sql;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+  INSERT INTO check_results VALUES (p_no, p_name, 'PASS');
+EXCEPTION WHEN OTHERS THEN
+  INSERT INTO check_results VALUES (p_no, p_name, 'FAIL: ' || SQLERRM);
+END $$ LANGUAGE plpgsql;
+
+-- ---------- 기준 데이터 ----------
+INSERT INTO categories VALUES ('00000000-0000-0000-0000-0000000000c1','leisure','레저',0);
+INSERT INTO regions VALUES ('00000000-0000-0000-0000-0000000000b1','sokcho','속초',null);
+INSERT INTO merchants (id,name,business_no,region_id,address,commission_bps)
+  VALUES ('00000000-0000-0000-0000-0000000000a1','속초서핑','123-45-67890','00000000-0000-0000-0000-0000000000b1','속초시',1000);
+INSERT INTO admin_users (id,email,password_hash,totp_secret_enc,role) VALUES
+  ('00000000-0000-0000-0000-0000000000d1','fin1@x.kr','h','\x00','finance'),
+  ('00000000-0000-0000-0000-0000000000d2','fin2@x.kr','h','\x00','finance');
+INSERT INTO products (id,source,merchant_id,kind,category_id,brand,name,list_price,sale_price,valid_days,stock)
+  VALUES ('00000000-0000-0000-0000-0000000000b2','direct','00000000-0000-0000-0000-0000000000a1','voucher',
+          '00000000-0000-0000-0000-0000000000c1','속초서핑','강습',150000,120000,365,10);
+INSERT INTO orders (id,order_no,channel,buyer_name,buyer_phone_enc,buyer_phone_hash,buyer_phone_masked,purpose,subtotal,total,status,payment_due_at)
+  VALUES ('00000000-0000-0000-0000-0000000000b3','O1','b2c','홍길동','\x00','\x01','010-****-1234','gift',240000,240000,'paid',now());
+INSERT INTO order_items VALUES ('00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b3','00000000-0000-0000-0000-0000000000b2',120000,2,'강습',365);
+INSERT INTO order_recipients (id,order_id,name,phone_enc,phone_hash,phone_masked) VALUES
+  ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b3','엄마','\x00','\x02','010-****-5678'),
+  ('00000000-0000-0000-0000-0000000000e2','00000000-0000-0000-0000-0000000000b3','아빠','\x00','\x03','010-****-9999');
+INSERT INTO coupons (id,order_item_id,recipient_id,product_id,source,issuer_key,paid_amount,code_enc,code_hash,status,valid_until) VALUES
+  ('00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b2','direct','direct',120000,'\x00','\xaa','active','2027-12-31'),
+  ('00000000-0000-0000-0000-0000000000f2','00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000e2','00000000-0000-0000-0000-0000000000b2','direct','direct',120000,'\x00','\xbb','active','2027-12-31');
+
+-- ---------- 시나리오 ----------
+SELECT pg_temp.expect_fail(1, '직접 계약 상품을 교환권(금액권)으로 등록',
+ $q$INSERT INTO products (id,source,merchant_id,kind,category_id,brand,name,list_price,sale_price,valid_days)
+    VALUES (gen_random_uuid(),'direct','00000000-0000-0000-0000-0000000000a1','exchange','00000000-0000-0000-0000-0000000000c1','b','n',1,1,365)$q$);
+
+SELECT pg_temp.expect_fail(2, '유효기간 90일 미만 상품',
+ $q$INSERT INTO products (id,source,merchant_id,kind,category_id,brand,name,list_price,sale_price,valid_days)
+    VALUES (gen_random_uuid(),'direct','00000000-0000-0000-0000-0000000000a1','voucher','00000000-0000-0000-0000-0000000000c1','b','n',1,1,30)$q$);
+
+SELECT pg_temp.expect_fail(3, '주문 총액 ≠ 소계 - 할인',
+ $q$INSERT INTO orders (id,order_no,channel,buyer_phone_hash,buyer_phone_masked,purpose,subtotal,total,status,payment_due_at)
+    VALUES (gen_random_uuid(),'O9','b2c','\x01','m','self',1000,900,'pending_payment',now())$q$);
+
+SELECT pg_temp.expect_fail(4, 'B2B 후불 고객 등록 (1차는 선결제만, R-08)',
+ $q$INSERT INTO b2b_clients (id,name,business_no,contact_name,contact_email,payment_terms,contract_signed_at)
+    VALUES (gen_random_uuid(),'c','111','n','a@b.c','postpay',now())$q$);
+
+SELECT pg_temp.expect_fail(5, '쿠폰 금액 합계가 주문 총액 초과 (BR-08)',
+ $q$INSERT INTO order_recipients (id,order_id,phone_hash,phone_masked) VALUES ('00000000-0000-0000-0000-0000000000e3','00000000-0000-0000-0000-0000000000b3','\x04','m');
+    INSERT INTO coupons (id,order_item_id,recipient_id,product_id,source,issuer_key,paid_amount,status,valid_until)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000e3','00000000-0000-0000-0000-0000000000b2','direct','direct',1,'issuing','2027-12-31')$q$);
+
+SELECT pg_temp.expect_ok(6, '서로 다른 발행자의 같은 쿠폰번호 허용 (R-14)',
+ $q$UPDATE coupons SET issuer_key='vendor:giftishow', code_hash='\xaa' WHERE id='00000000-0000-0000-0000-0000000000f2'$q$);
+SELECT pg_temp.expect_fail(7, '같은 발행자의 쿠폰번호 중복',
+ $q$UPDATE coupons SET issuer_key='direct' WHERE id='00000000-0000-0000-0000-0000000000f2'$q$);
+
+SELECT pg_temp.expect_fail(8, '활성 쿠폰인데 쿠폰번호 없음',
+ $q$UPDATE coupons SET code_hash=NULL WHERE id='00000000-0000-0000-0000-0000000000f1'$q$);
+
+SELECT pg_temp.expect_fail(9, '재발송 6회째 (BR-29)',
+ $q$UPDATE coupons SET resend_count=6 WHERE id='00000000-0000-0000-0000-0000000000f1'$q$);
+
+SELECT pg_temp.expect_ok(10, '계좌 환불 신청 (만료 후 90%)',
+ $q$INSERT INTO refunds (id,coupon_id,order_id,kind,method,requester_type,base_amount,refund_rate_bps,refund_amount,vendor_cancel,status,bank_code,account_enc,account_holder)
+    VALUES ('00000000-0000-0000-0000-00000000aa01','00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000b3','after_expiry','bank_transfer','recipient',120000,9500,114000,'not_required','requested','004','\x00','엄마')$q$);
+
+SELECT pg_temp.expect_fail(11, '같은 쿠폰에 진행 중인 환불 2건',
+ $q$INSERT INTO refunds (id,coupon_id,order_id,kind,method,requester_type,base_amount,refund_rate_bps,refund_amount,vendor_cancel,status,bank_code,account_enc,account_holder)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000b3','after_expiry','bank_transfer','buyer',120000,9500,114000,'not_required','requested','004','\x00','홍')$q$);
+
+SELECT pg_temp.expect_fail(12, '예금주 확인 없이 계좌 환불 완료 (R-21)',
+ $q$UPDATE refunds SET status='completed', approved_by='00000000-0000-0000-0000-0000000000d1', paid_by='00000000-0000-0000-0000-0000000000d2'
+    WHERE id='00000000-0000-0000-0000-00000000aa01'$q$);
+
+SELECT pg_temp.expect_fail(13, '10만원 이상 환불을 같은 사람이 승인·지급 (R-21)',
+ $q$UPDATE refunds SET status='completed', holder_verified_at=now(), approved_by='00000000-0000-0000-0000-0000000000d1', paid_by='00000000-0000-0000-0000-0000000000d1'
+    WHERE id='00000000-0000-0000-0000-00000000aa01'$q$);
+
+SELECT pg_temp.expect_ok(14, '지급 완료 후 계좌번호 파기 (R-05)',
+ $q$UPDATE refunds SET status='completed', holder_verified_at=now(), approved_by='00000000-0000-0000-0000-0000000000d1',
+    paid_by='00000000-0000-0000-0000-0000000000d2', account_enc=NULL, account_purged_at=now()
+    WHERE id='00000000-0000-0000-0000-00000000aa01'$q$);
+
+SELECT pg_temp.expect_fail(15, 'PG 취소 환불에 멱등키 없음',
+ $q$INSERT INTO refunds (id,coupon_id,order_id,kind,method,requester_type,base_amount,refund_rate_bps,refund_amount,vendor_cancel,status)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000f2','00000000-0000-0000-0000-0000000000b3','withdrawal_7d','pg_cancel','buyer',120000,10000,120000,'pending','requested')$q$);
+
+SELECT pg_temp.expect_ok(16, '구매자 번호 파기 (R-05)',
+ $q$UPDATE orders SET buyer_phone_enc=NULL, buyer_name=NULL, buyer_pii_purged_at=now() WHERE id='00000000-0000-0000-0000-0000000000b3'$q$);
+
+SELECT pg_temp.expect_fail(17, '탈퇴 회원인데 개인정보 남음 (R-19 익명화)',
+ $q$INSERT INTO users (id,kakao_id,name,status) VALUES (gen_random_uuid(),'k1','이름','withdrawn')$q$);
+
+SELECT pg_temp.expect_fail(18, '쿠폰 이력 수정 (append-only, R-23)',
+ $q$INSERT INTO coupon_events (coupon_id,to_status,actor_type) VALUES ('00000000-0000-0000-0000-0000000000f1','active','system');
+    UPDATE coupon_events SET to_status='used'$q$);
+
+SELECT pg_temp.expect_fail(19, '금전 원장 삭제 (append-only)',
+ $q$INSERT INTO ledger_entries (coupon_id,order_id,entry_type,amount) VALUES ('00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000b3','sale',120000);
+    DELETE FROM ledger_entries$q$);
+
+SELECT pg_temp.expect_fail(20, '수신자 만료 통지 같은 회차 2번 (R-11)',
+ $q$INSERT INTO expiry_notices (id,audience,coupon_id,phone_hash,valid_until,seq,status) VALUES
+    (gen_random_uuid(),'recipient','00000000-0000-0000-0000-0000000000f1','\x02','2027-12-31',1,'pending'),
+    (gen_random_uuid(),'recipient','00000000-0000-0000-0000-0000000000f1','\x02','2027-12-31',1,'pending')$q$);
+
+SELECT pg_temp.expect_ok(21, '연장 후 새 만료일 기준 통지 회차 허용',
+ $q$INSERT INTO expiry_notices (id,audience,coupon_id,phone_hash,valid_until,seq,status) VALUES
+    (gen_random_uuid(),'recipient','00000000-0000-0000-0000-0000000000f1','\x02','2027-12-31',1,'sent'),
+    (gen_random_uuid(),'recipient','00000000-0000-0000-0000-0000000000f1','\x02','2028-03-31',1,'pending')$q$);
+
+SELECT pg_temp.expect_ok(22, '같은 멱등키라도 요청 주체가 다르면 별개 (R-12)',
+ $q$INSERT INTO idempotency_keys (scope,principal,key,request_hash,expires_at) VALUES
+    ('orders.create','phone:aa','k-1','\x01',now()+interval '1 day'),
+    ('orders.create','phone:bb','k-1','\x02',now()+interval '1 day')$q$);
+
+SELECT pg_temp.expect_fail(23, '같은 가맹점 정산 기간 중복',
+ $q$INSERT INTO merchant_settlements VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000a1','2027-01-01','2027-01-31',1,1000,100,900,'draft',null,now());
+    INSERT INTO merchant_settlements VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000a1','2027-01-20','2027-02-19',1,1000,100,900,'draft',null,now())$q$);
+
+SELECT pg_temp.expect_fail(24, '연장 대기 중인 건이 2개',
+ $q$INSERT INTO coupon_extensions (id,coupon_id,requested_by,old_valid_until,new_valid_until,status) VALUES
+    (gen_random_uuid(),'00000000-0000-0000-0000-0000000000f2','recipient','2027-12-31','2028-03-31','pending_vendor'),
+    (gen_random_uuid(),'00000000-0000-0000-0000-0000000000f2','buyer','2027-12-31','2028-03-31','pending_vendor')$q$);
+
+SELECT pg_temp.expect_fail(25, '쿠폰 페이지에 제휴 카드 노출 기록 (R-25, 자문 전 금지)',
+ $q$INSERT INTO affiliate_clicks (partner,placement) VALUES ('agoda','coupon_page')$q$);
+
+-- ---------- 결과 ----------
+SELECT no AS "#", name AS "시나리오", result AS "결과" FROM check_results ORDER BY no;
+SELECT count(*) FILTER (WHERE result LIKE 'PASS%') AS pass, count(*) FILTER (WHERE result NOT LIKE 'PASS%') AS fail FROM check_results;
