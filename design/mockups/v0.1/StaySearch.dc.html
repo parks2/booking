@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>숙소 검색 결과</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1200px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<header style="position: sticky; top: 0; background: #FFFFFF; border-bottom: 1px solid #E7E1D8; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 4px">
+<a href="Home.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<button style="flex: 1; height: 44px; border: 0; border-radius: 12px; background: #F3EFE8; text-align: left; padding: 0 14px; font: 500 15px 'Noto Sans KR', sans-serif; color: #1C1B19">속초 · 12.20–12.21 · 성인 2</button>
+</div>
+<div role="tablist" aria-label="검색 결과 종류" style="display: flex; gap: 6px; padding: 0 4px">
+<button role="tab" aria-selected="true" style="height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: #1C1B19; color: #FFFFFF; font: 700 14px 'Noto Sans KR', sans-serif">숙소 48</button>
+<button role="tab" aria-selected="false" style="height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #E7E1D8; background: #FFFFFF; color: #1C1B19; font: 500 14px 'Noto Sans KR', sans-serif">렌터카 12</button>
+<button role="tab" aria-selected="false" style="height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #E7E1D8; background: #FFFFFF; color: #1C1B19; font: 500 14px 'Noto Sans KR', sans-serif">쿠폰 31</button>
+</div>
+</header>
+
+<div style="display: flex; gap: 8px; padding: 12px 16px; overflow: hidden">
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19; display: flex; align-items: center; gap: 4px; flex-shrink: 0">추천순 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1.5px solid {{primary}}; background: {{primarySoft}}; font: 700 13px 'Noto Sans KR', sans-serif; color: {{primaryInk}}; flex-shrink: 0">무료취소</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19; flex-shrink: 0">바다 전망</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19; flex-shrink: 0">가격</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19; flex-shrink: 0">주차</button>
+</div>
+<p style="margin: 0 20px 10px; font-size: 13px; color: #5C5852">모든 가격은 <b style="color: #1C1B19">1박 총액(세금·수수료 포함)</b>이에요</p>
+
+<div style="display: flex; flex-direction: column; gap: 16px; padding: 0 16px">
+<a href="StayDetail.dc.html" style="display: flex; flex-direction: column; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; overflow: hidden; text-decoration: none; color: #1C1B19">
+<div data-picture-slot style="width: 100%; height: 170px; background: #EAE4DA; font-size: 12px; color: #5C5852; display: flex; align-items: center; justify-content: center">숙소 사진</div>
+<div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 17px; font-weight: 700">속초 바다뷰 호텔</span><span style="font-size: 14px; font-weight: 700; white-space: nowrap">★ 4.7 <span style="font-weight: 400; color: #5C5852">(1,204)</span></span></div>
+<span style="font-size: 13px; color: #5C5852">속초해수욕장 도보 3분 · 호텔</span>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 4px">
+<span style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: {{primaryInk}}; font-weight: 700">12.19까지 무료취소</span><span style="font-size: 13px; color: #9A4318; font-weight: 700">남은 객실 2</span></span>
+<span style="text-align: right"><span style="display: block; font-size: 13px; color: #5C5852; text-decoration: line-through">142,000원</span><b style="font-size: 20px">128,000원</b></span>
+</div>
+<span style="font-size: 13px; color: #5C5852; border-top: 1px dashed #E7E1D8; padding-top: 8px; margin-top: 4px">이 근처 쿠폰 6개 · 서핑, 대게, 카페</span>
+</div>
+</a>
+
+<a href="StayDetail.dc.html" style="display: flex; flex-direction: column; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; overflow: hidden; text-decoration: none; color: #1C1B19">
+<div data-picture-slot style="width: 100%; height: 170px; background: #EAE4DA; font-size: 12px; color: #5C5852; display: flex; align-items: center; justify-content: center">숙소 사진</div>
+<div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 17px; font-weight: 700">영랑호 리조트</span><span style="font-size: 14px; font-weight: 700; white-space: nowrap">★ 4.5 <span style="font-weight: 400; color: #5C5852">(862)</span></span></div>
+<span style="font-size: 13px; color: #5C5852">영랑호 앞 · 리조트 · 주차 무료</span>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 4px">
+<span style="font-size: 13px; color: #5C5852; font-weight: 500">취소 수수료 있음</span>
+<b style="font-size: 20px">96,000원</b>
+</div>
+</div>
+</a>
+
+<a href="#" style="display: flex; gap: 12px; align-items: center; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 12px; text-decoration: none; color: #1C1B19">
+<div data-picture-slot style="width: 72px; height: 72px; flex-shrink: 0; border-radius: 12px; background: #EAE4DA; font-size: 10px; color: #5C5852; display: flex; align-items: center; justify-content: center">사진</div>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 15px; font-weight: 700">속초 한옥 게스트하우스</span><span style="font-size: 13px; color: #5C5852">★ 4.8 · 중앙시장 5분</span><span style="font-size: 13px; color: {{primaryInk}}; font-weight: 700">무료취소</span></span>
+<b style="font-size: 17px">72,000원</b>
+</a>
+</div>
+
+<button style="position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: #1C1B19; color: #FFFFFF; font: 700 14px 'Noto Sans KR', sans-serif; display: flex; align-items: center; gap: 6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"></path><path d="M9 4v14M15 6v14"></path></svg>지도로 보기</button>
+
+<nav aria-label="주요 메뉴" style="position: absolute; left: 0; right: 0; bottom: 0; height: 72px; padding-bottom: 8px; box-sizing: border-box; background: #FFFFFF; border-top: 1px solid #E7E1D8; display: flex"><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg>홈</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: {{primary}}; font-size: 11px; font-weight: 700" aria-current="page"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>예약</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"></path><path d="M14 6v12" stroke-dasharray="2 2"></path></svg>쿠폰·선물</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 8h8M8 12h8M8 16h5"></path></svg>내 이용권</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>마이</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":390,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>

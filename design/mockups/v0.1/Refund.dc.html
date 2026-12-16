@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>취소·환불</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1200px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<header style="display: flex; align-items: center; gap: 4px; padding: 8px 12px; background: #FFFFFF; border-bottom: 1px solid #E7E1D8">
+<a href="MyTrips.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; font-size: 18px; font-weight: 800">취소·환불</h1>
+</header>
+
+<div style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 13px; font-weight: 700; color: #5C5852">취소할 상품 선택 · 예약과 쿠폰은 따로 취소돼요</span>
+<label style="display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; border: 2px solid {{primary}}">
+<input type="checkbox" checked style="width: 22px; height: 22px; accent-color: {{primary}}">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><b style="font-size: 15px">서핑 강습 · 엄마</b><span style="font-size: 13px; color: {{primaryInk}}; font-weight: 700">12.24까지 전액 취소</span></span>
+<b style="font-size: 15px">45,000원</b>
+</label>
+<label style="display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; border: 1px solid #E7E1D8; background: #FBF8F3">
+<input type="checkbox" disabled style="width: 22px; height: 22px">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><b style="font-size: 15px; color: #5C5852">서핑 강습 · 아빠</b><span style="font-size: 13px; color: #4A4640">이미 사용해서 취소할 수 없어요</span></span>
+</label>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 20px 16px; display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center">
+<span style="font-size: 14px; color: #5C5852">돌려받을 금액</span>
+<b style="font-size: 32px; letter-spacing: -0.5px">45,000원</b>
+<span style="font-size: 14px; color: #1C1B19">결제한 신한카드로 · 영업일 3~5일</span>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 13px; font-weight: 700; color: #5C5852">신청 후 이렇게 진행돼요</span>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0">
+<li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: {{primary}}; color: #FFFFFF; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center">1</span><span style="width: 2px; height: 22px; background: #E7E1D8"></span></span><span style="font-size: 15px; padding-top: 1px"><b>취소 접수</b> <span style="color: #5C5852">· 바로</span></span></li>
+<li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: #E7E1D8; color: #1C1B19; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center">2</span><span style="width: 2px; height: 22px; background: #E7E1D8"></span></span><span style="font-size: 15px; padding-top: 1px"><b>쿠폰 사용 중지 확인</b> <span style="color: #5C5852">· 보통 몇 초</span></span></li>
+<li style="display: flex; gap: 12px"><span style="width: 24px; height: 24px; border-radius: 999px; background: #E7E1D8; color: #1C1B19; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">3</span><span style="font-size: 15px; padding-top: 1px"><b>카드 결제 취소</b> <span style="color: #5C5852">· 알림으로 알려드려요</span></span></li>
+</ol>
+<span style="font-size: 13px; color: #5C5852; line-height: 1.6; background: #F3EFE8; border-radius: 12px; padding: 10px 12px">받는 분(엄마)에게 "선물이 취소되었어요" 문자가 가요. 원하지 않으면 미리 말씀해 주세요.</span>
+</section>
+
+<details style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 14px 16px; font-size: 14px; line-height: 1.6">
+<summary style="font-size: 15px; font-weight: 700; min-height: 28px">기간이 지난 쿠폰은 어떻게 환불받나요?</summary>
+<span style="color: #5C5852">유효기간이 지난 쿠폰은 5만원 이하 90%, 5만원 초과 95%를 계좌로 돌려드려요. 쿠폰 화면의 [환불 신청]에서 휴대폰 인증 후 계좌만 입력하면 돼요.</span>
+</details>
+</div>
+
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 20px; background: #FFFFFF; border-top: 1px solid #E7E1D8">
+<button style="width: 100%; height: 56px; border: 0; border-radius: 14px; background: #1C1B19; color: #FFFFFF; font: 800 17px 'Noto Sans KR', sans-serif">45,000원 취소 신청</button>
+</div>
+
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":390,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>

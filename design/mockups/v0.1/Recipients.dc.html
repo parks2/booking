@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>선물 받는 분 입력</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1200px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<header style="display: flex; align-items: center; gap: 4px; padding: 8px 12px; background: #FFFFFF; border-bottom: 1px solid #E7E1D8">
+<a href="Product.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; font-size: 18px; font-weight: 800; flex: 1">선물하기</h1>
+<span style="font-size: 13px; color: #5C5852; padding-right: 8px">1 / 2 단계</span>
+</header>
+
+<section style="padding: 18px 20px 0; display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-size: 21px; font-weight: 800">누구에게 보낼까요?</h2>
+<span style="font-size: 14px; color: #5C5852">받는 분은 가입 없이 문자 링크로 바로 써요 · 최대 50명</span>
+</section>
+
+<section style="margin: 16px 16px 0; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: #5C5852">휴대폰 번호 — 여러 개를 한 번에 붙여 넣어도 돼요
+<textarea rows="2" style="border: 1.5px solid {{primary}}; border-radius: 12px; padding: 12px 14px; font: 400 16px/1.5 'Noto Sans KR', sans-serif; color: #1C1B19; resize: none">010-8765-4321, 010-5555-</textarea></label>
+<div style="display: flex; gap: 8px">
+<button style="flex: 1; height: 44px; border: 1px solid #D9D2C7; border-radius: 12px; background: #FFFFFF; font: 500 14px 'Noto Sans KR', sans-serif; color: #1C1B19; display: flex; align-items: center; justify-content: center; gap: 6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>연락처에서 선택</button>
+<button style="flex: 1; height: 44px; border: 1px solid #D9D2C7; border-radius: 12px; background: #FFFFFF; font: 500 14px 'Noto Sans KR', sans-serif; color: #1C1B19">최근 보낸 사람</button>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<li style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 6px 0 14px; border-radius: 12px; background: {{primarySoft}}"><span style="flex: 1; font-size: 15px"><b>엄마</b> · 010-1234-5678</span><button aria-label="엄마 삭제" style="width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></li>
+<li style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 6px 0 14px; border-radius: 12px; background: {{primarySoft}}"><span style="flex: 1; font-size: 15px"><b>아빠</b> · 010-8765-4321</span><button aria-label="아빠 삭제" style="width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></li>
+<li style="display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 6px 6px 14px; border-radius: 12px; background: #FBE9E7"><span style="flex: 1; font-size: 14px; color: #A3261B; line-height: 1.4"><b>010-5555-</b><br>번호가 짧아요. 확인해 주세요</span><button aria-label="잘못된 번호 삭제" style="width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#A3261B" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></li>
+</ul>
+</section>
+
+<section style="margin: 16px 16px 0; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 800">메시지 카드</h2>
+<div style="display: flex; gap: 8px">
+<button aria-pressed="true" style="width: 72px; height: 72px; border-radius: 14px; border: 2px solid {{primary}}; background: #FDEEE4; font: 700 13px 'Noto Sans KR', sans-serif; color: #9A4318">고마워요</button>
+<button aria-pressed="false" style="width: 72px; height: 72px; border-radius: 14px; border: 1px solid #E7E1D8; background: {{primarySoft}}; font: 700 13px 'Noto Sans KR', sans-serif; color: {{primaryInk}}">생일 축하</button>
+<button aria-pressed="false" style="width: 72px; height: 72px; border-radius: 14px; border: 1px solid #E7E1D8; background: #E8EEF8; font: 700 13px 'Noto Sans KR', sans-serif; color: #2B4C86">좋은 여행</button>
+<button aria-pressed="false" style="width: 72px; height: 72px; border-radius: 14px; border: 1px solid #E7E1D8; background: #F3EFE8; font: 700 13px 'Noto Sans KR', sans-serif; color: #4A4640">응원해요</button>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: #5C5852">보내는 사람<input type="text" value="민지" style="height: 48px; border: 1px solid #D9D2C7; border-radius: 12px; padding: 0 14px; font: 400 16px 'Noto Sans KR', sans-serif; color: #1C1B19"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: #5C5852">메시지 (200자)<textarea rows="3" style="border: 1px solid #D9D2C7; border-radius: 12px; padding: 12px 14px; font: 400 16px/1.5 'Noto Sans KR', sans-serif; color: #1C1B19; resize: none">엄마 아빠, 바다 보고 오세요. 항상 고마워요!</textarea></label>
+</section>
+
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 20px; background: #FFFFFF; border-top: 1px solid #E7E1D8; display: flex; align-items: center; gap: 12px">
+<span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 12px; color: #5C5852">2명 × 45,000원</span><b style="font-size: 20px">90,000원</b></span>
+<a href="Checkout.dc.html" style="height: 52px; padding: 0 28px; border-radius: 14px; background: {{primary}}; color: #FFFFFF; font-size: 17px; font-weight: 700; display: flex; align-items: center; text-decoration: none">다음</a>
+</div>
+
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":390,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>
