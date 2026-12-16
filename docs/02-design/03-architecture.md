@@ -1,5 +1,7 @@
 # 03. 시스템 아키텍처
 
+> **v1.1**: 설계 검토 반영 — 결제 복구(R-01), outbox 펜싱·토픽 정책(R-09), 환불 체인(R-03), 벤더 동기화 확대(R-04·15), 파기 작업(R-05), 범위 조정(OTel 제외, 벤더 mock).
+
 ## 1. 구성도
 
 ```mermaid
@@ -24,7 +26,7 @@ flowchart TB
 
   subgraph Ext["외부 서비스"]
     TOSS["토스페이먼츠"]
-    SOLAPI["솔라피<br/>(알림톡·LMS·MMS)"]
+    SOLAPI["솔라피<br/>(알림톡·LMS)"]
     VENDOR["쿠폰 벤더 API<br/>(기프티쇼 비즈 등)"]
     KAKAO["카카오 로그인 / 지도"]
     AFF["어필리에이트<br/>(Agoda 등, 링크만)"]
@@ -46,25 +48,29 @@ flowchart TB
 ```
 
 **원칙**
-- 외부 연동 중 **사용자가 응답을 기다려야 하는 것은 결제 승인뿐**이다. 나머지(발급, 발송, 취소 보상)는 모두 worker가 outbox를 통해 비동기로 처리한다. 그래서 벤더나 문자 발송사에 장애가 나도 결제와 주문은 영향을 받지 않는다.
+- 외부 연동 중 **사용자가 응답을 기다려야 하는 것은 결제 승인과 환불 신청·승인 때의 벤더 상태 조회뿐**이다. 나머지(발급, 발송, 취소 보상)는 모두 worker가 outbox를 통해 비동기로 처리한다. 그래서 벤더나 문자 발송사에 장애가 나도 결제와 주문은 영향을 받지 않는다.
 - api와 worker는 **같은 Cargo workspace의 서로 다른 바이너리**다. 도메인 로직과 DB 접근 코드는 공유한다.
 
 ## 2. worker 작업 목록
 
 | 종류 | 이름 | 주기·트리거 | 설명 |
 |---|---|---|---|
-| outbox | `coupon.issue` | 결제 확정 시 | 벤더 발급 또는 직접 쿠폰 활성화 → 링크 토큰 생성 → `notification.send` 적재 |
-| outbox | `notification.send` | 발급, 재발송, 통지 시 | 솔라피 발송(알림톡 → LMS 대체) |
-| outbox | `payment.cancel` | 청약철회, 발급 실패 시 | 토스 부분취소(멱등키 사용) |
-| outbox | `vendor.cancel` / `vendor.extend` | 철회, 연장 시 | 벤더 API 호출 |
-| 스케줄 | `orders.expire_pending` | 1분 | 미결제 주문 만료, 재고 복원 |
+| outbox | `coupon.issue` | 결제 확정 시 | 벤더 발급 또는 직접 쿠폰 활성화 → `notification.send` 적재 (링크 토큰은 발송 시 계산) |
+| outbox | `notification.send` | 발급, 재발송, 통지 시 | `sending` + 요청 ID 커밋 → 솔라피 발송(알림톡 → LMS 대체) |
+| outbox | `vendor.cancel` | 철회·환불 시 | 벤더 취소. **성공 핸들러만** `payment.cancel`을 적재한다 |
+| outbox | `payment.cancel` | 벤더 취소 성공, 직접 쿠폰 철회, 발급 실패 시 | `payments` 행 `FOR UPDATE` → 토스 부분취소(`refunds.pg_idempotency_key`) → 원장 기록 |
+| outbox | `vendor.extend` | 연장 시 | 벤더 연장 → 성공하면 `valid_until` 반영, 만료 통지 재예약 |
+| 스케줄 | `payments.recover` | 1분 | 1분 넘게 `confirming`인 결제에 `recover_payment` 실행 |
+| 스케줄 | `orders.expire_pending` | 1분 | 미결제 주문 만료(**PG 조회 후**), 재고 복원 |
+| 스케줄 | `refunds.sla_alert` | 매시 | 철회 접수 후 2영업일이 지난 미완료 환불을 운영자 큐에 경보 |
 | 스케줄 | `notifications.reconcile` | 5분 | 접수 후 10분이 지나도 결과가 없는 메시지를 발송사에 조회 |
-| 스케줄 | `coupons.expiry_notice` | 매일 10:00 KST | D-30, D-7, D-1 통지를 `expiry_notices`에 적재하고 발송 |
+| 스케줄 | `coupons.expiry_notice` | 매일 10:00 KST (+ 15:00 재시도) | 범위 조회로 밀린 회차까지 `expiry_notices`에 적재. 받는 분은 쿠폰 단위, 구매자는 주문 단위, `phone_hash` 중복 제거, 08~21시만 |
 | 스케줄 | `coupons.expire` | 매일 00:05 KST | 만료일이 지난 `active` 쿠폰을 `expired`로 변경 |
 | 스케줄 | `vendor.sync_catalog` | 매일 04:00 | 벤더 상품, 가격, 판매 중지 동기화 |
-| 스케줄 | `vendor.sync_coupon_status` | 매일 03:00 | 활성 벤더 쿠폰의 사용 여부 동기화(BR-47) |
-| 스케줄 | `pii.purge` | 매일 02:00 | 받는 분 번호 암호문과 지급 완료된 계좌 정보 파기 |
-| 스케줄 | `reconcile.payments` | 매일 06:00 | 결제, 쿠폰, 취소 금액을 대사하고 불일치를 리포트 |
+| 스케줄 | `vendor.sync_coupon_status` | 매일 03:00 + 요청 시 | `active`, `expired`, `refund_pending` 벤더 쿠폰 동기화. 쿠폰 페이지에서 5분 TTL이 지나면 비동기 갱신(BR-47) |
+| 스케줄 | `pii.purge` | 매일 02:00 | 04 §4 매트릭스에 따라 파기(받는 분·비회원 구매자 번호, 지급 완료 계좌, B2B 행, 알림 변수, 멱등 응답, 웹훅 원문) |
+| 스케줄 | `reconcile.payments` | 매일 06:00 | **원장 기준**으로 토스 거래 내역, 쿠폰, 환불을 대사. 어드민 밖에서 일어난 취소(웹훅)는 불일치로 표시 |
+| 스케줄 | `ledger.liability_report` | 매월 1일 | 전월 말 미사용 잔액(부채) 리포트 생성(BR-56) |
 
 **outbox 처리 방식** — 아래 쿼리로 작업을 가져온다.
 
@@ -77,11 +83,36 @@ UPDATE outbox o SET status = 'running', locked_until = now() + interval '5 min',
 FROM job WHERE o.id = job.id RETURNING o.*;
 ```
 
-- 성공하면 `done`으로 바꾼다.
+- 성공하면 `UPDATE outbox SET status='done' WHERE id=$1 AND attempts=$2 AND status='running'`으로 바꾼다. **영향받은 행이 0이면** 잠금이 만료돼 다른 워커가 가져간 것이므로 결과를 버린다(펜싱, R-09). 외부 호출은 모두 멱등키를 쓰므로 두 번 실행돼도 안전하다.
 - 실패하면 `pending`으로 되돌리고 `next_run_at = now() + 2^attempts × 30초(최대 1시간)`로 다시 예약한다.
-- 시도 횟수가 상한을 넘으면 `dead`로 바꾼다.
+- 시도 횟수가 토픽의 `max_attempts`를 넘으면 `dead`로 바꾸고 `on_dead`를 실행한다.
+- payload에는 ID만 담는다(번호, 쿠폰번호, 토큰 없음).
 - `locked_until`이 지난 `running` 작업은 워커가 죽은 것으로 보고 다시 `pending`으로 돌린다.
 - 스케줄 작업은 PostgreSQL advisory lock으로 한 번에 한 인스턴스만 실행한다.
+
+**토픽별 정책** (`max_attempts`는 DB 기본값 없이 적재할 때 반드시 넣는다)
+
+| 토픽 | max_attempts | on_dead |
+|---|---|---|
+| `coupon.issue` | 8 (~1시간) | 쿠폰 `issue_failed` → `refunds(issue_failed)` → `payment.cancel` 적재 → 구매자 알림 |
+| `notification.send` | 3 | 알림 `failed` → 운영자 발송 실패 큐 |
+| `vendor.cancel` | 6 | `refunds.vendor_cancel=failed_error`, `status=needs_review` |
+| `payment.cancel` | 8 | `refunds.status=needs_review` + 긴급 경보(돈이 안 나간 상태) |
+| `vendor.extend` | 6 | `coupon_extensions.status=rejected` → 요청자에게 실패 안내 |
+
+**결제 복구 함수 `recover_payment(orderNo)`** (R-01, 시퀀스 S9)
+
+```
+BEGIN; SELECT … FROM orders WHERE order_no=$1 FOR UPDATE;
+  payments.status가 confirming이 아니면 → 끝 (이미 처리됨)
+  토스 GET /v1/payments/orders/{orderNo} 조회
+    DONE      → payments=approved, orders=paid, coupons(issuing)·outbox·원장(sale) 생성 (S1 후반부와 같은 코드)
+    미승인/만료 → payments=failed, orders=payment_failed, 재고 복원
+    조회 실패  → 그대로 두고 다음 주기에 재시도 (30분 넘으면 운영자 경보)
+COMMIT;
+```
+
+호출하는 곳: ① confirm API가 타임아웃·5xx를 받았을 때 ② 토스 웹훅 ③ `payments.recover`·`orders.expire_pending` 배치.
 
 ## 3. 저장소 구조
 
@@ -128,22 +159,30 @@ booking/
 
 | 환경 | 구성 |
 |---|---|
-| local | docker-compose(postgres) + `cargo run` + `pnpm dev`. 외부 연동은 목(mock) 어댑터 사용 |
+| local | docker-compose(postgres) + `cargo run` + `pnpm dev`. 외부 연동은 목(mock) 어댑터 사용. **벤더는 9주차까지 mock 어댑터로 개발**한다(계약 4~8주) |
 | staging | 토스·솔라피·벤더 테스트 키 사용. 운영과 같은 구성 |
 | production | 서울 리전. api 2대 이상, worker 2대(작업 중복은 SKIP LOCKED와 advisory lock으로 방지). 관리형 PostgreSQL(일일 백업, PITR). 시크릿 매니저. CDN |
 
 **관측성**
 - 로그는 tracing으로 JSON 형식으로 남기고, 모든 로그에 request_id를 붙인다.
-- 트레이스는 OpenTelemetry로 수집한다.
+- 트레이스(OpenTelemetry)는 1차 범위에서 뺐다. request_id와 outbox id를 로그에 남겨 추적한다.
+- 암호 키 회전은 1차에 자동화하지 않고 **수동 절차서**(key id를 올리고 재암호화 배치 실행)로 대신한다.
 - 대시보드에 다음 지표를 둔다: 발송 성공률, outbox 적체량, dead 건수, 대사 불일치 건수.
 
 ## 6. 비기능 요구사항 반영
 
 | 요구 | 설계 반영 |
 |---|---|
-| 데이터 정합성 | outbox(BR-20), 멱등키(BR-05, BR-21), 대사 배치, DB 제약(CHECK, UNIQUE, EXCLUDE) |
+| 데이터 정합성 | outbox(BR-20) + 펜싱, 결제 복구(BR-07), 멱등키(BR-05, BR-21, principal 포함), 원장 기준 대사, DB 제약(CHECK, UNIQUE, EXCLUDE, 금액 합계 트리거, append-only 트리거) — 25개 시나리오를 [schema_checks.sql](schema_checks.sql)로 검증 |
 | 동시성 | 직접 상품 재고는 조건부 UPDATE(`stock >= n`)로 차감한다. 쿠폰 상태 변경은 `WHERE status = 기대상태` 조건을 붙인 갱신으로 처리한다(낙관적 전이) |
-| 보안 | 쿠폰 링크 토큰은 해시로만 저장한다. 직원 확인 PIN에는 잠금을 건다. 운영자 계정은 TOTP와 감사 로그를 쓴다. CORS 허용 목록을 둔다. API 키 등 비밀값은 저장소 밖에 둔다. 인증, OTP, 재발송 API에는 요청 빈도 제한을 건다 |
-| 개인정보 | 번호는 암호화·해시·마스킹 세 가지로 나눠 저장한다(ADR-05). 파기 배치를 돌린다(BR-52). 원문 열람은 감사 로그에 남긴다 |
+| 보안 | 쿠폰 링크 토큰은 HMAC으로 계산하고 저장하지 않는다(BR-24). 직원별 PIN에 쿠폰·가맹점 두 단위 잠금을 건다(BR-45). PG 취소는 어드민에서만 한다. 운영자 계정은 TOTP와 감사 로그를 쓴다. CORS 허용 목록을 둔다. API 키 등 비밀값은 저장소 밖에 둔다. 인증, OTP, 재발송 API에는 요청 빈도 제한을 건다 |
+| 개인정보 | 번호는 암호화·해시·마스킹 세 가지로 나눠 저장한다(ADR-05). 암호문은 모두 NULL 허용이고 파기 매트릭스(04 §4)에 따라 지운다. 원문 열람은 감사 로그에, 가맹점 조회는 접근 로그에 남긴다(append-only) |
 | 성능 | 쿠폰 페이지는 정적 번들에 API 1회 호출로 그린다. 바코드는 클라이언트에서 렌더링한다(JsBarcode 등) |
 | 가용성 | 외부 장애는 outbox가 흡수한다. 벤더가 장애일 때는 상품 판매를 일시 중지하는 스위치(어드민)를 쓴다 |
+
+## 7. Capacitor 앱 전환 시 고려 (R-30)
+
+- 화면 코드는 같고, 앱 셸만 추가한다. 앱 링크 대상에서 `/g/*`를 제외한다.
+- 결제창이 카드사·은행 앱을 열 수 있도록 외부 scheme 허용 목록을 앱 설정에 둔다. 결제 후 복귀는 `confirming` 화면(02 §2)이 받는다.
+- 인증 토큰은 앱에서 보안 저장소(Keychain/Keystore)에 둔다. refresh 쿠키를 쓸 수 없는 환경이므로 앱 전용 refresh 엔드포인트를 둔다.
+- 스토어 심사용으로 "실물 서비스 이용권 판매라 인앱결제 대상 아님" 근거를 정리한다.
