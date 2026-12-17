@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>어드민 — 바코드 이미지 생성기</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 1010px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<div style="display: flex; height: 100%">
+<aside style="width: 220px; flex-shrink: 0; background: #1C1B19; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px">
+<b style="color: #FFFFFF; font-size: 17px; padding: 0 14px 16px">여기선물 어드민</b>
+<nav aria-label="어드민 메뉴" style="display: flex; flex-direction: column; gap: 2px"><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">대시보드</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">주문·쿠폰</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">발송 대기열</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">환불 대기열</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">상품</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; background: #FFFFFF; color: #1C1B19; font-weight: 700" aria-current="page">바코드 이미지 생성기</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">B2B 대행 발송</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">정산</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">예약·공급사</a><a href="#" style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #D9D2C6; font-weight: 500">운영자·감사 로그</a></nav>
+</aside>
+<main style="flex: 1; display: flex; flex-direction: column; min-width: 0">
+<header style="height: 72px; flex-shrink: 0; background: #FFFFFF; border-bottom: 1px solid #E7E1D8; display: flex; align-items: center; gap: 14px; padding: 0 24px">
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1">
+<span style="font-size: 12px; color: #5C5852">바코드 이미지 생성기 › 템플릿</span>
+<span style="display: flex; align-items: center; gap: 10px"><h1 style="margin: 0; font-size: 20px; font-weight: 800">기본 · 상품 이미지 위</h1>
+<span style="font-size: 12px; font-weight: 700; color: #9A4318; background: #FDEEE4; border-radius: 6px; padding: 3px 8px">초안 편집 중</span>
+<span style="font-size: 12px; color: #5C5852">게시본 v3 · 2026.12.10 김운영 게시</span></span>
+</span>
+<button style="height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 600 14px 'Noto Sans KR', sans-serif; color: #1C1B19">버전 기록</button>
+<button style="height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 600 14px 'Noto Sans KR', sans-serif; color: #1C1B19">초안 저장</button>
+<button disabled aria-describedby="pub-why" style="height: 40px; padding: 0 18px; border-radius: 10px; border: 0; background: #D9D2C6; color: #4A4640; font: 700 14px 'Noto Sans KR', sans-serif">게시하기 (v4)</button>
+</header>
+
+<div style="flex: 1; display: flex; gap: 20px; padding: 20px 24px; background: #FBF8F3; min-height: 0">
+
+<section aria-label="틀과 칸" style="width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px"><span style="font-size: 12px; font-weight: 700; color: #5C5852; letter-spacing: .02em">기본 틀</span><div style="display: flex; gap: 8px"><button aria-pressed="true" style="flex: 1; display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px 6px; border-radius: 12px; border: 2px solid {{primary}}; background: #FFFFFF; font: 600 12px 'Noto Sans KR', sans-serif; color: #1C1B19; cursor: pointer">
+<span style="width: 54px; height: 80px; border-radius: 6px; border: 1px solid #E7E1D8; overflow: hidden; display: flex; flex-direction: column"><span style="flex: 1.2; background: #EAE4DA"></span><span style="flex: 1; background: #FFFFFF; display: flex; flex-direction: column; justify-content: center; gap: 3px"><span style="margin: 0 10px; height: 3px; background: #8A857D"></span><span style="margin: 0 8px; height: 12px; background: repeating-linear-gradient(90deg,#1C1B19 0 2px,#FFFFFF 2px 4px,#1C1B19 4px 5px,#FFFFFF 5px 7px)"></span></span></span>①<span style="font-weight: 400; color: #5C5852; font-size: 11px">이미지 위</span></button><button aria-pressed="false" style="flex: 1; display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px 6px; border-radius: 12px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 600 12px 'Noto Sans KR', sans-serif; color: #1C1B19; cursor: pointer">
+<span style="width: 54px; height: 80px; border-radius: 6px; border: 1px solid #E7E1D8; overflow: hidden; display: flex; flex-direction: column"><span style="flex: 1; background: {{primary}}; display: flex; flex-direction: column; justify-content: center; gap: 4px"><span style="margin: 0 12px; height: 3px; background: #FFFFFF"></span><span style="margin: 0 6px; padding: 4px 0; background: #FFFFFF; display: flex; flex-direction: column"><span style="margin: 0 8px; height: 12px; background: repeating-linear-gradient(90deg,#1C1B19 0 2px,#FFFFFF 2px 4px,#1C1B19 4px 5px,#FFFFFF 5px 7px)"></span></span></span></span>②<span style="font-weight: 400; color: #5C5852; font-size: 11px">브랜드 색</span></button><button aria-pressed="false" style="flex: 1; display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px 6px; border-radius: 12px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 600 12px 'Noto Sans KR', sans-serif; color: #1C1B19; cursor: pointer">
+<span style="width: 54px; height: 80px; border-radius: 6px; border: 1px solid #E7E1D8; overflow: hidden; display: flex; flex-direction: column"><span style="flex: 1; background: #EAE4DA; display: flex; flex-direction: column; justify-content: flex-end; padding: 4px"><span style="background: #FFFFFF; border-radius: 3px; padding: 4px 0; display: flex; flex-direction: column"><span style="margin: 0 8px; height: 12px; background: repeating-linear-gradient(90deg,#1C1B19 0 2px,#FFFFFF 2px 4px,#1C1B19 4px 5px,#FFFFFF 5px 7px)"></span></span></span></span>③<span style="font-weight: 400; color: #5C5852; font-size: 11px">이미지 전체</span></button></div>
+<span style="font-size: 12px; color: #5C5852">자유 배치(끌어서 옮기기)는 1.5단계</span></div>
+<div style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; gap: 6px"><span style="font-size: 12px; font-weight: 700; color: #5C5852; letter-spacing: .02em; margin-bottom: 4px">칸 · 켜고 끄기, 순서 바꾸기</span>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px">
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">업체 상품 이미지</b><span style="font-size: 12px; color: #5C5852">상품에 올린 이미지</span></span><span role="switch" aria-checked="true" style="width: 36px; height: 20px; border-radius: 999px; background: {{primary}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">서비스 로고</b><span style="font-size: 12px; color: #5C5852">고정 이미지</span></span><span role="switch" aria-checked="true" style="width: 36px; height: 20px; border-radius: 999px; background: {{primary}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">브랜드명</b><span style="font-size: 12px; color: #5C5852">변수 {브랜드}</span></span><span role="switch" aria-checked="true" style="width: 36px; height: 20px; border-radius: 999px; background: {{primary}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: {{primarySoft}}; outline: 2px solid {{primary}}; ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">제휴 상품명</b><span style="font-size: 12px; color: #5C5852">변수 {제휴상품명}</span></span><span role="switch" aria-checked="true" style="width: 36px; height: 20px; border-radius: 999px; background: {{primary}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">바코드</b><span style="font-size: 12px; color: #5C5852">쿠폰번호로 생성 · Code128</span></span><span style="font-size: 11px; font-weight: 700; color: #5C5852; background: #F3EFE8; border-radius: 6px; padding: 3px 7px">필수</span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">쿠폰번호 숫자</b><span style="font-size: 12px; color: #5C5852">4자리씩 띄어 쓰기</span></span><span style="font-size: 11px; font-weight: 700; color: #5C5852; background: #F3EFE8; border-radius: 6px; padding: 3px 7px">필수</span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">유효기간</b><span style="font-size: 12px; color: #5C5852">변수 {유효기간}</span></span><span role="switch" aria-checked="true" style="width: 36px; height: 20px; border-radius: 999px; background: {{primary}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">사용처</b><span style="font-size: 12px; color: #5C5852">변수 {사용처}</span></span><span role="switch" aria-checked="true" style="width: 36px; height: 20px; border-radius: 999px; background: {{primary}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  ">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">교환 안내</b><span style="font-size: 12px; color: #5C5852">고정 문구</span></span><span role="switch" aria-checked="true" style="width: 36px; height: 20px; border-radius: 999px; background: {{primary}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+<li style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;  opacity: .55;">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A857D" stroke-width="2" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"></path></svg>
+<span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px; color: #1C1B19">고객센터 번호</b><span style="font-size: 12px; color: #5C5852">고정 문구</span></span><span role="switch" aria-checked="false" style="width: 36px; height: 20px; border-radius: 999px; background: #D9D2C6; position: relative; flex-shrink: 0"><span style="position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: #FFFFFF"></span></span></li>
+</ul></div>
+</section>
+
+<section aria-label="미리보기" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; align-items: center">
+<div style="align-self: stretch; display: flex; align-items: center; gap: 10px; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 12px; padding: 8px 12px">
+<span style="font-size: 13px; color: #5C5852">미리볼 상품</span>
+<button style="flex: 1; height: 36px; text-align: left; padding: 0 12px; border-radius: 8px; border: 1px solid #E7E1D8; background: #FBF8F3; font: 600 14px 'Noto Sans KR', sans-serif; color: #1C1B19">OO카페 카페라떼 Tall · 기프티쇼 G2</button>
+<span style="font-size: 13px; color: #5C5852">쿠폰번호: 샘플</span>
+</div>
+<div style="padding: 20px; border-radius: 20px; background: #EFEAE2">
+<figure aria-label="MMS 이미지 미리보기 640×960을 절반 크기로 표시" style="margin: 0; width: 320px; height: 480px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(28,27,25,.14); display: flex; flex-direction: column; overflow: hidden">
+<div data-picture-slot style="height: 196px; background: #EAE4DA; position: relative; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #5C5852">업체 상품 이미지
+<span style="position: absolute; top: 10px; left: 10px; height: 20px; padding: 0 8px; border-radius: 6px; background: #FFFFFF; font-size: 11px; font-weight: 800; color: {{primaryInk}}; display: flex; align-items: center">여기선물</span></div>
+<div style="flex: 1; padding: 12px 20px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center">
+<span style="font-size: 12px; color: #5C5852; margin-bottom: 4px">OO카페</span>
+<b style="font-size: 17px; line-height: 1.3; outline: 2px dashed {{primary}}; outline-offset: 3px; border-radius: 2px">OO카페 카페라떼 Tall</b>
+<div style="width: 236px; margin-top: 10px; padding: 0 12px"><svg width="100%" height="72" viewBox="0 0 302 84" preserveAspectRatio="none" role="img" aria-label="바코드, 쿠폰번호 1234 5678 9012" fill="#1C1B19"><rect x="0" y="0" width="3" height="84"></rect><rect x="5" y="0" width="4" height="84"></rect><rect x="13" y="0" width="2" height="84"></rect><rect x="17" y="0" width="6" height="84"></rect><rect x="25" y="0" width="3" height="84"></rect><rect x="32" y="0" width="2" height="84"></rect><rect x="38" y="0" width="2" height="84"></rect><rect x="42" y="0" width="2" height="84"></rect><rect x="47" y="0" width="4" height="84"></rect><rect x="53" y="0" width="2" height="84"></rect><rect x="57" y="0" width="6" height="84"></rect><rect x="66" y="0" width="2" height="84"></rect><rect x="72" y="0" width="2" height="84"></rect><rect x="76" y="0" width="6" height="84"></rect><rect x="84" y="0" width="6" height="84"></rect><rect x="94" y="0" width="4" height="84"></rect><rect x="100" y="0" width="2" height="84"></rect><rect x="104" y="0" width="6" height="84"></rect><rect x="112" y="0" width="3" height="84"></rect><rect x="118" y="0" width="2" height="84"></rect><rect x="124" y="0" width="2" height="84"></rect><rect x="130" y="0" width="3" height="84"></rect><rect x="137" y="0" width="2" height="84"></rect><rect x="141" y="0" width="6" height="84"></rect><rect x="151" y="0" width="2" height="84"></rect><rect x="156" y="0" width="2" height="84"></rect><rect x="162" y="0" width="2" height="84"></rect><rect x="168" y="0" width="2" height="84"></rect><rect x="174" y="0" width="2" height="84"></rect><rect x="179" y="0" width="6" height="84"></rect><rect x="188" y="0" width="3" height="84"></rect><rect x="194" y="0" width="6" height="84"></rect><rect x="203" y="0" width="3" height="84"></rect><rect x="209" y="0" width="2" height="84"></rect><rect x="213" y="0" width="2" height="84"></rect><rect x="217" y="0" width="6" height="84"></rect><rect x="226" y="0" width="6" height="84"></rect><rect x="235" y="0" width="3" height="84"></rect><rect x="242" y="0" width="4" height="84"></rect><rect x="249" y="0" width="6" height="84"></rect><rect x="257" y="0" width="2" height="84"></rect><rect x="263" y="0" width="4" height="84"></rect><rect x="269" y="0" width="3" height="84"></rect><rect x="274" y="0" width="4" height="84"></rect><rect x="281" y="0" width="2" height="84"></rect><rect x="287" y="0" width="2" height="84"></rect><rect x="293" y="0" width="6" height="84"></rect></svg></div>
+<b style="font-size: 18px; letter-spacing: 2px; font-variant-numeric: tabular-nums">1234 5678 9012</b>
+<span style="font-size: 12px; color: #1C1B19; margin-top: 2px">유효기간 ~2027.03.17</span>
+<span style="font-size: 11px; color: #5C5852">전국 OO카페 매장 (일부 특수매장 제외)</span>
+<span style="margin-top: auto; font-size: 11px; color: #5C5852; background: #F3EFE8; border-radius: 6px; padding: 4px 10px">매장 직원에게 이 화면을 보여 주세요</span>
+</div>
+</figure>
+</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
+<span style="font-size: 12px; font-weight: 700; color: {{primaryInk}}; background: {{primarySoft}}; border-radius: 6px; padding: 4px 8px">바코드 크기 통과</span>
+<span style="font-size: 12px; font-weight: 700; color: {{primaryInk}}; background: {{primarySoft}}; border-radius: 6px; padding: 4px 8px">좌우 여백 통과</span>
+<span style="font-size: 12px; font-weight: 700; color: {{primaryInk}}; background: {{primarySoft}}; border-radius: 6px; padding: 4px 8px">겹침 없음</span>
+<span style="font-size: 12px; font-weight: 700; color: #4A4640; background: #F3EFE8; border-radius: 6px; padding: 4px 8px">640×960 · JPG 142KB / 제한 200KB</span>
+</div>
+<div style="align-self: stretch; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 12px; padding: 10px 14px; display: flex; gap: 12px; align-items: center">
+<span style="font-size: 12px; font-weight: 700; color: #5C5852; flex-shrink: 0">MMS 실패 시 SMS</span>
+<code style="flex: 1; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19">[여기선물] OO카페 카페라떼 Tall 1234-5678-9012 ~03.17</code>
+<span style="font-size: 12px; color: {{primaryInk}}; font-weight: 700; flex-shrink: 0">62 / 90바이트</span>
+</div>
+</section>
+
+<section aria-label="선택한 칸 설정과 게시 확인" style="width: 330px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 12px; font-weight: 700; color: #5C5852; letter-spacing: .02em">선택한 칸 · 제휴 상품명</span>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #4A4640; font-weight: 600">내용</span><div style="display: flex; padding: 3px; gap: 3px; background: #F3EFE8; border-radius: 10px"><button style="flex: 1; height: 32px; border: 0; border-radius: 8px; font: 700 13px 'Noto Sans KR', sans-serif; background: #FFFFFF; color: #1C1B19; box-shadow: 0 1px 2px rgba(0,0,0,.12)">변수</button><button style="flex: 1; height: 32px; border: 0; border-radius: 8px; font: 500 13px 'Noto Sans KR', sans-serif; background: transparent; color: #1C1B19">고정 문구</button></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #4A4640; font-weight: 600">변수</span><button style="height: 40px; text-align: left; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 14px 'Noto Sans KR', sans-serif; color: #1C1B19">{제휴상품명}</button><span style="font-size: 12px; color: #5C5852">상품마다 입력 · 비어 있으면 브랜드 + 상품명</span></div>
+<div style="display: flex; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #4A4640; font-weight: 600">글자 크기</span><span style="display: flex; align-items: center; height: 40px; border: 1px solid #E7E1D8; border-radius: 10px; overflow: hidden"><button aria-label="작게" style="width: 36px; height: 100%; border: 0; background: #F3EFE8; font-size: 16px">−</button><b style="flex: 1; text-align: center; font-size: 14px">34px</b><button aria-label="크게" style="width: 36px; height: 100%; border: 0; background: #F3EFE8; font-size: 16px">+</button></span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #4A4640; font-weight: 600">굵기</span><div style="display: flex; padding: 3px; gap: 3px; background: #F3EFE8; border-radius: 10px"><button style="flex: 1; height: 32px; border: 0; border-radius: 8px; font: 500 13px 'Noto Sans KR', sans-serif; background: transparent; color: #1C1B19">보통</button><button style="flex: 1; height: 32px; border: 0; border-radius: 8px; font: 700 13px 'Noto Sans KR', sans-serif; background: #FFFFFF; color: #1C1B19; box-shadow: 0 1px 2px rgba(0,0,0,.12)">굵게</button></div></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; color: #4A4640; font-weight: 600">글자색</span><div style="display: flex; gap: 8px"><span style="width: 26px; height: 26px; border-radius: 8px; background: #1C1B19; outline: 2px solid {{primary}}; outline-offset: 2px;"></span><span style="width: 26px; height: 26px; border-radius: 8px; background: #FFFFFF; border: 1px solid #E7E1D8;"></span><span style="width: 26px; height: 26px; border-radius: 8px; background: #5C5852; border: 1px solid #E7E1D8;"></span><span style="width: 26px; height: 26px; border-radius: 8px; background: {{primary}}; border: 1px solid #E7E1D8;"></span><button style="height: 26px; padding: 0 8px; border-radius: 8px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 12px 'Noto Sans KR', sans-serif">직접 입력</button></div></div>
+<span style="font-size: 12px; color: #5C5852; line-height: 1.6; background: #F3EFE8; border-radius: 10px; padding: 8px 10px">길면 24px까지 줄이고, 그래도 넘치면 말줄임(…)으로 잘라요. 가장 긴 상품명으로 미리보기: <a href="#" style="color: {{primaryInk}}; font-weight: 700">확인</a></span>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 12px; font-weight: 700; color: #5C5852; letter-spacing: .02em">게시 전 확인</span>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0; margin-top: 1px; display: flex; align-items: center; justify-content: center; background: {{primary}}; color: #FFFFFF"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span><span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 14px">미리보기 확인</b><span style="font-size: 12px; color: #5C5852; line-height: 1.5">상품 3개로 확인함 (가장 긴 이름 포함)</span></span></li>
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0; margin-top: 1px; display: flex; align-items: center; justify-content: center; background: {{primary}}; color: #FFFFFF"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span><span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 14px">테스트 발송</b><span style="font-size: 12px; color: #5C5852; line-height: 1.5">010-****-1234 · 14:02 도달</span></span></li>
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0; margin-top: 1px; display: flex; align-items: center; justify-content: center; border: 2px solid #8A857D; box-sizing: border-box"></span><span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 14px">스캔 확인</b><span style="font-size: 12px; color: #5C5852; line-height: 1.5">휴대폰에 받은 바코드를 매장 스캐너나 스캔 앱으로 읽어 번호가 맞는지 확인했어요</span></span></li>
+</ol>
+<span id="pub-why" style="font-size: 12px; color: #9A4318; line-height: 1.6">스캔 확인을 마치면 게시할 수 있어요</span>
+<span style="font-size: 12px; color: #4A4640; line-height: 1.6; border-top: 1px solid #F0EBE3; padding-top: 10px">이 템플릿을 쓰는 상품 <b>128개</b> · 기프티쇼 기본 템플릿. 게시하면 <b>다음 발송부터</b> 적용되고, v3으로 되돌릴 수 있어요.</span>
+</div>
+</section>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":1440,"height":1010}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>
