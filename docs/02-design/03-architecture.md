@@ -1,5 +1,7 @@
 # 03. 시스템 아키텍처
 
+> **v1.4 (개발 착수, D10)**: 앱은 Capacitor 대신 **React Native(Expo)**. 웹(React)과 앱이 API 클라이언트·데이터 훅·디자인 토큰을 공유한다. 저장소 구조와 ADR-08·10 갱신. 개발 안내: [docs/03-development](../03-development/README.md).
+
 > **v1.3**: 가맹점 어드민·직접 계약 숙소·가맹점 안내(Postgres LISTEN/NOTIFY + SSE 실시간 팝업) — [08-partner-admin.md §5](08-partner-admin.md).
 > **v1.3**: 쿠폰 발송 방식 3가지(D8) — `notification.send`가 방식별로 알림톡/LMS 또는 MMS/SMS로 보내고, MMS 이미지는 worker가 발송 시점에 합성한다(저장 안 함). 렌더러(`mms_render` 모듈)는 어드민 미리보기와 worker가 같은 코드를 써서 미리보기와 실제 발송이 같다(F-812). 상품 이미지 저장용 객체 저장소 추가
 > **v1.2**: 예약 1단계 포함(D6) — 공급사 어댑터(ONDA·렌터카), 예약 outbox 토픽, 공급사 대사·이용 안내 스케줄, 공급사 웹훅. 상세 [07-booking.md](07-booking.md).
@@ -10,7 +12,7 @@
 ```mermaid
 flowchart TB
   subgraph Client["클라이언트"]
-    SHOP["shop (React PWA)<br/>+ Capacitor 앱"]
+    SHOP["shop 웹 (React)<br/>+ 앱 (React Native·Expo)"]
     PARTNER["partner (React)"]
     ADMIN["admin (React)"]
   end
@@ -141,13 +143,14 @@ booking/
       api/                     # axum 라우터, 인증, 검증, utoipa(OpenAPI) → bin: api
       worker/                  # outbox 소비자, 스케줄러 → bin: worker
     migrations/                # sqlx migrate (docs/02-design/schema.sql에서 시작)
-  web/                         # pnpm workspace
-    apps/shop/                 # 쇼핑·선물·쿠폰 페이지 (PWA + Capacitor)
-    apps/partner/
-    apps/admin/
-    packages/ui/               # 공통 컴포넌트 (디자인 시스템)
-    packages/tokens/           # 디자인 토큰 → Tailwind preset
-    packages/api-client/       # OpenAPI로 생성한 클라이언트 (orval)
+    seeds/dev.sql              # 로컬 샘플 데이터
+  client/                      # pnpm workspace (node-linker=hoisted — Metro 호환)
+    apps/shop/                 # 쇼핑몰 웹 (React + Vite)
+    apps/mobile/               # 쇼핑몰 앱 (React Native + Expo Router) — iOS·Android
+    apps/partner/              # 가맹점 어드민 웹 (S5~)
+    apps/admin/                # 운영 어드민 웹 (S3~)
+    packages/tokens/           # 디자인 토큰 (웹 CSS 변수 · 앱 StyleSheet 공용)
+    packages/api/              # OpenAPI 타입 + fetch 클라이언트 + react-query 훅 (웹·앱 공용)
   design/                      # 디자인 소스
   docs/
   docker-compose.yml           # 로컬: postgres
@@ -165,9 +168,9 @@ booking/
 | ADR-05 | 개인정보는 **앱 레벨 AES-256-GCM + HMAC 검색 해시** | DB가 유출돼도 원문이 드러나지 않고, 파기는 암호문만 지우면 된다. 키는 시크릿 매니저에 두고 회전할 수 있게 key id를 함께 저장한다 | pgcrypto (키가 DB 세션에 노출됨) |
 | ADR-06 | 금액은 **i64 원 단위**, 비율은 bps(정수) | 부동소수 오차를 없앤다 | NUMERIC |
 | ADR-07 | PG·벤더·솔라피 클라이언트는 **reqwest로 직접 구현** | 공식 Rust SDK가 없고 REST API가 단순하다 | 커뮤니티 크레이트 |
-| ADR-08 | API 스펙은 **utoipa로 코드에서 생성 → orval로 TS 클라이언트 생성** | 서버와 클라이언트 타입이 어긋나지 않는다. CI에서 diff를 검사한다 | 스펙 먼저 작성 |
-| ADR-09 | 웹은 **pnpm 모노레포에 앱 3개**, 공통 ui·tokens 패키지 | 디자인 시스템 하나로 세 앱을 만든다 | 앱별 저장소 |
-| ADR-10 | 앱은 **PWA → Capacitor** (결정 D4) | 화면 코드를 한 벌만 유지한다 | React Native |
+| ADR-08 | API 스펙은 **utoipa로 코드에서 생성 → openapi-typescript로 TS 타입 생성, openapi-fetch로 호출** (v1.4: orval 대신. React Native에서도 그대로 동작하고 생성 코드가 타입뿐이다) | 서버와 클라이언트 타입이 어긋나지 않는다. CI에서 diff를 검사한다 | 스펙 먼저 작성, orval |
+| ADR-09 | 클라이언트는 **pnpm 모노레포 하나**: 웹 3개(shop·partner·admin) + 앱 1개(mobile), 공통 tokens·api 패키지 | 디자인 토큰·API 타입·데이터 훅을 웹과 앱이 함께 쓴다 | 앱별 저장소 |
+| ADR-10 | 앱은 **React Native(Expo, Expo Router)** (D10, 2026-12-17 — D4의 Capacitor를 대체) | 네이티브 화면·제스처 품질, 푸시·보안 저장소·카메라(가맹점 스캔 확장)를 표준 모듈로 쓴다. 화면 코드는 웹과 따로지만 데이터 계층(api·훅)과 토큰은 공유한다 | Capacitor(화면 한 벌), Flutter |
 | ADR-11 | 인증: 회원·게스트는 **짧은 JWT(15~30분) + 회전형 refresh 쿠키**, 운영자는 **비밀번호 + TOTP 필수** | 게스트 토큰은 휴대폰 번호 범위로만 권한을 준다 | 서버 세션 |
 
 ## 5. 배포 (초안, 클라우드는 준비사항 E2에서 확정)
@@ -195,7 +198,9 @@ booking/
 | 성능 | 쿠폰 페이지는 정적 번들에 API 1회 호출로 그린다. 바코드는 클라이언트에서 렌더링한다(JsBarcode 등) |
 | 가용성 | 외부 장애는 outbox가 흡수한다. 벤더가 장애일 때는 상품 판매를 일시 중지하는 스위치(어드민)를 쓴다 |
 
-## 7. Capacitor 앱 전환 시 고려 (R-30)
+## 7. 앱(React Native) 고려 (R-30)
+
+> v1.4: Capacitor 대신 React Native. 아래 항목은 그대로 적용한다. 앱은 브라우저가 아니라 CORS와 관계없고, API 주소는 `EXPO_PUBLIC_API_URL`로 준다.
 
 - 화면 코드는 같고, 앱 셸만 추가한다. 앱 링크 대상에서 `/g/*`를 제외한다.
 - 결제창이 카드사·은행 앱을 열 수 있도록 외부 scheme 허용 목록을 앱 설정에 둔다. 결제 후 복귀는 `confirming` 화면(02 §2)이 받는다.

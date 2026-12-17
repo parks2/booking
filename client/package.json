@@ -1,0 +1,13 @@
+{
+  "name": "yeogi-client",
+  "private": true,
+  "packageManager": "pnpm@10.18.0",
+  "scripts": {
+    "dev:shop": "pnpm --filter @yeogi/shop dev",
+    "dev:mobile": "pnpm --filter @yeogi/mobile start",
+    "gen:api": "pnpm --filter @yeogi/api gen",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm --filter @yeogi/shop build"
+  }
+}

@@ -1,0 +1,73 @@
+//! shop·가맹점·어드민 HTTP API (axum). 라우터를 라이브러리로 두어 통합 테스트에서 그대로 쓴다.
+pub mod catalog;
+pub mod error;
+pub mod openapi;
+
+use axum::{routing::get, Json, Router};
+use http::{header, HeaderValue, Method};
+use sqlx::PgPool;
+use tower_http::{
+    cors::CorsLayer,
+    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
+    trace::TraceLayer,
+};
+
+pub use axum::http;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: PgPool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Config {
+    /// CORS 허용 목록 (웹 앱 주소). 앱(React Native)은 브라우저가 아니라 CORS와 관계없다.
+    pub cors_origins: Vec<String>,
+}
+
+pub fn router(state: AppState, config: &Config) -> Router {
+    let x_request_id = http::HeaderName::from_static("x-request-id");
+    let origins: Vec<HeaderValue> = config
+        .cors_origins
+        .iter()
+        .filter_map(|o| o.parse().ok())
+        .collect();
+    let cors = CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            http::HeaderName::from_static("idempotency-key"),
+        ]);
+
+    let v1 = Router::new()
+        .route("/home", get(catalog::home))
+        .route("/categories", get(catalog::categories))
+        .route("/curations/{code}", get(catalog::curation))
+        .route("/products", get(catalog::list_products))
+        .route("/products/{id}", get(catalog::product));
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/openapi.json", get(|| async { Json(openapi::spec()) }))
+        .nest("/api/v1", v1)
+        .with_state(state)
+        .layer(cors)
+        .layer(PropagateRequestIdLayer::new(x_request_id.clone()))
+        .layer(TraceLayer::new_for_http())
+        .layer(SetRequestIdLayer::new(x_request_id, MakeRequestUuid))
+}
+
+async fn healthz(
+    axum::extract::State(s): axum::extract::State<AppState>,
+) -> Result<&'static str, error::ApiError> {
+    sqlx::query("SELECT 1").execute(&s.pool).await?;
+    Ok("ok")
+}

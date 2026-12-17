@@ -1,0 +1,72 @@
+name: ci
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: booking_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/booking_dev
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: schema checks (docs/02-design/schema_checks.sql)
+        run: |
+          sudo apt-get install -y postgresql-client >/dev/null
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE schema_check"
+          psql "postgres://postgres:postgres@localhost:5432/schema_check" -v ON_ERROR_STOP=1 -q -f migrations/0001_init.sql
+          psql "postgres://postgres:postgres@localhost:5432/schema_check" -v ON_ERROR_STOP=1 -q -f ../docs/02-design/schema_checks.sql | tee /tmp/checks.txt
+          if grep -q "FAIL" /tmp/checks.txt; then echo "schema check failed"; exit 1; fi
+      - name: OpenAPI spec is up to date
+        run: |
+          cargo run -q -p api -- openapi > /tmp/openapi.json
+          diff -u ../client/packages/api/spec/openapi.json /tmp/openapi.json
+
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: generated API types are up to date
+        run: |
+          pnpm --filter @yeogi/api exec openapi-typescript spec/openapi.json -o src/schema.d.ts
+          git diff --exit-code -- packages/api/src/schema.d.ts
+      - run: pnpm -r typecheck
+      - run: pnpm -r test
+      - run: pnpm build
+      - name: bundle app JS (Android)
+        working-directory: client/apps/mobile
+        run: npx expo export --platform android --output-dir /tmp/expo-android
+        env:
+          EXPO_OFFLINE: "1"
