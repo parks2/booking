@@ -1,7 +1,7 @@
 # 04. 데이터 모델 (ERD)
 
-> 전체 DDL: [schema.sql](schema.sql) v1.3 — PostgreSQL 16에서 적용을 검증했습니다(테이블 44개, 제약 시나리오 **50/50 통과**, 2026-12-17).
-> v1.3: 쿠폰 발송 방식(D8) — `products.delivery_mode`·`mms_image_key`, `coupons.delivery_mode`(발급 시 고정), `b2b_campaigns.delivery_mode`, `message_templates.channel`에 `mms` 추가. 바코드 이미지 생성기(F-812): `mms_image_templates`, `mms_image_template_versions`(append-only), `products.mms_template_id`·`mms_display_name`(제휴 상품명)·`mms_usage_place`, `vendors.barcode_format`·`default_mms_template_id`
+> 전체 DDL: [schema.sql](schema.sql) v1.3 — PostgreSQL 16에서 적용을 검증했습니다(테이블 44개, 제약 시나리오 **57/57 통과**, 2026-12-17).
+> v1.3: 쿠폰 발송 방식 3가지(D8, `link`·`mms_image`·`text_code`), 상품 상세페이지 칸(`summary`, `gallery`, `detail_blocks`, `disclosure`, 판매 기간, 구매 한도, 판매 시작 조건 시각) — `products.delivery_mode`·`mms_image_key`, `coupons.delivery_mode`(발급 시 고정), `b2b_campaigns.delivery_mode`, `message_templates.channel`에 `mms` 추가. 바코드 이미지 생성기(F-812): `mms_image_templates`, `mms_image_template_versions`(append-only), `products.mms_template_id`·`mms_display_name`(제휴 상품명)·`mms_usage_place`, `vendors.barcode_format`·`default_mms_template_id`
 > v1.2: 예약 테이블 5개(`suppliers`, `booking_quotes`, `bookings`, `booking_events`, `supplier_webhook_events`) 추가, `order_items.item_type`, `refunds.booking_id`, `ledger_entries.booking_id`, 금액 합계 트리거에 예약 포함. 상세 [07-booking.md](07-booking.md) §6.
 > v1.0 대비: `refunds`(PG 취소·계좌 환불 통합), `ledger_entries`, `b2b_campaigns`/`b2b_campaign_rows`, `merchant_access_logs` 추가. `payment_cancellations`, `refund_requests` 제거.
 

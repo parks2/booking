@@ -255,6 +255,23 @@ SELECT pg_temp.expect_ok(50, '템플릿 새 버전 게시 (QR 형식)',
     VALUES ('00000000-0000-0000-0000-000000000063',2,'image_full',640,960,'qr','{"elements":[{"type":"barcode"},{"type":"coupon_code"},{"type":"text","source":"fixed","value":"매장 직원에게 보여 주세요"}]}','00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000d1');
     UPDATE mms_image_templates SET published_version=2 WHERE id='00000000-0000-0000-0000-000000000063'$q$);
 
+-- ---------- v1.3 상품 등록·상세페이지 (F-813) · 문자 쿠폰번호 방식 ----------
+SELECT pg_temp.expect_ok(51, '벤더 상품을 문자 쿠폰번호 방식으로 (템플릿 불필요)',
+ $q$INSERT INTO products (id,source,vendor_id,vendor_goods_code,kind,category_id,brand,name,list_price,sale_price,valid_days,delivery_mode)
+    VALUES ('00000000-0000-0000-0000-000000000064','vendor','00000000-0000-0000-0000-000000000061','G3','exchange','00000000-0000-0000-0000-0000000000c1','베이커리','케이크',30000,28000,90,'text_code')$q$);
+SELECT pg_temp.expect_fail(52, '직접 계약 이용권을 문자 쿠폰번호 방식으로 (BR-25c)',
+ $q$UPDATE products SET delivery_mode='text_code' WHERE id='00000000-0000-0000-0000-0000000000b2'$q$);
+SELECT pg_temp.expect_fail(53, '상품정보 고시·상세 확인 없이 판매 시작 (BR-76)',
+ $q$UPDATE products SET status='on_sale', image_url='img/c.jpg' WHERE id='00000000-0000-0000-0000-000000000064'$q$);
+SELECT pg_temp.expect_fail(54, '발송 테스트 없이 판매 시작 (BR-76)',
+ $q$UPDATE products SET status='on_sale', image_url='img/c.jpg', disclosure='{"issuer":"OO"}', detail_reviewed_at=now() WHERE id='00000000-0000-0000-0000-000000000064'$q$);
+SELECT pg_temp.expect_ok(55, '조건을 모두 갖춘 뒤 판매 시작',
+ $q$UPDATE products SET status='on_sale', image_url='img/c.jpg', disclosure='{"issuer":"OO"}', detail_reviewed_at=now(), delivery_tested_at=now() WHERE id='00000000-0000-0000-0000-000000000064'$q$);
+SELECT pg_temp.expect_fail(56, '판매 종료일이 시작일보다 빠름',
+ $q$UPDATE products SET sale_starts_at='2027-01-10', sale_ends_at='2027-01-01' WHERE id='00000000-0000-0000-0000-000000000064'$q$);
+SELECT pg_temp.expect_fail(57, '추가 이미지 11장',
+ $q$UPDATE products SET gallery=(SELECT jsonb_agg(i) FROM generate_series(1,11) i) WHERE id='00000000-0000-0000-0000-000000000064'$q$);
+
 -- ---------- 결과 ----------
 SELECT no AS "#", name AS "시나리오", result AS "결과" FROM check_results ORDER BY no;
 SELECT count(*) FILTER (WHERE result LIKE 'PASS%') AS pass, count(*) FILTER (WHERE result NOT LIKE 'PASS%') AS fail FROM check_results;

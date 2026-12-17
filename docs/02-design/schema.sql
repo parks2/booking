@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 쿠폰 선물 채널 — 데이터베이스 스키마 설계안 v1.3 (PostgreSQL 16+)
 -- 설계 문서: docs/02-design/04-data-model.md
--- v1.3 변경: 쿠폰 발송 방식 2가지(D8) — products/coupons/b2b_campaigns.delivery_mode, message_templates.channel mms,
+-- v1.3 변경: 쿠폰 발송 방식 3가지(D8: link / mms_image / text_code), 상품 상세페이지 칸(F-813) — products/coupons/b2b_campaigns.delivery_mode, message_templates.channel mms,
 --            바코드 이미지 생성기 mms_image_templates / mms_image_template_versions (F-812)
 -- v1.2 변경: 예약(숙소·렌터카) 1단계 포함 — §5b, 07-booking.md (D6)
 -- v1.1 변경: 설계 검토 조치 (docs/02-design/reviews/00-review-resolution.md, R-xx 표기)
@@ -197,9 +197,19 @@ CREATE TABLE products (
   valid_days      int  NOT NULL CHECK (valid_days >= 90),
   stock           int  CHECK (stock >= 0),
   status          text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','on_sale','paused','ended')),
-  image_url       text,
-  -- 쿠폰 발송 방식 (D8, BR-25): link = 알림톡/LMS + 쿠폰 페이지 URL, mms_image = 상품 이미지+바코드 합성 MMS
-  delivery_mode   text NOT NULL DEFAULT 'link' CHECK (delivery_mode IN ('link','mms_image')),
+  image_url       text,                           -- 대표 이미지 (목록·상세 첫 장)
+  -- 상세페이지 (F-813, BR-75~79)
+  summary         text CHECK (char_length(summary) <= 60),           -- 목록·상세 상단 한 줄
+  gallery         jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(gallery) = 'array' AND jsonb_array_length(gallery) <= 10), -- 추가 이미지 키
+  detail_blocks   jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(detail_blocks) = 'array'), -- [{"type":"image"|"text"|"notice", ...}] 순서대로
+  disclosure      jsonb,                          -- 상품정보제공 고시(모바일 쿠폰): 발행자, 유효기간, 이용조건, 이용 가능 매장, 환불 조건, 소비자 상담 전화
+  sale_starts_at  timestamptz,
+  sale_ends_at    timestamptz,
+  max_per_order   int  CHECK (max_per_order BETWEEN 1 AND 100),
+  detail_reviewed_at timestamptz,                 -- 상세페이지 모바일 미리보기 확인 (판매 시작 조건)
+  delivery_tested_at timestamptz,                 -- 발송 방식 테스트 발송 확인 (판매 시작 조건)
+  -- 쿠폰 발송 방식 (D8, BR-25): link = 알림톡/LMS + 쿠폰 페이지 URL, mms_image = 바코드 이미지 MMS, text_code = 문자(LMS/SMS)로 쿠폰번호만
+  delivery_mode   text NOT NULL DEFAULT 'link' CHECK (delivery_mode IN ('link','mms_image','text_code')),
   mms_image_key   text,                           -- MMS 합성용 업체 상품 이미지 (객체 저장소 키, 바코드 미포함). 템플릿에 상품 이미지 칸이 있을 때만 필요(앱 규칙)
   mms_template_id uuid REFERENCES mms_image_templates(id), -- 바코드 이미지 생성기 템플릿 (F-812)
   mms_display_name text CHECK (char_length(mms_display_name) <= 40), -- 이미지에 넣을 제휴 상품명 (NULL 이면 brand + name)
@@ -212,7 +222,11 @@ CREATE TABLE products (
       OR (source = 'direct' AND merchant_id IS NOT NULL AND kind = 'voucher')),
   UNIQUE (vendor_id, vendor_goods_code),
   CHECK (source = 'vendor' OR delivery_mode = 'link'),           -- 직접 계약 이용권은 쿠폰 페이지에서 [직원 확인] (BR-25c)
-  CHECK (delivery_mode = 'link' OR mms_template_id IS NOT NULL)  -- MMS 방식은 생성기 템플릿 필수 (BR-25b)
+  CHECK (delivery_mode <> 'mms_image' OR mms_template_id IS NOT NULL), -- MMS 방식은 생성기 템플릿 필수 (BR-25b)
+  CHECK (sale_ends_at IS NULL OR sale_starts_at IS NULL OR sale_ends_at > sale_starts_at),
+  -- 판매 시작 조건 (BR-76): 대표 이미지, 상품정보 고시, 상세 미리보기 확인, 발송 테스트
+  CHECK (status <> 'on_sale' OR (image_url IS NOT NULL AND disclosure IS NOT NULL
+                                 AND detail_reviewed_at IS NOT NULL AND delivery_tested_at IS NOT NULL))
 );
 CREATE INDEX products_listing_idx ON products (status, category_id, region_id);
 CREATE TRIGGER products_updated BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -325,7 +339,7 @@ CREATE TABLE b2b_campaigns (                     -- R-08: 청크 단위 재개 �
   valid_rows      int  NOT NULL DEFAULT 0,
   invalid_rows    int  NOT NULL DEFAULT 0,
   issued_rows     int  NOT NULL DEFAULT 0,      -- 처리된 행 수 (재개 지점)
-  delivery_mode   text CHECK (delivery_mode IN ('link','mms_image')), -- NULL = 상품 설정을 따름 (F-806)
+  delivery_mode   text CHECK (delivery_mode IN ('link','mms_image','text_code')), -- NULL = 상품 설정을 따름 (F-806)
   deposit_confirmed_by uuid,                     -- 입금 확인 운영자
   created_by      uuid NOT NULL,
   created_at      timestamptz NOT NULL DEFAULT now(),
@@ -405,7 +419,7 @@ CREATE TABLE coupons (
   staff_pin_failures int NOT NULL DEFAULT 0,
   staff_pin_locked_until timestamptz,
   vendor_status_checked_at timestamptz,           -- 5분 TTL 캐시 기준 (R-15)
-  delivery_mode   text NOT NULL DEFAULT 'link' CHECK (delivery_mode IN ('link','mms_image')), -- 발급 시점 스냅샷 (BR-25d)
+  delivery_mode   text NOT NULL DEFAULT 'link' CHECK (delivery_mode IN ('link','mms_image','text_code')), -- 발급 시점 스냅샷 (BR-25d)
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   UNIQUE (issuer_key, code_hash),
