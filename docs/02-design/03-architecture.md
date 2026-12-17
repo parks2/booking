@@ -1,5 +1,6 @@
 # 03. 시스템 아키텍처
 
+> **v1.2**: 예약 1단계 포함(D6) — 공급사 어댑터(ONDA·렌터카), 예약 outbox 토픽, 공급사 대사·이용 안내 스케줄, 공급사 웹훅. 상세 [07-booking.md](07-booking.md).
 > **v1.1**: 설계 검토 반영 — 결제 복구(R-01), outbox 펜싱·토픽 정책(R-09), 환불 체인(R-03), 벤더 동기화 확대(R-04·15), 파기 작업(R-05), 범위 조정(OTel 제외, 벤더 mock).
 
 ## 1. 구성도
@@ -29,7 +30,8 @@ flowchart TB
     SOLAPI["솔라피<br/>(알림톡·LMS)"]
     VENDOR["쿠폰 벤더 API<br/>(기프티쇼 비즈 등)"]
     KAKAO["카카오 로그인 / 지도"]
-    AFF["어필리에이트<br/>(Agoda 등, 링크만)"]
+    SUP["숙소·렌터카 공급사<br/>(ONDA, 제주 렌터카)"]
+    AFF["어필리에이트<br/>(항공·해외 숙소, 링크만)"]
   end
 
   SHOP & PARTNER & ADMIN --> CDN
@@ -43,6 +45,9 @@ flowchart TB
   WORKER -->|발급·취소·연장·상태조회| VENDOR
   WORKER -->|발송·결과조회| SOLAPI
   WORKER -->|부분취소| TOSS
+  API -->|검색·견적| SUP
+  WORKER -->|예약·취소·상태조회| SUP
+  SUP -->|예약 변경 웹훅| LB
   API --> KAKAO
   SHOP -.->|외부 이동| AFF
 ```
@@ -59,9 +64,15 @@ flowchart TB
 | outbox | `notification.send` | 발급, 재발송, 통지 시 | `sending` + 요청 ID 커밋 → 솔라피 발송(알림톡 → LMS 대체) |
 | outbox | `vendor.cancel` | 철회·환불 시 | 벤더 취소. **성공 핸들러만** `payment.cancel`을 적재한다 |
 | outbox | `payment.cancel` | 벤더 취소 성공, 직접 쿠폰 철회, 발급 실패 시 | `payments` 행 `FOR UPDATE` → 토스 부분취소(`refunds.pg_idempotency_key`) → 원장 기록 |
+| outbox | `booking.create` | 결제 확정 시 (예약 품목) | 공급사 예약(멱등키 = booking id). 타임아웃이면 `find_by_ref`로 먼저 조회. 확정 → 원장 `vendor_cost`, M-12 |
+| outbox | `supplier.cancel` | 예약 취소·공급사 확인 후 | 공급사 취소. **성공 핸들러만** `payment.cancel`을 적재 |
 | outbox | `vendor.extend` | 연장 시 | 벤더 연장 → 성공하면 `valid_until` 반영, 만료 통지 재예약 |
 | 스케줄 | `payments.recover` | 1분 | 1분 넘게 `confirming`인 결제에 `recover_payment` 실행 |
 | 스케줄 | `orders.expire_pending` | 1분 | 미결제 주문 만료(**PG 조회 후**), 재고 복원 |
+| 스케줄 | `bookings.watch_pending` | 1분 | 5분 넘게 `booking`이면 고객 화면 '확인 중', 30분이면 `needs_review` |
+| 스케줄 | `bookings.complete` | 매일 00:10 KST | 체크아웃(반납) 지난 확정 예약 → `completed` |
+| 스케줄 | `bookings.d1_notice` | 매일 18:00 KST | 다음 날 체크인·대여 예약에 M-15 |
+| 스케줄 | `suppliers.reconcile` | 매일 04:30 | 30일 안의 확정 예약을 공급사에 조회해 공급사 쪽 취소·변경 감지(S12) |
 | 스케줄 | `refunds.sla_alert` | 매시 | 철회 접수 후 2영업일이 지난 미완료 환불을 운영자 큐에 경보 |
 | 스케줄 | `notifications.reconcile` | 5분 | 접수 후 10분이 지나도 결과가 없는 메시지를 발송사에 조회 |
 | 스케줄 | `coupons.expiry_notice` | 매일 10:00 KST (+ 15:00 재시도) | 범위 조회로 밀린 회차까지 `expiry_notices`에 적재. 받는 분은 쿠폰 단위, 구매자는 주문 단위, `phone_hash` 중복 제거, 08~21시만 |
@@ -99,6 +110,8 @@ FROM job WHERE o.id = job.id RETURNING o.*;
 | `vendor.cancel` | 6 | `refunds.vendor_cancel=failed_error`, `status=needs_review` |
 | `payment.cancel` | 8 | `refunds.status=needs_review` + 긴급 경보(돈이 안 나간 상태) |
 | `vendor.extend` | 6 | `coupon_extensions.status=rejected` → 요청자에게 실패 안내 |
+| `booking.create` | 6 (~15분) | 예약 `failed` → `refunds(booking_failed)` → `payment.cancel` → M-13 (공급사가 늦게 확정했을 가능성 때문에 dead 직전 `find_by_ref` 한 번 더) |
+| `supplier.cancel` | 6 | `refunds.status=needs_review`, 예약 `needs_review` |
 
 **결제 복구 함수 `recover_payment(orderNo)`** (R-01, 시퀀스 S9)
 
@@ -122,7 +135,7 @@ booking/
     Cargo.toml
     crates/
       domain/                  # 엔터티, 상태 머신, 업무 규칙(BR), 금액 계산. I/O 없음, 단위 테스트 집중
-      infra/                   # sqlx 리포지토리, 암호화(AES-GCM/HMAC), 외부 클라이언트(toss/solapi/vendor)
+      infra/                   # sqlx 리포지토리, 암호화(AES-GCM/HMAC), 외부 클라이언트(toss/solapi/vendor/suppliers: onda, jeju_car, mock)
       api/                     # axum 라우터, 인증, 검증, utoipa(OpenAPI) → bin: api
       worker/                  # outbox 소비자, 스케줄러 → bin: worker
     migrations/                # sqlx migrate (docs/02-design/schema.sql에서 시작)

@@ -1,4 +1,6 @@
-# ② 설계·분석 (v1.1)
+# ② 설계·분석 (v1.2)
+
+> **v1.2 (2026-12-17)**: 예약(숙소·렌터카) 1단계 포함(D6), 하단 5탭(D7). 예약 설계를 [07-booking.md](07-booking.md)로 신설하고 스키마를 v1.2(테이블 42개, 제약 39/39)로 올렸다.
 
 > v1.0 초안(2026-12-15) → 설계 검토(CTO·법무·디자이너) → **v1.1**(2026-12-16). 검토 결함 45건을 R-01~R-30으로 묶어 모두 반영했다. 자세한 내용은 [검토 조치 결과](reviews/00-review-resolution.md).
 
@@ -10,8 +12,9 @@
 | 04 | [데이터 모델](04-data-model.md) | ERD, DB 제약 25개 검증 결과, 개인정보 보존·파기 매트릭스 |
 | 05 | [API 명세](05-api.md) | shop·partner·admin·webhook 엔드포인트, 오류 코드, 외부 연동 트레이트 |
 | 06 | [시퀀스](06-sequences.md) | S1 결제→발급→발송, S2 발급 실패 보상, S3 발송 결과, S4 청약철회, S5 만료, S6 환불, S7 사용 처리, S8 B2B, S9 결제 복구 |
-| – | [schema.sql](schema.sql) | DDL v1.1, 테이블 37개 (PostgreSQL 16 적용 검증 완료) |
-| – | [schema_checks.sql](schema_checks.sql) | DB 제약 시나리오 25개 (25/25 통과) |
+| 07 | [예약](07-booking.md) | 숙소·렌터카·항공 범위, BR-80~95, 예약 상태, S10~S12, 예약 API, 어댑터, 테이블 |
+| – | [schema.sql](schema.sql) | DDL v1.2, 테이블 42개 (PostgreSQL 16 적용 검증 완료) |
+| – | [schema_checks.sql](schema_checks.sql) | DB 제약 시나리오 39개 (39/39 통과) |
 | – | [reviews/](reviews/) | 설계 검토 원문 3건과 조치 결과 |
 
 ## 기능 → 설계 추적표 (핵심)
@@ -30,6 +33,11 @@
 | F-702 가맹점 | BR-45·46 | `/api/partner/v1/*` | S7 | coupons, merchant_users, merchant_access_logs |
 | F-806 B2B | BR-70~72 | `/api/admin/v1/b2b/*` | S8 | b2b_clients, b2b_campaigns, b2b_campaign_rows, orders |
 | F-807 정산 | BR-60·61 | `/api/admin/v1/settlements/*` | – | merchant_settlements |
+| F-1001~1003 검색·숙소 | BR-80·81 | `GET /search`, `/stays*` | S10 | (공급사 API, 캐시) |
+| F-1005~1007 견적·예약 | BR-82~84, 89, 94 | `POST /booking-quotes`, `POST /orders` | S10 | booking_quotes, bookings, ledger_entries |
+| F-1008 내 이용권 | BR-92 | `GET /me/trips` | – | bookings, coupons |
+| F-1009·1010 예약 취소 | BR-85~87 | `/bookings/{no}/cancel*` | S11, S12 | refunds, booking_events |
+| F-903 항공 연결 | BR-95 | `GET /flights/handoff` | – | affiliate_clicks |
 
 ## 설계 단계 남은 일
 

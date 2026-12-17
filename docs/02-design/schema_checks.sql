@@ -45,7 +45,7 @@ INSERT INTO products (id,source,merchant_id,kind,category_id,brand,name,list_pri
           '00000000-0000-0000-0000-0000000000c1','속초서핑','강습',150000,120000,365,10);
 INSERT INTO orders (id,order_no,channel,buyer_name,buyer_phone_enc,buyer_phone_hash,buyer_phone_masked,purpose,subtotal,total,status,payment_due_at)
   VALUES ('00000000-0000-0000-0000-0000000000b3','O1','b2c','홍길동','\x00','\x01','010-****-1234','gift',240000,240000,'paid',now());
-INSERT INTO order_items VALUES ('00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b3','00000000-0000-0000-0000-0000000000b2',120000,2,'강습',365);
+INSERT INTO order_items (id,order_id,product_id,unit_price,quantity,product_name,valid_days) VALUES ('00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b3','00000000-0000-0000-0000-0000000000b2',120000,2,'강습',365);
 INSERT INTO order_recipients (id,order_id,name,phone_enc,phone_hash,phone_masked) VALUES
   ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b3','엄마','\x00','\x02','010-****-5678'),
   ('00000000-0000-0000-0000-0000000000e2','00000000-0000-0000-0000-0000000000b3','아빠','\x00','\x03','010-****-9999');
@@ -151,6 +151,70 @@ SELECT pg_temp.expect_fail(24, '연장 대기 중인 건이 2개',
 
 SELECT pg_temp.expect_fail(25, '쿠폰 페이지에 제휴 카드 노출 기록 (R-25, 자문 전 금지)',
  $q$INSERT INTO affiliate_clicks (partner,placement) VALUES ('agoda','coupon_page')$q$);
+
+
+-- ---------- 예약 (D6, 07-booking.md) ----------
+INSERT INTO suppliers (id,code,name,kind,mode) VALUES ('00000000-0000-0000-0000-000000000051','onda','ONDA','stay','api'),('00000000-0000-0000-0000-00000000005a','jejucar','제주렌터카','car','api');
+INSERT INTO booking_quotes (id,supplier_id,kind,offer_ref,item_name,option_name,start_at,end_at,guests,amount,cancel_policy,free_cancel_until,expires_at)
+  VALUES ('00000000-0000-0000-0000-000000000052','00000000-0000-0000-0000-000000000051','stay','r-1','속초 바다뷰 호텔','오션뷰 더블','2026-12-20 15:00+09','2026-12-21 11:00+09',2,128000,
+          '[{"until":"2026-12-19T23:59:59+09:00","refund_bps":10000},{"until":null,"refund_bps":0}]','2026-12-19 23:59+09',now()+interval '15 min');
+INSERT INTO orders (id,order_no,channel,buyer_name,buyer_phone_enc,buyer_phone_hash,buyer_phone_masked,purpose,subtotal,total,status,payment_due_at)
+  VALUES ('00000000-0000-0000-0000-000000000053','O2','b2c','김민지','\x00','\x05','010-****-2222','self',128000,128000,'paid',now());
+INSERT INTO order_items (id,order_id,item_type,unit_price,quantity,product_name) VALUES ('00000000-0000-0000-0000-000000000054','00000000-0000-0000-0000-000000000053','stay',128000,1,'속초 바다뷰 호텔');
+INSERT INTO bookings (id,booking_no,order_id,order_item_id,supplier_id,quote_id,kind,status,item_name,option_name,start_at,end_at,guests,amount,cancel_policy,
+                      free_cancel_until,guest_name,guest_phone_enc,guest_phone_hash,guest_phone_masked)
+  SELECT '00000000-0000-0000-0000-000000000055','B1','00000000-0000-0000-0000-000000000053','00000000-0000-0000-0000-000000000054','00000000-0000-0000-0000-000000000051',id,kind,'booking',item_name,option_name,start_at,end_at,guests,amount,cancel_policy,free_cancel_until,
+         '김민지','\x00','\x05','010-****-2222' FROM booking_quotes WHERE id='00000000-0000-0000-0000-000000000052';
+
+SELECT pg_temp.expect_fail(26, '쿠폰 품목인데 상품 없음 (예약 품목과 구분)',
+ $q$INSERT INTO order_items (id,order_id,item_type,unit_price,quantity,product_name) VALUES (gen_random_uuid(),'00000000-0000-0000-0000-000000000053','coupon',1,1,'x')$q$);
+
+SELECT pg_temp.expect_fail(27, '체크아웃이 체크인보다 빠른 견적',
+ $q$INSERT INTO booking_quotes (id,supplier_id,kind,offer_ref,item_name,option_name,start_at,end_at,guests,amount,cancel_policy,expires_at)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-000000000051','stay','r','h','o','2026-12-21','2026-12-20',2,1,'[]',now()+interval '15 min')$q$);
+
+SELECT pg_temp.expect_fail(28, '공급사 예약번호 없이 확정 (BR-83)',
+ $q$UPDATE bookings SET status='confirmed' WHERE id='00000000-0000-0000-0000-000000000055'$q$);
+SELECT pg_temp.expect_ok(29, '공급사 예약번호와 함께 확정',
+ $q$UPDATE bookings SET status='confirmed', supplier_ref='ONDA-777', confirmed_at=now() WHERE id='00000000-0000-0000-0000-000000000055'$q$);
+
+SELECT pg_temp.expect_fail(30, '예약 금액 합계가 주문 총액 초과 (BR-89)',
+ $q$UPDATE bookings SET amount=200000 WHERE id='00000000-0000-0000-0000-000000000055'$q$);
+
+SELECT pg_temp.expect_fail(31, '선물하기 주문에 예약 담기 (BR-88)',
+ $q$INSERT INTO order_items (id,order_id,item_type,unit_price,quantity,product_name) VALUES ('00000000-0000-0000-0000-000000000056','00000000-0000-0000-0000-0000000000b3','stay',0,1,'h');
+    INSERT INTO bookings (id,booking_no,order_id,order_item_id,supplier_id,quote_id,kind,status,item_name,option_name,start_at,end_at,guests,amount,cancel_policy,guest_name,guest_phone_enc,guest_phone_hash,guest_phone_masked)
+    VALUES (gen_random_uuid(),'B2','00000000-0000-0000-0000-0000000000b3','00000000-0000-0000-0000-000000000056','00000000-0000-0000-0000-000000000051','00000000-0000-0000-0000-000000000052','stay','pending_payment','h','o','2026-12-20','2026-12-21',2,0,'[]','n','\x00','\x06','m')$q$);
+
+SELECT pg_temp.expect_fail(32, '환불 대상에 쿠폰과 예약을 함께 지정',
+ $q$INSERT INTO refunds (id,coupon_id,booking_id,order_id,kind,method,requester_type,base_amount,refund_rate_bps,refund_amount,vendor_cancel,status,pg_idempotency_key)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000f2','00000000-0000-0000-0000-000000000055','00000000-0000-0000-0000-000000000053','booking_cancel','pg_cancel','buyer',128000,10000,128000,'pending','requested','k-x')$q$);
+
+SELECT pg_temp.expect_fail(33, '같은 예약에 진행 중인 취소 2건 (BR-86)',
+ $q$INSERT INTO refunds (id,booking_id,order_id,kind,method,requester_type,base_amount,refund_rate_bps,refund_amount,vendor_cancel,status,pg_idempotency_key) VALUES
+    (gen_random_uuid(),'00000000-0000-0000-0000-000000000055','00000000-0000-0000-0000-000000000053','booking_cancel','pg_cancel','buyer',128000,10000,128000,'pending','requested','k-1'),
+    (gen_random_uuid(),'00000000-0000-0000-0000-000000000055','00000000-0000-0000-0000-000000000053','booking_cancel','pg_cancel','buyer',128000,10000,128000,'pending','requested','k-2')$q$);
+
+SELECT pg_temp.expect_fail(34, '예약 환불을 계좌 이체로 처리',
+ $q$INSERT INTO refunds (id,booking_id,order_id,kind,method,requester_type,base_amount,refund_rate_bps,refund_amount,vendor_cancel,status,bank_code,account_enc,account_holder)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-000000000055','00000000-0000-0000-0000-000000000053','booking_cancel','bank_transfer','buyer',128000,10000,128000,'pending','requested','004','\x00','김')$q$);
+
+SELECT pg_temp.expect_fail(35, '렌터카 예약에 운전자 생년 없음 (BR-91)',
+ $q$INSERT INTO order_items (id,order_id,item_type,unit_price,quantity,product_name) VALUES ('00000000-0000-0000-0000-000000000057','00000000-0000-0000-0000-000000000053','car',0,1,'car');
+    INSERT INTO bookings (id,booking_no,order_id,order_item_id,supplier_id,quote_id,kind,status,item_name,option_name,start_at,end_at,guests,amount,cancel_policy,guest_name,guest_phone_enc,guest_phone_hash,guest_phone_masked)
+    VALUES (gen_random_uuid(),'B3','00000000-0000-0000-0000-000000000053','00000000-0000-0000-0000-000000000057','00000000-0000-0000-0000-00000000005a','00000000-0000-0000-0000-000000000052','car','pending_payment','c','o','2026-12-20','2026-12-21',1,0,'[]','n','\x00','\x05','m')$q$);
+
+SELECT pg_temp.expect_fail(36, '1단계에 항공을 API(직접 발권) 공급사로 등록 (BR-95)',
+ $q$INSERT INTO suppliers (id,code,name,kind,mode) VALUES (gen_random_uuid(),'duffel','Duffel','flight','api')$q$);
+SELECT pg_temp.expect_ok(37, '항공 검색 제휴 연결 기록',
+ $q$INSERT INTO affiliate_clicks (partner,placement) VALUES ('flight_partner','flight_search')$q$);
+
+SELECT pg_temp.expect_fail(38, '예약 이력 수정 (append-only)',
+ $q$INSERT INTO booking_events (booking_id,to_status,actor_type) VALUES ('00000000-0000-0000-0000-000000000055','confirmed','supplier');
+    UPDATE booking_events SET to_status='cancelled'$q$);
+
+SELECT pg_temp.expect_ok(39, '이용 완료 후 투숙객 연락처 파기 (BR-94)',
+ $q$UPDATE bookings SET status='completed', guest_name=NULL, guest_phone_enc=NULL, guest_pii_purged_at=now() WHERE id='00000000-0000-0000-0000-000000000055'$q$);
 
 -- ---------- 결과 ----------
 SELECT no AS "#", name AS "시나리오", result AS "결과" FROM check_results ORDER BY no;

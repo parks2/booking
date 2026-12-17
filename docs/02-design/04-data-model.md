@@ -1,6 +1,7 @@
 # 04. 데이터 모델 (ERD)
 
-> 전체 DDL: [schema.sql](schema.sql) v1.1 — PostgreSQL 16.15에서 적용을 검증했습니다(테이블 37개, 제약 시나리오 25/25 통과, 2026-12-16).
+> 전체 DDL: [schema.sql](schema.sql) v1.2 — PostgreSQL 16에서 적용을 검증했습니다(테이블 42개, 제약 시나리오 **39/39 통과**, 2026-12-17).
+> v1.2: 예약 테이블 5개(`suppliers`, `booking_quotes`, `bookings`, `booking_events`, `supplier_webhook_events`) 추가, `order_items.item_type`, `refunds.booking_id`, `ledger_entries.booking_id`, 금액 합계 트리거에 예약 포함. 상세 [07-booking.md](07-booking.md) §6.
 > v1.0 대비: `refunds`(PG 취소·계좌 환불 통합), `ledger_entries`, `b2b_campaigns`/`b2b_campaign_rows`, `merchant_access_logs` 추가. `payment_cancellations`, `refund_requests` 제거.
 
 ## 1. ERD (핵심 엔터티)
@@ -85,7 +86,7 @@ erDiagram
 
 그 밖의 테이블(다이어그램에서는 생략): `phone_verifications`, `curations`/`curation_items`, `payment_webhook_events`, `outbox`, `idempotency_keys`, `admin_users`, `admin_audit_logs`, `affiliate_clicks`
 
-## 2. 테이블 그룹 (37개)
+## 2. 테이블 그룹 (42개)
 
 | 그룹 | 테이블 | 비고 |
 |---|---|---|
@@ -94,7 +95,8 @@ erDiagram
 | B2B | b2b_clients, b2b_campaigns, b2b_campaign_rows | 1차 선결제만. CSV 원본은 저장하지 않음 |
 | 주문·결제 | orders, order_items, message_cards, order_recipients, payments, payment_webhook_events | v1.0의 `payment_cancellations`는 `refunds`로 통합 |
 | 쿠폰 | coupons, coupon_events, coupon_extensions, expiry_notices, refunds | v1.0의 `refund_requests`는 `refunds`로 통합 |
-| 원장 | ledger_entries | v1.1 추가 (R-06) |
+| 원장 | ledger_entries | v1.1 추가 (R-06). v1.2: 예약 매출·공급사 원가도 기록 |
+| 예약 | suppliers, booking_quotes, bookings, booking_events, supplier_webhook_events | v1.2 추가 (D6). 예약 1건 = 주문 품목 1개 |
 | 발송 | message_templates, notifications | |
 | 비동기 | outbox, idempotency_keys | |
 | 정산 | merchant_settlements, merchant_settlement_items | |
@@ -102,7 +104,7 @@ erDiagram
 
 ## 3. 규칙을 DB 제약으로 보장한 부분
 
-애플리케이션에 버그가 있어도 DB가 마지막으로 막아 주는 장치다. [schema_checks.sql](schema_checks.sql)의 25개 시나리오를 PostgreSQL 16.15에서 실행해 **25개 모두 통과**했다(2026-12-16). 막혀야 할 것은 막히고, 허용돼야 할 것은 허용되는지 함께 확인한다.
+애플리케이션에 버그가 있어도 DB가 마지막으로 막아 주는 장치다. [schema_checks.sql](schema_checks.sql)의 39개 시나리오를 PostgreSQL 16에서 실행해 **39개 모두 통과**했다(2026-12-17). 막혀야 할 것은 막히고, 허용돼야 할 것은 허용되는지 함께 확인한다.
 
 | # | 규칙 | 제약 | 결과 |
 |---|---|---|---|
@@ -128,6 +130,18 @@ erDiagram
 | 23 | 정산 기간 중복 금지 | EXCLUDE(gist, daterange) | ✅ 차단 |
 | 24 | 쿠폰당 대기 중 연장 1건 (R-13) | 부분 UNIQUE | ✅ 차단 |
 | 25 | 제휴 카드는 결제 완료 화면만 (R-25) | `affiliate_clicks.placement` CHECK | ✅ 차단 |
+| 26 | 쿠폰 품목은 상품 필수 (예약 품목과 구분) | `order_items` CHECK | ✅ 차단 |
+| 27 | 체크아웃 > 체크인 | `booking_quotes`/`bookings` CHECK | ✅ 차단 |
+| 28~29 | 확정 예약은 공급사 예약번호 필수 (BR-83) | `bookings` CHECK | ✅ 차단 / 허용 |
+| 30 | 쿠폰 + 예약 금액 합계 ≤ 주문 총액 (BR-89) | 지연 제약 트리거 `check_order_amounts` | ✅ 차단 |
+| 31 | 선물하기 주문에 예약 금지 (BR-88) | 같은 트리거 | ✅ 차단 |
+| 32 | 환불 대상은 쿠폰 또는 예약 중 하나 | `refunds` CHECK | ✅ 차단 |
+| 33 | 예약당 진행 중 취소 1건 (BR-86) | 부분 UNIQUE `refunds_booking_open_uidx` | ✅ 차단 |
+| 34 | 예약 환불은 PG 취소만 | `refunds` CHECK | ✅ 차단 |
+| 35 | 렌터카는 운전자 생년 필수, 면허번호 미저장 (BR-91) | `bookings` CHECK | ✅ 차단 |
+| 36~37 | 1단계 항공은 제휴 연결만 (BR-95) | `suppliers` CHECK, `affiliate_clicks` | ✅ 차단 / 허용 |
+| 38 | 예약 이력 수정 금지 | `forbid_mutation()` | ✅ 차단 |
+| 39 | 이용 완료 후 투숙객 연락처 파기 (BR-94) | `guest_pii_purged_at` | ✅ 허용 |
 
 검증 방법:
 
@@ -143,6 +157,8 @@ createdb design_check && psql -d design_check -v ON_ERROR_STOP=1 -f schema.sql &
 |---|---|---|---|---|
 | 받는 분 번호 | `order_recipients.phone_enc`, `notifications.to_phone_enc` | 쿠폰 최종 상태 후 N일 (⚖️ 초안 90일) | enc NULL, `pii_purged_at` 기록. hash·masked는 유지 | BR-52 |
 | 비회원 구매자 번호·이름 | `orders.buyer_phone_enc`, `buyer_name` | 주문의 모든 쿠폰 최종 상태 후 N일 | NULL, `buyer_pii_purged_at` | BR-52 |
+| 투숙객·운전자 | `bookings.guest_name`, `guest_phone_enc`, `driver_birth_year` | 이용 완료 후 N일 (⚖️) | NULL, `guest_pii_purged_at`. 면허번호는 처음부터 저장 안 함 | BR-94 |
+| 공급사 웹훅 원문 | `supplier_webhook_events.payload` | 1년 | 행 삭제 | BR-53 |
 | 회원 정보 | `users` | 탈퇴 즉시 | 익명화(kakao_id, phone_enc, name NULL) | BR-43 |
 | 환불 계좌 | `refunds.account_enc` | 지급 완료 즉시 | NULL, `account_purged_at` | BR-53 |
 | B2B 수신자 | `b2b_campaign_rows.phone_enc` | 캠페인 완료 후 N일 | NULL. CSV 원본은 처음부터 저장 안 함 | BR-55 |
@@ -159,8 +175,8 @@ createdb design_check && psql -d design_check -v ON_ERROR_STOP=1 -f schema.sql &
 
 '기간 후 삭제' 작업은 append-only 트리거를 우회하므로, 운영자 2인 승인과 감사 로그를 남기는 별도 절차로 실행한다.
 
-## 5. 2단계(예약 통합)를 위한 확장 여지
+## 5. 예약 확장 (v1.2에서 1단계로 당겨 반영함)
 
-- `orders`와 `payments`는 쿠폰과 예약이 같이 쓰는 구조다. `order_items`에 `item_type`을 추가하고, 예약은 별도의 `bookings` 테이블로 확장한다.
-- 객실과 차량의 기간 중복은 이미 켜 둔 `btree_gist` 확장으로 막는다. 예: `EXCLUDE (room_id WITH =, daterange WITH &&)`
-- 공급사가 여럿인 예약은 `booking_saga_steps` 테이블과 outbox 토픽(`booking.*`)으로 단계별 처리와 실패 시 보상을 구현한다.
+- v1.1에서 2단계로 예정했던 `order_items.item_type`과 `bookings` 테이블을 1단계에 넣었다. 예약 1건은 주문 품목 1개다.
+- 같은 객실·차량의 기간 중복은 공급사가 재고를 관리하므로 우리 DB에서는 막지 않는다. 직접 계약 숙소를 하게 되면(3단계) `btree_gist`로 `EXCLUDE (room_id WITH =, tstzrange(start_at, end_at) WITH &&)`를 건다.
+- 여러 공급사를 한 번에 예약하는 묶음(숙소 + 렌터카)은 품목별로 독립 이행한다(BR-89). 하나라도 실패하면 함께 취소해야 하는 패키지 상품은 2단계에서 `booking_saga_steps`로 다룬다.

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>렌터카 목록</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1300px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<header style="background: #FFFFFF; border-bottom: 1px solid #E7E1D8; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 12px">
+<h1 style="margin: 0; font-size: 22px; font-weight: 800">예약</h1>
+<nav aria-label="예약 종류" style="display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #F3EFE8"><a href="StaySearch.dc.html" style="flex: 1; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 15px; font-weight: 500; color: #1C1B19; background: transparent">숙소</a><a href="Car.dc.html" style="flex: 1; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 15px; font-weight: 700; color: #1C1B19; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.12)" aria-current="page">렌터카</a><a href="Flight.dc.html" style="flex: 1; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 15px; font-weight: 500; color: #1C1B19; background: transparent">항공</a></nav>
+</header>
+<section style="margin: 14px 16px 0; background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+<button style="height: 48px; border: 0; border-radius: 12px; background: #F3EFE8; text-align: left; padding: 0 14px; font: 500 15px 'Noto Sans KR', sans-serif; color: #1C1B19">제주국제공항 (공항 셔틀 운행)</button>
+<div style="display: flex; gap: 8px">
+<button style="flex: 1; height: 48px; border: 1px solid #E7E1D8; border-radius: 12px; background: #FFFFFF; font: 500 14px 'Noto Sans KR', sans-serif; color: #1C1B19">대여 12.20(토) 10:00</button>
+<button style="flex: 1; height: 48px; border: 1px solid #E7E1D8; border-radius: 12px; background: #FFFFFF; font: 500 14px 'Noto Sans KR', sans-serif; color: #1C1B19">반납 12.22(월) 10:00</button>
+</div>
+<span style="font-size: 12px; color: #5C5852">홈에서 넣은 여행 날짜를 그대로 가져왔어요</span>
+</section>
+<div style="display: flex; gap: 8px; padding: 12px 16px 4px; overflow: hidden">
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1.5px solid {{primary}}; background: {{primarySoft}}; font: 700 13px 'Noto Sans KR', sans-serif; color: {{primaryInk}}; flex-shrink: 0">완전자차 포함</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19; flex-shrink: 0">경차·소형</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19; flex-shrink: 0">SUV</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E7E1D8; background: #FFFFFF; font: 500 13px 'Noto Sans KR', sans-serif; color: #1C1B19; flex-shrink: 0">전기차</button>
+</div>
+<p style="margin: 6px 20px 10px; font-size: 13px; color: #5C5852">가격은 <b style="color: #1C1B19">대여 기간 전체 총액</b>, 보험 포함 여부를 함께 보여드려요</p>
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 0 16px">
+<article style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 14px; align-items: center">
+<div data-picture-slot style="width: 96px; height: 64px; flex-shrink: 0; border-radius: 12px; background: #EAE4DA; font-size: 11px; color: #5C5852; display: flex; align-items: center; justify-content: center">차량 사진</div>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><b style="font-size: 17px">아반떼 CN7</b><span style="font-size: 13px; color: #5C5852">준중형 · 휘발유 · 5인승 · 2023년식</span></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<span style="height: 26px; padding: 0 8px; border-radius: 6px; background: {{primarySoft}}; color: {{primaryInk}}; font-size: 12px; font-weight: 700; display: flex; align-items: center">완전자차 포함</span>
+<span style="height: 26px; padding: 0 8px; border-radius: 6px; background: #F3EFE8; color: #4A4640; font-size: 12px; font-weight: 700; display: flex; align-items: center">만 21세 · 면허 1년 이상</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #F0EBE3; padding-top: 10px">
+<span style="font-size: 13px; color: {{primaryInk}}; font-weight: 700">12.18까지 무료취소</span>
+<span style="text-align: right"><span style="display: block; font-size: 12px; color: #5C5852">2일 대여 총액</span><b style="font-size: 20px">78,000원</b></span>
+</div>
+</article><article style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 14px; align-items: center">
+<div data-picture-slot style="width: 96px; height: 64px; flex-shrink: 0; border-radius: 12px; background: #EAE4DA; font-size: 11px; color: #5C5852; display: flex; align-items: center; justify-content: center">차량 사진</div>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><b style="font-size: 17px">쏘렌토 MQ4</b><span style="font-size: 13px; color: #5C5852">SUV · 하이브리드 · 7인승 · 2024년식</span></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<span style="height: 26px; padding: 0 8px; border-radius: 6px; background: {{primarySoft}}; color: {{primaryInk}}; font-size: 12px; font-weight: 700; display: flex; align-items: center">완전자차 포함</span>
+<span style="height: 26px; padding: 0 8px; border-radius: 6px; background: #F3EFE8; color: #4A4640; font-size: 12px; font-weight: 700; display: flex; align-items: center">만 26세 · 면허 2년 이상</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #F0EBE3; padding-top: 10px">
+<span style="font-size: 13px; color: {{primaryInk}}; font-weight: 700">12.18까지 무료취소</span>
+<span style="text-align: right"><span style="display: block; font-size: 12px; color: #5C5852">2일 대여 총액</span><b style="font-size: 20px">132,000원</b></span>
+</div>
+</article><article style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 14px; align-items: center">
+<div data-picture-slot style="width: 96px; height: 64px; flex-shrink: 0; border-radius: 12px; background: #EAE4DA; font-size: 11px; color: #5C5852; display: flex; align-items: center; justify-content: center">차량 사진</div>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><b style="font-size: 17px">레이</b><span style="font-size: 13px; color: #5C5852">경차 · 휘발유 · 4인승</span></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<span style="height: 26px; padding: 0 8px; border-radius: 6px; background: #F3EFE8; color: #4A4640; font-size: 12px; font-weight: 700; display: flex; align-items: center">일반자차 (현장 업그레이드)</span>
+<span style="height: 26px; padding: 0 8px; border-radius: 6px; background: #F3EFE8; color: #4A4640; font-size: 12px; font-weight: 700; display: flex; align-items: center">만 21세 · 면허 1년 이상</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #F0EBE3; padding-top: 10px">
+<span style="font-size: 13px; color: #5C5852; font-weight: 700">취소 수수료 있음</span>
+<span style="text-align: right"><span style="display: block; font-size: 12px; color: #5C5852">2일 대여 총액</span><b style="font-size: 20px">52,000원</b></span>
+</div>
+</article>
+<p style="margin: 2px 4px 0; font-size: 13px; color: #5C5852; line-height: 1.6">운전자 이름과 생년만 받아요. 면허증은 대여할 때 현장에서 확인해요.</p>
+</div>
+<nav aria-label="주요 메뉴" style="position: absolute; left: 0; right: 0; bottom: 0; height: 72px; padding-bottom: 8px; box-sizing: border-box; background: #FFFFFF; border-top: 1px solid #E7E1D8; display: flex"><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg>홈</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: {{primary}}; font-size: 11px; font-weight: 700" aria-current="page"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>예약</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"></path><path d="M14 6v12" stroke-dasharray="2 2"></path></svg>쿠폰·선물</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 8h8M8 12h8M8 16h5"></path></svg>내 이용권</a><a href="#" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; color: #6E6A63; font-size: 11px; font-weight: 500"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>마이</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":390,"height":1300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>

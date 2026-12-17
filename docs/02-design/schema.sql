@@ -1,6 +1,7 @@
 -- =====================================================================
--- 쿠폰 선물 채널 — 데이터베이스 스키마 설계안 v1.1 (PostgreSQL 16+)
+-- 쿠폰 선물 채널 — 데이터베이스 스키마 설계안 v1.2 (PostgreSQL 16+)
 -- 설계 문서: docs/02-design/04-data-model.md
+-- v1.2 변경: 예약(숙소·렌터카) 1단계 포함 — §5b, 07-booking.md (D6)
 -- v1.1 변경: 설계 검토 조치 (docs/02-design/reviews/00-review-resolution.md, R-xx 표기)
 -- 개발 단계에서 server/migrations/ 로 옮겨 sqlx migrate 로 적용한다.
 --
@@ -60,7 +61,8 @@ CREATE INDEX phone_verifications_lookup_idx ON phone_verifications (phone_hash, 
 
 CREATE TABLE terms (
   id              uuid PRIMARY KEY,
-  kind            text NOT NULL CHECK (kind IN ('service','privacy','privacy_recipient_refund','refund','minor_notice','marketing')),
+  kind            text NOT NULL CHECK (kind IN ('service','privacy','privacy_recipient_refund','refund','minor_notice','marketing',
+                                               'travel_terms','privacy_third_party')),  -- 예약: 여행 약관, 공급사 제3자 제공 (BR-94)
   version         text NOT NULL,
   required        boolean NOT NULL,
   body_url        text NOT NULL,
@@ -239,11 +241,14 @@ ALTER TABLE term_agreements ADD CONSTRAINT term_agreements_order_fk FOREIGN KEY 
 CREATE TABLE order_items (
   id              uuid PRIMARY KEY,
   order_id        uuid NOT NULL REFERENCES orders(id),
-  product_id      uuid NOT NULL REFERENCES products(id),
+  item_type       text NOT NULL DEFAULT 'coupon' CHECK (item_type IN ('coupon','stay','car')),  -- D6: 예약 1단계
+  product_id      uuid REFERENCES products(id),  -- 쿠폰만
   unit_price      bigint NOT NULL CHECK (unit_price >= 0),
   quantity        int  NOT NULL CHECK (quantity BETWEEN 1 AND 10000),
   product_name    text NOT NULL,
-  valid_days      int  NOT NULL
+  valid_days      int,                           -- 쿠폰만
+  CHECK ((item_type = 'coupon') = (product_id IS NOT NULL AND valid_days IS NOT NULL)),
+  CHECK (item_type = 'coupon' OR quantity = 1)   -- 예약 품목 1개 = 예약 1건
 );
 CREATE INDEX order_items_order_idx ON order_items (order_id);
 
@@ -368,20 +373,26 @@ CREATE INDEX coupons_vendor_sync_idx ON coupons (vendor_status_checked_at)
 CREATE TRIGGER coupons_updated BEFORE UPDATE ON coupons FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- 쿠폰 결제금액 합계는 주문 총액을 넘을 수 없다 (BR-08). B2B 청크 발급을 고려해 '이하'로 검사, 일치는 대사에서 확인
-CREATE OR REPLACE FUNCTION check_coupon_amounts() RETURNS trigger AS $$
-DECLARE v_order uuid; v_total bigint; v_sum bigint;
+-- 주문 금액 합계 검증 (R-07, BR-89): Σ 쿠폰 paid_amount + Σ 예약 amount ≤ 주문 총액. 쿠폰·예약 양쪽 트리거가 같은 함수를 쓴다.
+-- bookings 테이블은 §5b 에서 만들므로 함수 본문은 실행 시점에 해석된다.
+CREATE OR REPLACE FUNCTION check_order_amounts() RETURNS trigger AS $$
+DECLARE v_order uuid; v_total bigint; v_purpose text; v_sum bigint;
 BEGIN
-  SELECT oi.order_id, o.total INTO v_order, v_total
+  SELECT oi.order_id, o.total, o.purpose INTO v_order, v_total, v_purpose
     FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = NEW.order_item_id;
-  SELECT COALESCE(SUM(c.paid_amount), 0) INTO v_sum
-    FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id WHERE oi.order_id = v_order;
+  SELECT COALESCE((SELECT SUM(c.paid_amount) FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id WHERE oi.order_id = v_order), 0)
+       + COALESCE((SELECT SUM(b.amount) FROM bookings b WHERE b.order_id = v_order), 0)
+    INTO v_sum;
   IF v_sum > v_total THEN
-    RAISE EXCEPTION '쿠폰 금액 합계(%)가 주문 총액(%)을 초과합니다', v_sum, v_total;
+    RAISE EXCEPTION '품목 금액 합계(%)가 주문 총액(%)을 초과합니다', v_sum, v_total;
+  END IF;
+  IF TG_TABLE_NAME = 'bookings' AND v_purpose = 'gift' THEN
+    RAISE EXCEPTION '예약은 선물하기 주문에 담을 수 없습니다 (BR-88)';
   END IF;
   RETURN NULL;
 END $$ LANGUAGE plpgsql;
 CREATE CONSTRAINT TRIGGER coupons_amount_check AFTER INSERT OR UPDATE OF paid_amount ON coupons
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_coupon_amounts();
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_order_amounts();
 
 CREATE TABLE coupon_events (
   id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -411,21 +422,132 @@ CREATE TABLE coupon_extensions (
 CREATE UNIQUE INDEX coupon_extensions_pending_uidx ON coupon_extensions (coupon_id) WHERE status = 'pending_vendor';
 
 -- ---------------------------------------------------------------------
--- 6. 환불 (청약철회 · 발급실패 · 만료 후 · 탈퇴/양수인 · 사용불능) — 단일 테이블 (R-03, R-06, R-18)
+-- 5b. 예약 (숙소·렌터카) — D6: 1단계 포함. 07-booking.md
+-- ---------------------------------------------------------------------
+CREATE TABLE suppliers (
+  id              uuid PRIMARY KEY,
+  code            text NOT NULL UNIQUE,          -- onda, jeju_car_x, flight_affiliate
+  name            text NOT NULL,
+  kind            text NOT NULL CHECK (kind IN ('stay','car','flight')),
+  mode            text NOT NULL CHECK (mode IN ('api','affiliate')),
+  supports_hold   boolean NOT NULL DEFAULT false,
+  instant_confirm boolean NOT NULL DEFAULT true,
+  is_paused       boolean NOT NULL DEFAULT false, -- 장애 시 판매 중지 스위치
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (kind <> 'flight' OR mode = 'affiliate')  -- 1단계 항공은 제휴 연결만 (BR-95)
+);
+
+CREATE TABLE booking_quotes (                    -- BR-82: 결제 전 재확인 견적, 15분 유효
+  id              uuid PRIMARY KEY,
+  supplier_id     uuid NOT NULL REFERENCES suppliers(id),
+  kind            text NOT NULL CHECK (kind IN ('stay','car')),
+  offer_ref       text NOT NULL,                 -- 공급사 상품·요금 식별자
+  item_name       text NOT NULL,
+  option_name     text NOT NULL,                 -- 객실명·차종
+  start_at        timestamptz NOT NULL,
+  end_at          timestamptz NOT NULL,
+  guests          smallint NOT NULL CHECK (guests BETWEEN 1 AND 20),
+  amount          bigint NOT NULL CHECK (amount >= 0),      -- 세금·수수료 포함 총액
+  previous_amount bigint,                        -- 검색 때 금액 (변동 안내용)
+  net_cost        bigint CHECK (net_cost >= 0),  -- 공급사 지급 예정액
+  cancel_policy   jsonb NOT NULL,                -- [{until, refund_bps}] 스냅샷 (BR-85)
+  free_cancel_until timestamptz,
+  hold_ref        text,
+  expires_at      timestamptz NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (end_at > start_at),
+  CHECK (expires_at > created_at)
+);
+
+CREATE TABLE bookings (
+  id              uuid PRIMARY KEY,              -- 공급사 예약 멱등키 (BR-83)
+  booking_no      text NOT NULL UNIQUE,          -- 고객에게 보이는 번호
+  order_id        uuid NOT NULL REFERENCES orders(id),
+  order_item_id   uuid NOT NULL UNIQUE REFERENCES order_items(id),
+  supplier_id     uuid NOT NULL REFERENCES suppliers(id),
+  quote_id        uuid NOT NULL REFERENCES booking_quotes(id),
+  kind            text NOT NULL CHECK (kind IN ('stay','car')),
+  status          text NOT NULL CHECK (status IN ('pending_payment','expired','booking','confirmed','failed','needs_review',
+                    'cancel_requested','cancelled','cancelled_by_supplier','completed','no_show')),
+  item_name       text NOT NULL,
+  option_name     text NOT NULL,
+  start_at        timestamptz NOT NULL,
+  end_at          timestamptz NOT NULL,
+  guests          smallint NOT NULL CHECK (guests BETWEEN 1 AND 20),
+  amount          bigint NOT NULL CHECK (amount >= 0),
+  net_cost        bigint CHECK (net_cost >= 0),
+  cancel_policy   jsonb NOT NULL,
+  free_cancel_until timestamptz,
+  supplier_ref    text,                          -- 공급사 예약번호
+  hold_ref        text,
+  -- 투숙객·운전자 (공급사 제3자 제공, BR-94). 이용 완료 후 N일 파기
+  guest_name      text,
+  guest_phone_enc bytea,
+  guest_phone_hash bytea NOT NULL,
+  guest_phone_masked text NOT NULL,
+  driver_birth_year smallint CHECK (driver_birth_year BETWEEN 1900 AND 2100),  -- 렌터카. 면허번호는 저장하지 않음 (BR-91)
+  guest_pii_purged_at timestamptz,
+  confirmed_at    timestamptz,
+  cancelled_at    timestamptz,
+  completed_at    timestamptz,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (end_at > start_at),
+  CHECK (status IN ('pending_payment','expired','booking','failed','needs_review') OR supplier_ref IS NOT NULL),
+  CHECK (kind <> 'car' OR driver_birth_year IS NOT NULL OR guest_pii_purged_at IS NOT NULL),
+  CHECK (guest_pii_purged_at IS NOT NULL OR (guest_name IS NOT NULL AND guest_phone_enc IS NOT NULL)),
+  UNIQUE (supplier_id, supplier_ref)
+);
+CREATE INDEX bookings_order_idx ON bookings (order_id);
+CREATE INDEX bookings_guest_idx ON bookings (guest_phone_hash, start_at DESC);
+CREATE INDEX bookings_pending_idx ON bookings (created_at) WHERE status IN ('booking','needs_review');
+CREATE INDEX bookings_upcoming_idx ON bookings (start_at) WHERE status = 'confirmed';   -- D-1 안내, 공급사 대사
+CREATE TRIGGER bookings_updated BEFORE UPDATE ON bookings FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE CONSTRAINT TRIGGER bookings_order_total_check AFTER INSERT OR UPDATE OF amount ON bookings
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_order_amounts();
+
+CREATE TABLE booking_events (
+  id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  booking_id      uuid NOT NULL REFERENCES bookings(id),
+  from_status     text,
+  to_status       text NOT NULL,
+  actor_type      text NOT NULL CHECK (actor_type IN ('system','buyer','supplier','admin')),
+  actor_id        uuid,
+  reason          text,
+  data            jsonb,                          -- 개인정보 금지
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX booking_events_booking_idx ON booking_events (booking_id, created_at);
+CREATE TRIGGER booking_events_append_only BEFORE UPDATE OR DELETE ON booking_events FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+CREATE TABLE supplier_webhook_events (
+  id              uuid PRIMARY KEY,
+  supplier_id     uuid NOT NULL REFERENCES suppliers(id),
+  event_key       text NOT NULL,
+  payload         jsonb NOT NULL,                 -- 1년 후 파기
+  processed_at    timestamptz,
+  received_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (supplier_id, event_key)
+);
+
+-- ---------------------------------------------------------------------
+-- 6. 환불 (청약철회 · 발급실패 · 만료 후 · 탈퇴/양수인 · 사용불능 · 예약 취소) — 단일 테이블 (R-03, R-06, R-18, BR-84~87)
 -- ---------------------------------------------------------------------
 CREATE TABLE refunds (
   id              uuid PRIMARY KEY,
-  coupon_id       uuid NOT NULL REFERENCES coupons(id),
+  coupon_id       uuid REFERENCES coupons(id),
+  booking_id      uuid REFERENCES bookings(id),
   order_id        uuid NOT NULL REFERENCES orders(id),
   kind            text NOT NULL CHECK (kind IN
-                    ('withdrawal_7d','issue_failed','after_expiry','withdrawal_member','transferee','merchant_unavailable','admin')),
+                    ('withdrawal_7d','issue_failed','after_expiry','withdrawal_member','transferee','merchant_unavailable','admin',
+                     'booking_cancel','booking_failed','supplier_cancel')),
   method          text NOT NULL CHECK (method IN ('pg_cancel','bank_transfer')),
   requester_type  text NOT NULL CHECK (requester_type IN ('buyer','recipient','system','admin')),
   requester_phone_hash bytea,
   base_amount     bigint NOT NULL CHECK (base_amount >= 0),
   refund_rate_bps int  NOT NULL CHECK (refund_rate_bps BETWEEN 0 AND 10000),
   refund_amount   bigint NOT NULL CHECK (refund_amount >= 0),
-  -- 벤더 취소가 성공해야 다음 단계로 진행 (R-03, R-04)
+  -- 벤더(예약은 공급사) 취소가 성공해야 다음 단계로 진행 (R-03, R-04, BR-86)
   vendor_cancel   text NOT NULL CHECK (vendor_cancel IN ('not_required','pending','succeeded','failed_used','failed_error')),
   status          text NOT NULL CHECK (status IN
                     ('requested','vendor_cancelling','approved','processing','completed','rejected','needs_review')),
@@ -446,6 +568,9 @@ CREATE TABLE refunds (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CHECK (refund_amount <= base_amount),
+  CHECK ((coupon_id IS NULL) <> (booking_id IS NULL)),          -- 쿠폰 또는 예약 중 정확히 하나
+  CHECK ((kind IN ('booking_cancel','booking_failed','supplier_cancel')) = (booking_id IS NOT NULL)),
+  CHECK (booking_id IS NULL OR method = 'pg_cancel'),
   CHECK (method = 'pg_cancel' OR (bank_code IS NOT NULL AND (account_enc IS NOT NULL OR account_purged_at IS NOT NULL))),
   CHECK (method = 'bank_transfer' OR pg_idempotency_key IS NOT NULL),
   -- 10만원 이상 계좌 환불은 승인자와 지급자 분리 (R-21)
@@ -454,6 +579,8 @@ CREATE TABLE refunds (
   CHECK (status <> 'completed' OR method = 'pg_cancel' OR holder_verified_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX refunds_open_uidx ON refunds (coupon_id)
+  WHERE status IN ('requested','vendor_cancelling','approved','processing','needs_review');
+CREATE UNIQUE INDEX refunds_booking_open_uidx ON refunds (booking_id)
   WHERE status IN ('requested','vendor_cancelling','approved','processing','needs_review');
 CREATE INDEX refunds_due_idx ON refunds (due_at) WHERE status NOT IN ('completed','rejected');
 CREATE TRIGGER refunds_updated BEFORE UPDATE ON refunds FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -465,13 +592,14 @@ ALTER TABLE term_agreements ADD CONSTRAINT term_agreements_refund_fk FOREIGN KEY
 CREATE TABLE ledger_entries (
   id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   coupon_id       uuid REFERENCES coupons(id),
+  booking_id      uuid REFERENCES bookings(id),   -- 예약 매출·공급사 원가 (BR-93)
   order_id        uuid NOT NULL REFERENCES orders(id),
   entry_type      text NOT NULL CHECK (entry_type IN (
                     'sale',              -- 고객 결제 (+)
                     'pg_cancel',         -- PG 취소 환불 (-)
                     'bank_refund',       -- 계좌 환불 (-)
-                    'vendor_cost',       -- 벤더 매입 대금 (-)
-                    'vendor_recovery',   -- 벤더 취소·환불 회수 (+)
+                    'vendor_cost',       -- 벤더·공급사 매입 대금 (-)
+                    'vendor_recovery',   -- 벤더·공급사 취소 회수 (+)
                     'merchant_payable',  -- 가맹점 정산 예정액 (사용 확정 시)
                     'merchant_payout',   -- 가맹점 지급 (-)
                     'breakage')),        -- 낙전 수익 인식 (회계 기준 ⚖️)
@@ -483,6 +611,7 @@ CREATE TABLE ledger_entries (
 );
 CREATE INDEX ledger_entries_coupon_idx ON ledger_entries (coupon_id);
 CREATE INDEX ledger_entries_order_idx ON ledger_entries (order_id);
+CREATE INDEX ledger_entries_booking_idx ON ledger_entries (booking_id) WHERE booking_id IS NOT NULL;
 CREATE TRIGGER ledger_entries_append_only BEFORE UPDATE OR DELETE ON ledger_entries FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 
 -- ---------------------------------------------------------------------
@@ -653,7 +782,7 @@ CREATE TRIGGER merchant_access_logs_append_only BEFORE UPDATE OR DELETE ON merch
 CREATE TABLE affiliate_clicks (
   id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   partner         text NOT NULL,
-  placement       text NOT NULL CHECK (placement IN ('order_complete')),  -- 쿠폰 페이지 노출은 자문 후 (R-25)
+  placement       text NOT NULL CHECK (placement IN ('order_complete','flight_search')),  -- 쿠폰 페이지 노출은 자문 후 (R-25), 항공 연결 (BR-95)
   region_id       uuid REFERENCES regions(id),
   order_id        uuid REFERENCES orders(id),
   session_id      text,
