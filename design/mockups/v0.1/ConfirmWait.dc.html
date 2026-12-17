@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>예약 확정 대기</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 960px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<div style="padding: 48px 20px 0; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center">
+<span style="width: 72px; height: 72px; border-radius: 999px; background: {{primarySoft}}; display: flex; align-items: center; justify-content: center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="{{primaryInk}}" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
+<h1 style="margin: 0; font-size: 22px; font-weight: 800; line-height: 1.4">결제 완료,<br>숙소에 예약을 확정하는 중이에요</h1>
+<span style="font-size: 15px; color: #4A4640; line-height: 1.6">보통 1분 안에 끝나요. 이 화면을 닫아도 확정되면 문자로 알려드려요.</span>
+</div>
+<div style="padding: 20px 16px; display: flex; flex-direction: column; gap: 12px">
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center"><b style="font-size: 16px">속초 바다뷰 호텔</b><span style="font-size: 12px; font-weight: 700; color: {{primaryInk}}; background: {{primarySoft}}; border-radius: 6px; padding: 3px 8px">확정 중</span></div>
+<span style="font-size: 14px; color: #5C5852">12.20(토) – 12.21(일) · 오션뷰 더블 · 성인 2</span>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column"><li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: {{primary}}; color: #FFFFFF; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span><span style="width: 2px; height: 26px; background: #E7E1D8"></span></span><span style="font-size: 15px; padding-top: 1px"><b>결제</b> <span style="color: #5C5852">· 완료</span></span></li><li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: {{primary}}; color: #FFFFFF; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span><span style="width: 2px; height: 26px; background: #E7E1D8"></span></span><span style="font-size: 15px; padding-top: 1px"><b>숙소에 예약 요청</b> <span style="color: #5C5852">· 완료</span></span></li><li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: #FFFFFF; color: {{primaryInk}}; border: 2px solid {{primary}}; box-sizing: border-box; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">3</span><span style="width: 2px; height: 26px; background: #E7E1D8"></span></span><span style="font-size: 15px; padding-top: 1px"><b style="color: {{primaryInk}}">숙소 확정</b> <span style="color: #5C5852">· 기다리는 중</span></span></li><li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: #E7E1D8; color: #1C1B19; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">4</span></span><span style="font-size: 15px; padding-top: 1px"><b>확정 문자 발송</b> <span style="color: #5C5852">· 김민지 010-****-2222</span></span></li></ol>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; flex-direction: row; align-items: center">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FDEEE4; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9A4318" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">서핑 입문 강습 쿠폰</b><span style="font-size: 13px; color: #5C5852">발송 완료 · 내 이용권에 있어요</span></span>
+</section>
+<section style="background: #F3EFE8; border-radius: 16px; padding: 14px 16px; font-size: 14px; line-height: 1.7; color: #1C1B19">
+<b>확정이 안 되면?</b><br>숙소 객실이 마감되면 <b>결제한 128,000원을 자동으로 전액 취소</b>해 드려요. 따로 신청할 필요 없어요. 30분 넘게 확정이 안 되면 고객센터에서 먼저 연락드려요.
+</section>
+</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 20px; background: #FFFFFF; border-top: 1px solid #E7E1D8; display: flex; flex-direction: column; gap: 8px"><a href="MyTrips.dc.html" style="height: 56px; border-radius: 14px; background: #1C1B19; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 800; text-decoration: none">내 이용권에서 보기</a></div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":390,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>

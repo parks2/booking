@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>예약 취소</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1060px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<header style="display: flex; align-items: center; gap: 4px; padding: 8px 12px; background: #FFFFFF; border-bottom: 1px solid #E7E1D8">
+<a href="MyTrips.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; font-size: 18px; font-weight: 800">예약 취소</h1>
+</header>
+<div style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center"><b style="font-size: 16px">속초 바다뷰 호텔</b><span style="font-size: 13px; color: #5C5852">예약번호 B2612-4821</span></div>
+<span style="font-size: 14px; color: #5C5852">12.20(토) – 12.21(일) · 오션뷰 더블 · 성인 2</span>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 13px; font-weight: 700; color: #5C5852">취소 규정 · 결제할 때 동의한 내용이에요</span>
+<div style="display: flex; gap: 4px">
+<span style="flex: 3; height: 8px; border-radius: 999px; background: {{primary}}"></span>
+<span style="flex: 1; height: 8px; border-radius: 999px; background: #E7E1D8"></span>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span style="color: {{primaryInk}}; font-weight: 700">지금 · 전액 환불</span><span style="color: #5C5852">12.19(금) 23:59 이후 환불 불가</span></div>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 20px 16px; display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center">
+<span style="font-size: 14px; color: #5C5852">돌려받을 금액</span>
+<b style="font-size: 32px; letter-spacing: -0.5px">128,000원</b>
+<span style="font-size: 14px">취소 수수료 0원 · 신한카드로 영업일 3~5일</span>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 13px; font-weight: 700; color: #5C5852">신청 후 이렇게 진행돼요</span>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column"><li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: #FFFFFF; color: {{primaryInk}}; border: 2px solid {{primary}}; box-sizing: border-box; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">1</span><span style="width: 2px; height: 26px; background: #E7E1D8"></span></span><span style="font-size: 15px; padding-top: 1px"><b style="color: {{primaryInk}}">취소 접수</b> <span style="color: #5C5852">· 바로</span></span></li><li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: #E7E1D8; color: #1C1B19; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">2</span><span style="width: 2px; height: 26px; background: #E7E1D8"></span></span><span style="font-size: 15px; padding-top: 1px"><b>숙소 취소 확인</b> <span style="color: #5C5852">· 보통 1분 이내</span></span></li><li style="display: flex; gap: 12px"><span style="display: flex; flex-direction: column; align-items: center"><span style="width: 24px; height: 24px; border-radius: 999px; background: #E7E1D8; color: #1C1B19; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">3</span></span><span style="font-size: 15px; padding-top: 1px"><b>카드 결제 취소</b> <span style="color: #5C5852">· 완료되면 문자로 알려드려요</span></span></li></ol>
+<span style="font-size: 13px; color: #5C5852; line-height: 1.6; background: #F3EFE8; border-radius: 12px; padding: 10px 12px">숙소 취소가 확인된 뒤에 결제를 취소해요. 함께 산 서핑 강습 쿠폰은 그대로 유지돼요.</span>
+</section>
+<details style="background: #FFFFFF; border: 1px solid #E7E1D8; border-radius: 18px; padding: 14px 16px; font-size: 14px; line-height: 1.6">
+<summary style="font-size: 15px; font-weight: 700; min-height: 28px">날짜만 바꾸고 싶어요</summary>
+<span style="color: #5C5852">날짜 변경은 숙소마다 규정이 달라서, 취소 후 다시 예약하는 방법을 권해요. 무료 취소 기간이 지났다면 고객센터로 문의해 주세요.</span>
+</details>
+</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 20px; background: #FFFFFF; border-top: 1px solid #E7E1D8; display: flex; flex-direction: column; gap: 8px"><button style="width: 100%; height: 56px; border: 0; border-radius: 14px; background: #1C1B19; color: #FFFFFF; font: 800 17px 'Noto Sans KR', sans-serif">128,000원 환불받고 취소하기</button></div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":390,"height":1060}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>

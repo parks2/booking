@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>가격 변경 재동의</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5C5852}a:hover{color:#1C1B19}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FBF8F3; color: #1C1B19; font-family: 'Noto Sans KR', sans-serif">
+<header style="display: flex; align-items: center; gap: 4px; padding: 8px 12px; background: #FFFFFF; border-bottom: 1px solid #E7E1D8">
+<a href="Checkout.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; font-size: 18px; font-weight: 800">주문서</h1>
+</header>
+<div style="position: absolute; inset: 61px 0 0 0; background: rgba(28,27,25,.45)"></div>
+<section role="dialog" aria-labelledby="pc-t" style="position: absolute; left: 0; right: 0; bottom: 0; background: #FFFFFF; border-radius: 24px 24px 0 0; padding: 24px 20px 20px; display: flex; flex-direction: column; gap: 16px">
+<span style="width: 40px; height: 4px; border-radius: 999px; background: #D9D2C6; align-self: center; margin-top: -10px"></span>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="pc-t" style="margin: 0; font-size: 21px; font-weight: 800">숙소 가격이 바뀌었어요</h2>
+<span style="font-size: 15px; color: #4A4640; line-height: 1.6">숙소에서 방금 요금을 바꿨어요. 아직 결제되지 않았어요.</span>
+</div>
+<div style="background: #FBF8F3; border: 1px solid #E7E1D8; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<b style="font-size: 15px">속초 바다뷰 호텔 · 오션뷰 더블 · 1박</b>
+<div style="display: flex; justify-content: space-between; font-size: 15px"><span style="color: #5C5852">처음 본 가격</span><span style="text-decoration: line-through; color: #5C5852">128,000원</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 15px"><span style="color: #5C5852">지금 가격</span><b style="font-size: 20px">136,000원</b></div>
+<span style="align-self: flex-end; font-size: 13px; font-weight: 700; color: #9A4318; background: #FDEEE4; border-radius: 6px; padding: 3px 8px">+8,000원</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px"><span style="font-size: 15px; color: #5C5852">새 총 결제 금액 (쿠폰 포함)</span><b style="font-size: 20px">181,000원</b></div>
+<span style="font-size: 13px; color: #5C5852">취소 규정은 그대로예요 · 12.19(금) 23:59까지 전액 환불</span>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<button style="width: 100%; height: 56px; border: 0; border-radius: 14px; background: {{primary}}; color: #FFFFFF; font: 800 17px 'Noto Sans KR', sans-serif">181,000원으로 결제하기</button>
+<a href="StaySearch.dc.html" style="height: 52px; border-radius: 14px; border: 1px solid #D9D2C6; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; color: #1C1B19; text-decoration: none">같은 조건의 다른 숙소 보기</a>
+<span style="text-align: center; font-size: 13px; color: #5C5852">쿠폰만 따로 결제할 수도 있어요</span>
+</div>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#0E7C66","options":["#0E7C66","#C2410C","#3B4FC4"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props.primary ?? '#0E7C66';
+    const soft = { '#0E7C66': '#E3F2EE', '#C2410C': '#FCEBE1', '#3B4FC4': '#E8EBFA' }[p] ?? '#EFECE6';
+    const ink = { '#0E7C66': '#0A5A4A', '#C2410C': '#8F300A', '#3B4FC4': '#2C3B94' }[p] ?? '#1C1B19';
+    return { primary: p, primarySoft: soft, primaryInk: ink };
+  }
+}
+</script>
+</body>
+</html>
