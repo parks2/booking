@@ -1,6 +1,7 @@
 -- =====================================================================
--- 쿠폰 선물 채널 — 데이터베이스 스키마 설계안 v1.2 (PostgreSQL 16+)
+-- 쿠폰 선물 채널 — 데이터베이스 스키마 설계안 v1.3 (PostgreSQL 16+)
 -- 설계 문서: docs/02-design/04-data-model.md
+-- v1.3 변경: 쿠폰 발송 방식 2가지(D8) — products/coupons/b2b_campaigns.delivery_mode, message_templates.channel mms
 -- v1.2 변경: 예약(숙소·렌터카) 1단계 포함 — §5b, 07-booking.md (D6)
 -- v1.1 변경: 설계 검토 조치 (docs/02-design/reviews/00-review-resolution.md, R-xx 표기)
 -- 개발 단계에서 server/migrations/ 로 옮겨 sqlx migrate 로 적용한다.
@@ -162,13 +163,18 @@ CREATE TABLE products (
   stock           int  CHECK (stock >= 0),
   status          text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','on_sale','paused','ended')),
   image_url       text,
+  -- 쿠폰 발송 방식 (D8, BR-25): link = 알림톡/LMS + 쿠폰 페이지 URL, mms_image = 상품 이미지+바코드 합성 MMS
+  delivery_mode   text NOT NULL DEFAULT 'link' CHECK (delivery_mode IN ('link','mms_image')),
+  mms_image_key   text,                           -- MMS 합성용 업체 상품 이미지 (객체 저장소 키, 바코드 미포함)
   synced_at       timestamptz,
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CHECK (sale_price <= list_price),
   CHECK ((source = 'vendor' AND vendor_id IS NOT NULL AND vendor_goods_code IS NOT NULL AND kind = 'exchange')
       OR (source = 'direct' AND merchant_id IS NOT NULL AND kind = 'voucher')),
-  UNIQUE (vendor_id, vendor_goods_code)
+  UNIQUE (vendor_id, vendor_goods_code),
+  CHECK (source = 'vendor' OR delivery_mode = 'link'),           -- 직접 계약 이용권은 쿠폰 페이지에서 [직원 확인] (BR-25c)
+  CHECK (delivery_mode = 'link' OR mms_image_key IS NOT NULL)    -- MMS 방식은 합성용 이미지 필수 (BR-25b)
 );
 CREATE INDEX products_listing_idx ON products (status, category_id, region_id);
 CREATE TRIGGER products_updated BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -281,6 +287,7 @@ CREATE TABLE b2b_campaigns (                     -- R-08: 청크 단위 재개 �
   valid_rows      int  NOT NULL DEFAULT 0,
   invalid_rows    int  NOT NULL DEFAULT 0,
   issued_rows     int  NOT NULL DEFAULT 0,      -- 처리된 행 수 (재개 지점)
+  delivery_mode   text CHECK (delivery_mode IN ('link','mms_image')), -- NULL = 상품 설정을 따름 (F-806)
   deposit_confirmed_by uuid,                     -- 입금 확인 운영자
   created_by      uuid NOT NULL,
   created_at      timestamptz NOT NULL DEFAULT now(),
@@ -360,10 +367,12 @@ CREATE TABLE coupons (
   staff_pin_failures int NOT NULL DEFAULT 0,
   staff_pin_locked_until timestamptz,
   vendor_status_checked_at timestamptz,           -- 5분 TTL 캐시 기준 (R-15)
+  delivery_mode   text NOT NULL DEFAULT 'link' CHECK (delivery_mode IN ('link','mms_image')), -- 발급 시점 스냅샷 (BR-25d)
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   UNIQUE (issuer_key, code_hash),
-  CHECK (status IN ('issuing','issue_failed') OR code_hash IS NOT NULL)
+  CHECK (status IN ('issuing','issue_failed') OR code_hash IS NOT NULL),
+  CHECK (source = 'vendor' OR delivery_mode = 'link')
 );
 CREATE INDEX coupons_recipient_idx ON coupons (recipient_id);
 CREATE INDEX coupons_order_item_idx ON coupons (order_item_id);
@@ -640,7 +649,7 @@ CREATE UNIQUE INDEX expiry_notices_buyer_uidx ON expiry_notices (order_id, valid
 CREATE TABLE message_templates (
   code            text PRIMARY KEY,
   version         int  NOT NULL,
-  channel         text NOT NULL CHECK (channel IN ('alimtalk','sms')),
+  channel         text NOT NULL CHECK (channel IN ('alimtalk','sms','mms')), -- mms: body=MMS 본문, fallback_body=SMS 단문(쿠폰번호)
   kakao_template_id text,
   body            text NOT NULL,
   fallback_body   text NOT NULL,
@@ -656,7 +665,7 @@ CREATE TABLE notifications (
   order_id        uuid REFERENCES orders(id),
   to_phone_enc    bytea,
   to_phone_masked text NOT NULL,
-  variables       jsonb NOT NULL DEFAULT '{}',     -- 개인정보·쿠폰번호·토큰 금지. 발송 시점에 원본에서 조립 (R-05)
+  variables       jsonb NOT NULL DEFAULT '{}',     -- 개인정보·쿠폰번호·토큰 금지. 발송 시점에 원본에서 조립 (R-05). MMS 합성 이미지도 저장하지 않음 (BR-25e)
   dedupe_key      text NOT NULL UNIQUE,
   provider_request_id text UNIQUE,                 -- 발송 전 커밋하는 요청 ID → 재시도 시 조회 (R-10)
   channel_used    text CHECK (channel_used IN ('alimtalk','lms','sms','mms')),

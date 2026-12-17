@@ -1,5 +1,6 @@
 # 03. 시스템 아키텍처
 
+> **v1.3**: 쿠폰 발송 방식 2가지(D8) — `notification.send`가 방식별로 알림톡/LMS 또는 MMS/SMS로 보내고, MMS 이미지는 worker가 발송 시점에 합성한다(저장 안 함). 상품 이미지 저장용 객체 저장소 추가
 > **v1.2**: 예약 1단계 포함(D6) — 공급사 어댑터(ONDA·렌터카), 예약 outbox 토픽, 공급사 대사·이용 안내 스케줄, 공급사 웹훅. 상세 [07-booking.md](07-booking.md).
 > **v1.1**: 설계 검토 반영 — 결제 복구(R-01), outbox 펜싱·토픽 정책(R-09), 환불 체인(R-03), 벤더 동기화 확대(R-04·15), 파기 작업(R-05), 범위 조정(OTel 제외, 벤더 mock).
 
@@ -27,7 +28,7 @@ flowchart TB
 
   subgraph Ext["외부 서비스"]
     TOSS["토스페이먼츠"]
-    SOLAPI["솔라피<br/>(알림톡·LMS)"]
+    SOLAPI["솔라피<br/>(알림톡·LMS·MMS·SMS)"]
     VENDOR["쿠폰 벤더 API<br/>(기프티쇼 비즈 등)"]
     KAKAO["카카오 로그인 / 지도"]
     SUP["숙소·렌터카 공급사<br/>(ONDA, 제주 렌터카)"]
@@ -61,7 +62,7 @@ flowchart TB
 | 종류 | 이름 | 주기·트리거 | 설명 |
 |---|---|---|---|
 | outbox | `coupon.issue` | 결제 확정 시 | 벤더 발급 또는 직접 쿠폰 활성화 → `notification.send` 적재 (링크 토큰은 발송 시 계산) |
-| outbox | `notification.send` | 발급, 재발송, 통지 시 | `sending` + 요청 ID 커밋 → 솔라피 발송(알림톡 → LMS 대체) |
+| outbox | `notification.send` | 발급, 재발송, 통지 시 | `sending` + 요청 ID 커밋 → 쿠폰의 `delivery_mode`에 따라 발송. `link`: 알림톡 → LMS 대체. `mms_image`: 상품 이미지(객체 저장소) + 바코드를 메모리에서 합성(`image`·`barcoders` 크레이트, JPG) → 솔라피 파일 업로드 → MMS. 도달 실패 시 SMS 알림을 새 dedupe 키(`…:sms`)로 적재 (BR-25) |
 | outbox | `vendor.cancel` | 철회·환불 시 | 벤더 취소. **성공 핸들러만** `payment.cancel`을 적재한다 |
 | outbox | `payment.cancel` | 벤더 취소 성공, 직접 쿠폰 철회, 발급 실패 시 | `payments` 행 `FOR UPDATE` → 토스 부분취소(`refunds.pg_idempotency_key`) → 원장 기록 |
 | outbox | `booking.create` | 결제 확정 시 (예약 품목) | 공급사 예약(멱등키 = booking id). 타임아웃이면 `find_by_ref`로 먼저 조회. 확정 → 원장 `vendor_cost`, M-12 |

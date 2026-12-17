@@ -2,6 +2,7 @@
 
 > 개발 단계에서는 utoipa가 코드로부터 OpenAPI 스펙을 생성합니다(ADR-08). 이 문서는 그 전에 합의할 **계약(계약서 역할의 API 정의)**입니다.
 > BR-xx는 [요구사항 명세](01-requirements.md)의 업무 규칙 번호입니다.
+> **v1.3**: 어드민 발송 방식 API(D8) — §4 상품·발송 방식 행
 > **v1.2**: 예약 API(통합 검색, 숙소·렌터카, 견적, 예약 상세·취소, 항공 연결, 공급사 웹훅)는 [07-booking.md §5](07-booking.md)에 있다. `POST /orders`는 예약 품목(`type: stay|car`, `quoteId`)을 함께 받는다. `GET /me/coupons`는 `GET /me/trips`(예약 + 쿠폰)로 대체한다.
 > **v1.1**: 철회·연장 `202` 응답(R-13), `/g/{token}` 응답 확장(R-27), 링크 `410` 사유(R-02), 결제 확인 중 상태와 주문 열람 토큰(R-01·28), 환불 미리보기·은행 목록·예금주 확인(R-21·29), F-306 엔드포인트 제거, B2B 선결제만(R-08).
 
@@ -204,10 +205,11 @@
 | 비동기 | `GET /outbox?status=dead`, `POST /outbox/{id}/retry` |
 | 대사·재무 | `GET /reconciliation?date=`, `GET /ledger?orderNo=`, `GET /reports/liability?month=`, `GET /payments?status=confirming` (장기 건), `POST /payments/{orderNo}/recover` |
 | 환불 | `GET /refunds?status=&kind=&overdue=`, `POST /refunds/{id}/approve`(벤더 상태 재조회), `POST /refunds/{id}/verify-holder`, `POST /refunds/{id}/paid`(10만원↑ 승인자와 다른 운영자만), `POST /refunds/{id}/reject`, `POST /refunds/{id}/resolve`(needs_review 판단), `POST /merchants/{id}/refund-all`(사용 불가 일괄 환불, BR-43a) |
-| 상품 | `GET/POST/PUT /products`, `POST /vendors/{code}/sync`, `GET/POST/PUT /curations`, `GET/POST /categories` |
+| 상품 | `GET/POST/PUT /products` (`deliveryMode: link\|mms_image` 포함, 직접 계약 상품에 `mms_image`면 `422 DELIVERY_MODE_NOT_ALLOWED`), `POST /vendors/{code}/sync`, `GET/POST/PUT /curations`, `GET/POST /categories` |
+| 발송 방식 (D8) | `POST /products/{id}/mms-image` (이미지 업로드, 형식·용량 검사), `POST /products/{id}/mms-preview` (샘플 바코드로 합성한 이미지 + SMS 대체 문구·바이트 수 반환), `POST /products/{id}/test-send` (로그인한 운영자 번호로만), `PUT /vendors/{code}/delivery-mode` (벤더 상품 일괄 변경, 변경 건수 반환), `GET /notifications/stats?from=&to=` (방식·채널별 건수, 도달률, 대체 비율, 발송비) |
 | 가맹점 | `GET/POST/PUT /merchants`, `POST /merchants/{id}/users`, `POST /merchants/{id}/users/{uid}/reset-pin`, `POST /merchants/{id}/unlock-pin`, `GET /merchants/{id}/access-logs` |
 | 정산 | `POST /settlements/generate?month=`, `POST /settlements/{id}/confirm`, `GET /settlements/{id}/export.csv`, `POST /settlements/{id}/paid` |
-| B2B | `GET/POST /b2b/clients`, `POST /b2b/campaigns` (상품, 고객사), `POST /b2b/campaigns/{id}/recipients` (CSV 업로드 → 검증 결과), `POST /b2b/campaigns/{id}/confirm` (선결제 입금 확인), `POST /b2b/campaigns/{id}/send` (08~21시 밖이면 예약), `POST /b2b/campaigns/{id}/resume` (중단된 청크부터 이어서), `GET /b2b/campaigns/{id}/report.csv` |
+| B2B | `GET/POST /b2b/clients`, `POST /b2b/campaigns` (상품, 고객사, `deliveryMode` 선택 — 비우면 상품 설정), `POST /b2b/campaigns/{id}/recipients` (CSV 업로드 → 검증 결과), `POST /b2b/campaigns/{id}/confirm` (선결제 입금 확인), `POST /b2b/campaigns/{id}/send` (08~21시 밖이면 예약), `POST /b2b/campaigns/{id}/resume` (중단된 청크부터 이어서), `GET /b2b/campaigns/{id}/report.csv` |
 | 운영자 | `GET/POST/PUT /admin-users`, `GET /audit-logs` |
 
 ## 5. 웹훅

@@ -1,6 +1,7 @@
 # 04. 데이터 모델 (ERD)
 
-> 전체 DDL: [schema.sql](schema.sql) v1.2 — PostgreSQL 16에서 적용을 검증했습니다(테이블 42개, 제약 시나리오 **39/39 통과**, 2026-12-17).
+> 전체 DDL: [schema.sql](schema.sql) v1.3 — PostgreSQL 16에서 적용을 검증했습니다(테이블 42개, 제약 시나리오 **45/45 통과**, 2026-12-17).
+> v1.3: 쿠폰 발송 방식(D8) — `products.delivery_mode`·`mms_image_key`, `coupons.delivery_mode`(발급 시 고정), `b2b_campaigns.delivery_mode`, `message_templates.channel`에 `mms` 추가
 > v1.2: 예약 테이블 5개(`suppliers`, `booking_quotes`, `bookings`, `booking_events`, `supplier_webhook_events`) 추가, `order_items.item_type`, `refunds.booking_id`, `ledger_entries.booking_id`, 금액 합계 트리거에 예약 포함. 상세 [07-booking.md](07-booking.md) §6.
 > v1.0 대비: `refunds`(PG 취소·계좌 환불 통합), `ledger_entries`, `b2b_campaigns`/`b2b_campaign_rows`, `merchant_access_logs` 추가. `payment_cancellations`, `refund_requests` 제거.
 

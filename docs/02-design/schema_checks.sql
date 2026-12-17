@@ -216,6 +216,25 @@ SELECT pg_temp.expect_fail(38, '예약 이력 수정 (append-only)',
 SELECT pg_temp.expect_ok(39, '이용 완료 후 투숙객 연락처 파기 (BR-94)',
  $q$UPDATE bookings SET status='completed', guest_name=NULL, guest_phone_enc=NULL, guest_pii_purged_at=now() WHERE id='00000000-0000-0000-0000-000000000055'$q$);
 
+-- ---------- v1.3 쿠폰 발송 방식 (D8, BR-25) ----------
+INSERT INTO vendors (id,code,name) VALUES ('00000000-0000-0000-0000-000000000061','giftishow','기프티쇼');
+
+SELECT pg_temp.expect_fail(40, '직접 계약 이용권을 MMS 이미지 방식으로 설정 (BR-25c)',
+ $q$UPDATE products SET delivery_mode='mms_image', mms_image_key='img/1.jpg' WHERE id='00000000-0000-0000-0000-0000000000b2'$q$);
+SELECT pg_temp.expect_fail(41, 'MMS 방식인데 합성용 상품 이미지 없음 (BR-25b)',
+ $q$INSERT INTO products (id,source,vendor_id,vendor_goods_code,kind,category_id,brand,name,list_price,sale_price,valid_days,delivery_mode)
+    VALUES (gen_random_uuid(),'vendor','00000000-0000-0000-0000-000000000061','G1','exchange','00000000-0000-0000-0000-0000000000c1','카페','아메리카노',4500,4500,90,'mms_image')$q$);
+SELECT pg_temp.expect_ok(42, '벤더 상품을 MMS 이미지 방식으로 설정',
+ $q$INSERT INTO products (id,source,vendor_id,vendor_goods_code,kind,category_id,brand,name,list_price,sale_price,valid_days,delivery_mode,mms_image_key)
+    VALUES ('00000000-0000-0000-0000-000000000062','vendor','00000000-0000-0000-0000-000000000061','G2','exchange','00000000-0000-0000-0000-0000000000c1','카페','라떼',5000,5000,90,'mms_image','img/2.jpg')$q$);
+SELECT pg_temp.expect_fail(43, '직접 계약 쿠폰을 MMS 방식으로 발급 (BR-25c)',
+ $q$UPDATE coupons SET delivery_mode='mms_image' WHERE id='00000000-0000-0000-0000-0000000000f1'$q$);
+SELECT pg_temp.expect_ok(44, 'MMS 템플릿 등록 (본문 MMS, 대체 SMS)',
+ $q$INSERT INTO message_templates (code,version,channel,body,fallback_body,approved_by_legal_at)
+    VALUES ('coupon_gift_mms',1,'mms','#{sender}님이 보낸 선물 쿠폰번호 #{code}','[여기선물] #{item} #{code}',now())$q$);
+SELECT pg_temp.expect_fail(45, '알 수 없는 발송 방식',
+ $q$UPDATE products SET delivery_mode='kakao_image' WHERE id='00000000-0000-0000-0000-000000000062'$q$);
+
 -- ---------- 결과 ----------
 SELECT no AS "#", name AS "시나리오", result AS "결과" FROM check_results ORDER BY no;
 SELECT count(*) FILTER (WHERE result LIKE 'PASS%') AS pass, count(*) FILTER (WHERE result NOT LIKE 'PASS%') AS fail FROM check_results;
