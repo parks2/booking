@@ -272,6 +272,36 @@ SELECT pg_temp.expect_fail(56, '판매 종료일이 시작일보다 빠름',
 SELECT pg_temp.expect_fail(57, '추가 이미지 11장',
  $q$UPDATE products SET gallery=(SELECT jsonb_agg(i) FROM generate_series(1,11) i) WHERE id='00000000-0000-0000-0000-000000000064'$q$);
 
+-- ---------- v1.3 가맹점 어드민 · 직접 계약 숙소 · 가맹점 알림 (08-partner-admin.md) ----------
+SELECT pg_temp.expect_fail(58, '직접 계약 공급사인데 가맹점 없음',
+ $q$INSERT INTO suppliers (id,code,name,kind,mode) VALUES (gen_random_uuid(),'direct_x','X','stay','direct')$q$);
+SELECT pg_temp.expect_ok(59, '직접 계약 숙소 공급사 + 승인형 객실 + 요금',
+ $q$INSERT INTO suppliers (id,code,name,kind,mode,merchant_id) VALUES ('00000000-0000-0000-0000-000000000071','direct_sokcho','속초 바다민박','stay','direct','00000000-0000-0000-0000-0000000000a1');
+    INSERT INTO room_types (id,supplier_id,name,base_guests,max_guests,check_in_time,check_out_time,cancel_policy,confirm_mode,approval_minutes)
+    VALUES ('00000000-0000-0000-0000-000000000072','00000000-0000-0000-0000-000000000071','오션 2인실',2,3,'15:00','11:00','[]','approval',30);
+    INSERT INTO room_rates (room_type_id,stay_date,price,allotment,updated_by_type) VALUES ('00000000-0000-0000-0000-000000000072','2026-12-24',90000,2,'admin')$q$);
+SELECT pg_temp.expect_fail(60, '직접 계약으로 렌터카 등록 (BR-101)',
+ $q$INSERT INTO suppliers (id,code,name,kind,mode,merchant_id) VALUES (gen_random_uuid(),'direct_car','X','car','direct','00000000-0000-0000-0000-0000000000a1')$q$);
+SELECT pg_temp.expect_fail(61, '객실 초과 판매 (BR-102)',
+ $q$UPDATE room_rates SET sold=3 WHERE room_type_id='00000000-0000-0000-0000-000000000072'$q$);
+SELECT pg_temp.expect_fail(62, '승인형인데 응답 시간 없음',
+ $q$INSERT INTO room_types (id,supplier_id,name,base_guests,max_guests,check_in_time,check_out_time,cancel_policy,confirm_mode)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-000000000071','A',2,2,'15:00','11:00','[]','approval')$q$);
+SELECT pg_temp.expect_fail(63, '승인 대기 예약에 응답 마감 없음 (BR-103)',
+ $q$UPDATE bookings SET status='awaiting_approval', approval_due_at=NULL WHERE id='00000000-0000-0000-0000-000000000055'$q$);
+SELECT pg_temp.expect_fail(64, '안내 채널을 하나도 안 고름 (BR-110)',
+ $q$INSERT INTO partner_notify_settings (merchant_id,event,popup,sms) VALUES ('00000000-0000-0000-0000-0000000000a1','booking_cancelled',false,false)$q$);
+SELECT pg_temp.expect_ok(65, '새 예약: 팝업, 5분 미확인 시 문자로',
+ $q$INSERT INTO partner_notify_settings (merchant_id,event,popup,sms,escalate_after_min) VALUES ('00000000-0000-0000-0000-0000000000a1','booking_new_approval',true,false,5)$q$);
+SELECT pg_temp.expect_fail(66, '팝업으로 안 보낸 안내를 팝업 확인 처리',
+ $q$INSERT INTO partner_notices (id,merchant_id,event,title,body,via_popup,via_sms,popup_acked_at,acked_by)
+    VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000a1','booking_cancelled','t','b',false,true,now(),NULL)$q$);
+SELECT pg_temp.expect_fail(67, '운영자 수동 안내인데 보낸 운영자 없음',
+ $q$INSERT INTO partner_notices (id,merchant_id,event,title,body,via_popup,via_sms) VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000a1','admin_notice','t','b',true,false)$q$);
+SELECT pg_temp.expect_ok(68, '상담원 대리 예약 주문',
+ $q$INSERT INTO orders (id,order_no,channel,assisted_by,buyer_name,buyer_phone_enc,buyer_phone_hash,buyer_phone_masked,purpose,subtotal,total,status,payment_due_at)
+    VALUES (gen_random_uuid(),'O9','assisted','00000000-0000-0000-0000-0000000000d1','김','\x00','\x09','010-****-0000','self',90000,90000,'pending_payment',now()+interval '15 min')$q$);
+
 -- ---------- 결과 ----------
 SELECT no AS "#", name AS "시나리오", result AS "결과" FROM check_results ORDER BY no;
 SELECT count(*) FILTER (WHERE result LIKE 'PASS%') AS pass, count(*) FILTER (WHERE result NOT LIKE 'PASS%') AS fail FROM check_results;

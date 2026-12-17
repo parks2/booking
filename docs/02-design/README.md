@@ -1,6 +1,6 @@
 # ② 설계·분석 (v1.3)
 
-> **v1.3 (2026-12-17)**: 쿠폰 발송 방식 3가지(D8) — 쿠폰 페이지 링크 / 바코드 이미지 / 문자 쿠폰번호를 상품별로 선택, SMS는 쿠폰번호. 상품 등록·상세페이지 어드민(F-813, BR-75~79). 바코드는 직접 생성하고 바코드 이미지 생성기(F-812)로 꾸민다. BR-25a~g, 스키마 v1.3(테이블 44개, 제약 57/57), 어드민 API.
+> **v1.3 (2026-12-17)**: 쿠폰 발송 방식 3가지(D8) — 쿠폰 페이지 링크 / 바코드 이미지 / 문자 쿠폰번호를 상품별로 선택, SMS는 쿠폰번호. 상품 등록·상세페이지 어드민(F-813, BR-75~79). 바코드는 직접 생성하고 바코드 이미지 생성기(F-812)로 꾸민다. BR-25a~g, 스키마 v1.3(테이블 44개, 제약 68/68), 어드민 API.
 > **v1.2 (2026-12-17)**: 예약(숙소·렌터카) 1단계 포함(D6), 하단 5탭(D7). 예약 설계를 [07-booking.md](07-booking.md)로 신설하고 스키마를 v1.2(테이블 42개, 제약 39/39)로 올렸다.
 
 > v1.0 초안(2026-12-15) → 설계 검토(CTO·법무·디자이너) → **v1.1**(2026-12-16). 검토 결함 45건을 R-01~R-30으로 묶어 모두 반영했다. 자세한 내용은 [검토 조치 결과](reviews/00-review-resolution.md).
@@ -14,8 +14,9 @@
 | 05 | [API 명세](05-api.md) | shop·partner·admin·webhook 엔드포인트, 오류 코드, 외부 연동 트레이트 |
 | 06 | [시퀀스](06-sequences.md) | S1 결제→발급→발송, S2 발급 실패 보상, S3 발송 결과, S4 청약철회, S5 만료, S6 환불, S7 사용 처리, S8 B2B, S9 결제 복구 |
 | 07 | [예약](07-booking.md) | 숙소·렌터카·항공 범위, BR-80~95, 예약 상태, S10~S12, 예약 API, 어댑터, 테이블 |
-| – | [schema.sql](schema.sql) | DDL v1.3, 테이블 44개 (PostgreSQL 16 적용 검증 완료) |
-| – | [schema_checks.sql](schema_checks.sql) | DB 제약 시나리오 57개 (57/57 통과) |
+| 08 | [가맹점 어드민](08-partner-admin.md) | 가맹점 어드민, 직접 계약 숙소(승인형 예약·재고 캘린더), 상담원 대리 예약, 가맹점 예약 안내(문자·팝업, 실시간 SSE) — BR-100~115, S13·S14 |
+| – | [schema.sql](schema.sql) | DDL v1.3, 테이블 49개 (PostgreSQL 16 적용 검증 완료) |
+| – | [schema_checks.sql](schema_checks.sql) | DB 제약 시나리오 68개 (68/68 통과) |
 | – | [reviews/](reviews/) | 설계 검토 원문 3건과 조치 결과 |
 
 ## 기능 → 설계 추적표 (핵심)
@@ -25,6 +26,7 @@
 | F-206 결제 | BR-03~09 | `POST /orders`, `POST /payments/toss/confirm` | S1, S9 | orders, payments, ledger_entries, idempotency_keys |
 | F-301 발급 | BR-20~23 | (worker) | S1, S2 | coupons, outbox |
 | F-302~309 발송 (방식 3가지) | BR-25~30, BR-25a~g | `POST /g/{token}/resend` | S1, S3 | notifications, message_templates, coupons.delivery_mode |
+| F-704~711, F-1013~1018 가맹점 어드민·어드민 예약 | BR-100~115 | `/api/partner/v1/*`, `/admin/bookings`, `/assisted/*`, `/direct-stays/*` | S13, S14 | room_types, room_rates, partner_* |
 | F-813 상품 등록·상세페이지 | BR-75~79 | `/products/*` (basic·detail·delivery·status) | – | products |
 | F-812 바코드 이미지 생성기 | BR-25b, BR-25e, BR-25g | `/mms-templates/*` | – | mms_image_templates, mms_image_template_versions |
 | F-809~811 어드민 발송 방식 | BR-25b~d | `/products/{id}/mms-*`, `PUT /vendors/{code}/delivery-mode` | – | products.delivery_mode·mms_image_key |

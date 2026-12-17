@@ -182,6 +182,8 @@
 
 ## 3. 가맹점 API (`/api/partner/v1`)
 
+> v1.3: 가맹점 어드민(예약 확인·승인·체크인·재고·알림 설정, SSE 안내 팝업)과 운영 어드민 예약·대리 예약·직접 계약 숙소 API는 [08-partner-admin.md §4](08-partner-admin.md)에 있다.
+
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/auth/login` | `{ loginId, password }` |

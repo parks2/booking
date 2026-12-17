@@ -1,6 +1,7 @@
 -- =====================================================================
 -- 쿠폰 선물 채널 — 데이터베이스 스키마 설계안 v1.3 (PostgreSQL 16+)
 -- 설계 문서: docs/02-design/04-data-model.md
+-- v1.3 변경: §5c 직접 계약 숙소(room_types, room_rates)·가맹점 알림(partner_contacts, partner_notify_settings, partner_notices), 대리 예약 주문
 -- v1.3 변경: 쿠폰 발송 방식 3가지(D8: link / mms_image / text_code), 상품 상세페이지 칸(F-813) — products/coupons/b2b_campaigns.delivery_mode, message_templates.channel mms,
 --            바코드 이미지 생성기 mms_image_templates / mms_image_template_versions (F-812)
 -- v1.2 변경: 예약(숙소·렌터카) 1단계 포함 — §5b, 07-booking.md (D6)
@@ -267,7 +268,8 @@ CREATE TABLE b2b_clients (
 CREATE TABLE orders (
   id              uuid PRIMARY KEY,
   order_no        text NOT NULL UNIQUE,
-  channel         text NOT NULL CHECK (channel IN ('b2c','b2b')),
+  channel         text NOT NULL CHECK (channel IN ('b2c','b2b','assisted')), -- assisted = 상담원 대리 예약(결제는 고객이 링크로, BR-106)
+  assisted_by     uuid,                           -- 대리 예약한 운영자
   user_id         uuid REFERENCES users(id),
   buyer_name      text,                          -- 5년 경과 파기 시 NULL
   buyer_phone_enc bytea,                         -- 파기 가능 (R-05)
@@ -490,12 +492,15 @@ CREATE TABLE suppliers (
   code            text NOT NULL UNIQUE,          -- onda, jeju_car_x, flight_affiliate
   name            text NOT NULL,
   kind            text NOT NULL CHECK (kind IN ('stay','car','flight')),
-  mode            text NOT NULL CHECK (mode IN ('api','affiliate')),
+  mode            text NOT NULL CHECK (mode IN ('api','affiliate','direct')), -- direct = 직접 계약 숙소(가맹점 재고, 08-partner-admin.md)
+  merchant_id     uuid REFERENCES merchants(id),
   supports_hold   boolean NOT NULL DEFAULT false,
   instant_confirm boolean NOT NULL DEFAULT true,
   is_paused       boolean NOT NULL DEFAULT false, -- 장애 시 판매 중지 스위치
   created_at      timestamptz NOT NULL DEFAULT now(),
-  CHECK (kind <> 'flight' OR mode = 'affiliate')  -- 1단계 항공은 제휴 연결만 (BR-95)
+  CHECK (kind <> 'flight' OR mode = 'affiliate'),  -- 1단계 항공은 제휴 연결만 (BR-95)
+  CHECK ((mode = 'direct') = (merchant_id IS NOT NULL)),
+  CHECK (mode <> 'direct' OR kind = 'stay')        -- 1단계 직접 계약은 숙소만 (BR-101)
 );
 
 CREATE TABLE booking_quotes (                    -- BR-82: 결제 전 재확인 견적, 15분 유효
@@ -529,7 +534,9 @@ CREATE TABLE bookings (
   quote_id        uuid NOT NULL REFERENCES booking_quotes(id),
   kind            text NOT NULL CHECK (kind IN ('stay','car')),
   status          text NOT NULL CHECK (status IN ('pending_payment','expired','booking','confirmed','failed','needs_review',
-                    'cancel_requested','cancelled','cancelled_by_supplier','completed','no_show')),
+                    'awaiting_approval','cancel_requested','cancelled','cancelled_by_supplier','completed','no_show')),
+  approval_due_at timestamptz,                    -- 직접 계약 승인형: 가맹점 응답 마감 (BR-103)
+  room_type_id    uuid,                           -- 직접 계약 숙소 객실 (FK 는 §5c 에서)
   item_name       text NOT NULL,
   option_name     text NOT NULL,
   start_at        timestamptz NOT NULL,
@@ -554,7 +561,8 @@ CREATE TABLE bookings (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CHECK (end_at > start_at),
-  CHECK (status IN ('pending_payment','expired','booking','failed','needs_review') OR supplier_ref IS NOT NULL),
+  CHECK (status IN ('pending_payment','expired','booking','awaiting_approval','failed','needs_review') OR supplier_ref IS NOT NULL),
+  CHECK (status <> 'awaiting_approval' OR approval_due_at IS NOT NULL),
   CHECK (kind <> 'car' OR driver_birth_year IS NOT NULL OR guest_pii_purged_at IS NOT NULL),
   CHECK (guest_pii_purged_at IS NOT NULL OR (guest_name IS NOT NULL AND guest_phone_enc IS NOT NULL)),
   UNIQUE (supplier_id, supplier_ref)
@@ -594,6 +602,92 @@ CREATE TABLE supplier_webhook_events (
 -- ---------------------------------------------------------------------
 -- 6. 환불 (청약철회 · 발급실패 · 만료 후 · 탈퇴/양수인 · 사용불능 · 예약 취소) — 단일 테이블 (R-03, R-06, R-18, BR-84~87)
 -- ---------------------------------------------------------------------
+-- =====================================================================
+-- §5c 직접 계약 숙소 · 가맹점 어드민 알림 (v1.3, docs/02-design/08-partner-admin.md)
+-- =====================================================================
+CREATE TABLE room_types (                         -- 직접 계약 숙소의 객실 타입 (BR-101)
+  id              uuid PRIMARY KEY,
+  supplier_id     uuid NOT NULL REFERENCES suppliers(id),   -- mode = 'direct' 인 공급사
+  name            text NOT NULL,
+  base_guests     smallint NOT NULL CHECK (base_guests >= 1),
+  max_guests      smallint NOT NULL,
+  images          jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(images) = 'array'),
+  amenities       jsonb NOT NULL DEFAULT '[]',
+  check_in_time   time NOT NULL,
+  check_out_time  time NOT NULL,
+  cancel_policy   jsonb NOT NULL,                -- [{"until_days_before":3,"refund_bps":10000}, ...]
+  confirm_mode    text NOT NULL DEFAULT 'instant' CHECK (confirm_mode IN ('instant','approval')),
+  approval_minutes smallint CHECK (approval_minutes BETWEEN 10 AND 120),
+  active          boolean NOT NULL DEFAULT true,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (max_guests >= base_guests),
+  CHECK ((confirm_mode = 'approval') = (approval_minutes IS NOT NULL))
+);
+
+CREATE TABLE room_rates (                         -- 날짜별 요금·재고 캘린더 (BR-102)
+  room_type_id    uuid NOT NULL REFERENCES room_types(id),
+  stay_date       date NOT NULL,
+  price           bigint NOT NULL CHECK (price >= 0),
+  allotment       smallint NOT NULL CHECK (allotment >= 0),   -- 판매할 객실 수
+  sold            smallint NOT NULL DEFAULT 0 CHECK (sold >= 0),
+  closed          boolean NOT NULL DEFAULT false,              -- 가맹점 판매 중지
+  updated_by_type text NOT NULL CHECK (updated_by_type IN ('admin','merchant')),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (room_type_id, stay_date),
+  CHECK (sold <= allotment)                                    -- 초과 판매 금지 (행 잠금과 함께)
+);
+ALTER TABLE bookings ADD CONSTRAINT bookings_room_type_fk FOREIGN KEY (room_type_id) REFERENCES room_types(id);
+
+CREATE TABLE partner_contacts (                   -- 가맹점 알림 문자 받을 번호 (가맹점당 최대 3개, 앱 규칙)
+  id              uuid PRIMARY KEY,
+  merchant_id     uuid NOT NULL REFERENCES merchants(id),
+  name            text NOT NULL,
+  phone_enc       bytea,
+  phone_hash      bytea NOT NULL,
+  phone_masked    text NOT NULL,
+  active          boolean NOT NULL DEFAULT true,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, phone_hash)
+);
+
+CREATE TABLE partner_notify_settings (            -- 이벤트별 안내 채널 (BR-110)
+  merchant_id     uuid NOT NULL REFERENCES merchants(id),
+  event           text NOT NULL CHECK (event IN ('booking_new_approval','booking_new_confirmed','booking_cancelled',
+                                                 'checkin_tomorrow','approval_due_soon','admin_notice')),
+  popup           boolean NOT NULL DEFAULT true,
+  sms             boolean NOT NULL DEFAULT false,
+  escalate_after_min smallint CHECK (escalate_after_min BETWEEN 1 AND 60), -- 팝업 미확인 시 문자로 (NULL = 안 함)
+  quiet_from      time,                          -- 문자 방해 금지 (승인 필요 건은 무시, BR-111)
+  quiet_to        time,
+  PRIMARY KEY (merchant_id, event),
+  CHECK (popup OR sms),
+  CHECK (escalate_after_min IS NULL OR (popup AND NOT sms)),
+  CHECK ((quiet_from IS NULL) = (quiet_to IS NULL))
+);
+
+CREATE TABLE partner_notices (                    -- 가맹점에 보낸 안내 한 건 (팝업·문자 기록, BR-112)
+  id              uuid PRIMARY KEY,
+  merchant_id     uuid NOT NULL REFERENCES merchants(id),
+  booking_id      uuid REFERENCES bookings(id),
+  event           text NOT NULL,
+  title           text NOT NULL,                 -- 개인정보 없음 (투숙객 이름은 마스킹)
+  body            text NOT NULL,
+  via_popup       boolean NOT NULL,
+  via_sms         boolean NOT NULL,
+  popup_acked_at  timestamptz,
+  acked_by        uuid REFERENCES merchant_users(id),
+  escalated_at    timestamptz,                   -- 팝업 미확인으로 문자 전환한 시각
+  sms_notification_id uuid,                      -- notifications.id (문자 발송 기록)
+  sent_by_admin   uuid,                          -- 운영자 수동 안내 (event = 'admin_notice')
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (via_popup OR via_sms OR escalated_at IS NOT NULL),
+  CHECK (popup_acked_at IS NULL OR via_popup),
+  CHECK ((popup_acked_at IS NULL) = (acked_by IS NULL)),
+  CHECK ((event = 'admin_notice') = (sent_by_admin IS NOT NULL))
+);
+CREATE INDEX partner_notices_unacked_idx ON partner_notices (merchant_id, created_at) WHERE via_popup AND popup_acked_at IS NULL;
+
 CREATE TABLE refunds (
   id              uuid PRIMARY KEY,
   coupon_id       uuid REFERENCES coupons(id),
