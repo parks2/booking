@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/domain", "crates/infra", "crates/api", "crates/worker"]
+members = ["crates/domain", "crates/integrations", "crates/infra", "crates/api", "crates/worker"]
 
 [workspace.package]
 edition = "2021"
@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 domain = { path = "crates/domain" }
 infra = { path = "crates/infra" }
+integrations = { path = "crates/integrations" }
 anyhow = "1"
 thiserror = "2"
 axum = "0.8"
@@ -25,3 +26,12 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 utoipa = { version = "5", features = ["axum_extras", "uuid", "chrono"] }
 base64 = "0.22"
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+aes-gcm = "0.10"
+hmac = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+hex = "0.4"
+jsonwebtoken = "9"
+wiremock = "0.6"

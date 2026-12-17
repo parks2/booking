@@ -1,0 +1,451 @@
+//! 문자·알림톡 (outbox `notification.send`, BR-25·25a·26·28).
+//! `notifications.variables`에는 개인정보·쿠폰번호·토큰을 넣지 않는다 — 발송 시점에 원본에서 조립한다 (R-05).
+use super::{Ctx, PResult, ProcessError};
+use crate::outbox;
+use domain::outbox::Topic;
+use domain::template::{fit_sms, missing_var, render, sms_bytes, SMS_MAX_BYTES};
+use integrations::messaging::{Body, Button, Fallback, LookupResult, OutboundMessage};
+use integrations::ErrorKind;
+use sqlx::{Postgres, Transaction};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+/// 템플릿 코드: 쿠폰 도착은 받는 사람(선물/본인) × 발송 방식(D8)
+pub fn arrival_template(purpose: &str, delivery_mode: &str) -> String {
+    let m = if purpose == "gift" { "M-01" } else { "M-02" };
+    let mode = match delivery_mode {
+        "mms_image" => "mms",
+        "text_code" => "text",
+        _ => "link",
+    };
+    format!("{m}-{mode}")
+}
+
+async fn insert(
+    tx: &mut Transaction<'_, Postgres>,
+    template: &str,
+    coupon_id: Option<Uuid>,
+    order_id: Uuid,
+    phone_sql: &str,
+    phone_arg: Uuid,
+    vars: serde_json::Value,
+    dedupe_key: &str,
+) -> PResult<bool> {
+    let id = Uuid::now_v7();
+    let sql = format!(
+        "INSERT INTO notifications (id, template_code, coupon_id, order_id, to_phone_enc, to_phone_masked, variables, dedupe_key, status)
+         SELECT $1, $2, $3, $4, src.enc, src.masked, $6, $7, 'queued' FROM ({phone_sql}) src
+         ON CONFLICT (dedupe_key) DO NOTHING"
+    );
+    let n = sqlx::query(&sql)
+        .bind(id)
+        .bind(template)
+        .bind(coupon_id)
+        .bind(order_id)
+        .bind(phone_arg)
+        .bind(vars)
+        .bind(dedupe_key)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    if n == 1 {
+        outbox::enqueue(
+            &mut **tx,
+            Topic::NotificationSend,
+            id,
+            serde_json::json!({ "notificationId": id }),
+        )
+        .await?;
+    }
+    Ok(n == 1)
+}
+
+/// M-01/M-02 쿠폰 도착 → 받는 분 (발송 방식은 쿠폰에 고정된 값, BR-25d)
+pub async fn enqueue_coupon_arrival(
+    tx: &mut Transaction<'_, Postgres>,
+    _ctx: &Ctx,
+    coupon_id: Uuid,
+    purpose: &str,
+) -> PResult<()> {
+    let (mode, order_id): (String, Uuid) = sqlx::query_as(
+        "SELECT c.delivery_mode, oi.order_id FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id WHERE c.id = $1",
+    )
+    .bind(coupon_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let template = arrival_template(purpose, &mode);
+    let dedupe = format!("{template}:{coupon_id}:1");
+    insert(
+        tx,
+        &template,
+        Some(coupon_id),
+        order_id,
+        "SELECT r.phone_enc AS enc, r.phone_masked AS masked FROM coupons c JOIN order_recipients r ON r.id = c.recipient_id WHERE c.id = $5",
+        coupon_id,
+        serde_json::json!({}),
+        &dedupe,
+    )
+    .await?;
+    Ok(())
+}
+
+/// 주문 단위 안내 → 구매자 (M-03 선물 발송 완료 등)
+pub async fn enqueue_order_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    _ctx: &Ctx,
+    order_id: Uuid,
+    template: &str,
+    round: i32,
+) -> PResult<()> {
+    insert(
+        tx,
+        template,
+        None,
+        order_id,
+        "SELECT buyer_phone_enc AS enc, buyer_phone_masked AS masked FROM orders WHERE id = $5",
+        order_id,
+        serde_json::json!({}),
+        &format!("{template}:{order_id}:{round}"),
+    )
+    .await?;
+    Ok(())
+}
+
+/// M-08 환불 완료 → 구매자
+pub async fn enqueue_refund_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    _ctx: &Ctx,
+    refund_id: Uuid,
+) -> PResult<()> {
+    let (order_id, coupon_id): (Uuid, Option<Uuid>) =
+        sqlx::query_as("SELECT order_id, coupon_id FROM refunds WHERE id = $1")
+            .bind(refund_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    insert(
+        tx,
+        "M-08",
+        coupon_id,
+        order_id,
+        "SELECT buyer_phone_enc AS enc, buyer_phone_masked AS masked FROM orders WHERE id = $5",
+        order_id,
+        serde_json::json!({ "refundId": refund_id }),
+        &format!("M-08:{refund_id}:1"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct NotificationRow {
+    template_code: String,
+    coupon_id: Option<Uuid>,
+    order_id: Option<Uuid>,
+    to_phone_enc: Option<Vec<u8>>,
+    variables: serde_json::Value,
+    status: String,
+    provider_request_id: Option<String>,
+    channel: String,
+    kakao_template_id: Option<String>,
+    body: String,
+    fallback_body: String,
+}
+
+/// 발송 시점에 변수 조립 (쿠폰번호·링크는 저장하지 않는다)
+async fn build_vars(ctx: &Ctx, n: &NotificationRow) -> PResult<HashMap<&'static str, String>> {
+    let mut v: HashMap<&'static str, String> = HashMap::new();
+    v.insert("service", ctx.settings.service_name.clone());
+    if let Some(order_id) = n.order_id {
+        let (order_no, buyer_name, product, count, sender, card): (String, Option<String>, String, i64, Option<String>, Option<String>) =
+            sqlx::query_as(
+                "SELECT o.order_no, o.buyer_name, oi.product_name,
+                        (SELECT count(*) FROM order_recipients WHERE order_id = o.id), mc.sender_name, mc.message
+                 FROM orders o JOIN order_items oi ON oi.order_id = o.id LEFT JOIN message_cards mc ON mc.order_id = o.id
+                 WHERE o.id = $1 LIMIT 1",
+            )
+            .bind(order_id)
+            .fetch_one(&ctx.pool)
+            .await?;
+        v.insert("order_no", order_no);
+        v.insert("product", product);
+        v.insert("count", count.to_string());
+        v.insert(
+            "sender",
+            sender.or(buyer_name).unwrap_or_else(|| "보내는 분".into()),
+        );
+        v.insert(
+            "card",
+            card.map(|c| c.lines().next().unwrap_or("").to_string())
+                .unwrap_or_default(),
+        );
+    }
+    if let Some(coupon_id) = n.coupon_id {
+        let (code_enc, valid_until, token_version, short_name, place): (Option<Vec<u8>>, chrono::NaiveDate, i16, String, String) =
+            sqlx::query_as(
+                "SELECT c.code_enc, c.valid_until, c.token_version,
+                        COALESCE(p.mms_display_name, p.name),
+                        COALESCE(p.mms_usage_place, m.name, p.brand)
+                 FROM coupons c JOIN products p ON p.id = c.product_id LEFT JOIN merchants m ON m.id = p.merchant_id
+                 WHERE c.id = $1",
+            )
+            .bind(coupon_id)
+            .fetch_one(&ctx.pool)
+            .await?;
+        if let Some(enc) = code_enc {
+            let code = ctx
+                .crypto
+                .decrypt_str(&enc)
+                .map_err(|e| ProcessError::Other(e.into()))?;
+            v.insert("code_fmt", domain::code::format_coupon_code(&code));
+            v.insert("code", code);
+        }
+        v.insert("until", valid_until.format("%m.%d").to_string());
+        v.insert("until_full", valid_until.format("%Y.%m.%d").to_string());
+        v.insert("short_name", short_name);
+        v.insert("place", place);
+        v.insert(
+            "link",
+            format!(
+                "{}/g/{}",
+                ctx.settings.shop_base_url.trim_end_matches('/'),
+                ctx.crypto.link_token(coupon_id, token_version)
+            ),
+        );
+    }
+    if let Some(refund_id) = n
+        .variables
+        .get("refundId")
+        .and_then(|x| x.as_str())
+        .and_then(|s| Uuid::parse_str(s).ok())
+    {
+        let (amount,): (i64,) = sqlx::query_as("SELECT refund_amount FROM refunds WHERE id = $1")
+            .bind(refund_id)
+            .fetch_one(&ctx.pool)
+            .await?;
+        v.insert("amount", format!("{}원", group_digits(amount)));
+    }
+    Ok(v)
+}
+
+fn group_digits(n: i64) -> String {
+    let s = n.abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if n < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
+}
+
+/// 템플릿 + 쿠폰 발송 방식 → 실제 메시지 (BR-25)
+fn compose(ctx: &Ctx, n: &NotificationRow, vars: &HashMap<&'static str, String>) -> PResult<Body> {
+    let text = render(&n.body, vars);
+    let fallback = if n.fallback_body.is_empty() {
+        String::new()
+    } else {
+        fit_sms(&n.fallback_body, vars, "short_name")
+    };
+    if let Some(missing) = missing_var(&text).or_else(|| missing_var(&fallback)) {
+        return Err(ProcessError::External(
+            integrations::IntegrationError::permanent(
+                "template",
+                "MISSING_VAR",
+                format!("{} 템플릿 변수 없음: {missing}", n.template_code),
+            ),
+        ));
+    }
+    let subject = ctx.settings.service_name.clone();
+    Ok(match n.channel.as_str() {
+        "alimtalk" => Body::Alimtalk {
+            template_id: n
+                .kakao_template_id
+                .clone()
+                .unwrap_or_else(|| n.template_code.clone()),
+            buttons: vars
+                .get("link")
+                .map(|l| {
+                    vec![Button {
+                        name: "쿠폰 보기".into(),
+                        url: l.clone(),
+                    }]
+                })
+                .unwrap_or_default(),
+            fallback: (!fallback.is_empty()).then(|| Fallback {
+                subject: (sms_bytes(&fallback) > SMS_MAX_BYTES).then(|| subject.clone()),
+                text: fallback.clone(),
+            }),
+            text,
+        },
+        // 바코드 이미지 렌더러(mms_render, F-812)가 붙기 전까지는 대체 문자(쿠폰번호)로 보낸다 (BR-25 대체 경로)
+        "mms" => {
+            tracing::warn!(template = %n.template_code, "MMS 렌더러 미구현 → SMS 대체 발송");
+            Body::Sms { text: fallback }
+        }
+        _ if sms_bytes(&text) <= SMS_MAX_BYTES => Body::Sms { text },
+        _ => Body::Lms { subject, text },
+    })
+}
+
+async fn mark(
+    ctx: &Ctx,
+    id: Uuid,
+    status: &str,
+    channel: Option<&str>,
+    msg_id: Option<&str>,
+    fail: Option<&str>,
+) -> PResult<()> {
+    sqlx::query(
+        "UPDATE notifications SET status = $2, channel_used = COALESCE($3, channel_used), provider_msg_id = COALESCE($4, provider_msg_id),
+                fail_code = $5, accepted_at = CASE WHEN $2 IN ('accepted','delivered') THEN COALESCE(accepted_at, now()) ELSE accepted_at END,
+                delivered_at = CASE WHEN $2 = 'delivered' THEN now() ELSE delivered_at END
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(channel)
+    .bind(msg_id)
+    .bind(fail)
+    .execute(&ctx.pool)
+    .await?;
+    if status == "delivered" {
+        // 최초 도달 = 청약철회 기산일 (R-22)
+        sqlx::query("UPDATE coupons SET delivered_at = now() WHERE id = (SELECT coupon_id FROM notifications WHERE id = $1) AND delivered_at IS NULL")
+            .bind(id)
+            .execute(&ctx.pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// outbox `notification.send`. BR-28: 요청 ID를 먼저 커밋 → 발송. 재시도는 조회 먼저
+pub async fn send(ctx: &Ctx, notification_id: Uuid) -> PResult<()> {
+    let n: Option<NotificationRow> = sqlx::query_as(
+        "SELECT n.template_code, n.coupon_id, n.order_id, n.to_phone_enc, n.variables, n.status, n.provider_request_id,
+                t.channel, t.kakao_template_id, t.body, t.fallback_body
+         FROM notifications n JOIN message_templates t ON t.code = n.template_code WHERE n.id = $1",
+    )
+    .bind(notification_id)
+    .fetch_optional(&ctx.pool)
+    .await?;
+    let Some(n) = n else { return Ok(()) };
+    let m = &ctx.ext.messenger;
+
+    let request_id = match (n.status.as_str(), &n.provider_request_id) {
+        ("queued", _) => {
+            let rid = m.prepare().await?;
+            let ok = sqlx::query(
+                "UPDATE notifications SET status = 'sending', provider_request_id = $2, provider = $3, attempts = attempts + 1
+                 WHERE id = $1 AND status = 'queued'",
+            )
+            .bind(notification_id)
+            .bind(&rid)
+            .bind(m.info().provider)
+            .execute(&ctx.pool)
+            .await?
+            .rows_affected();
+            if ok == 0 {
+                return Ok(());
+            }
+            rid
+        }
+        ("sending", Some(rid)) => match m.lookup(rid).await? {
+            LookupResult::NotSent => {
+                sqlx::query("UPDATE notifications SET attempts = attempts + 1 WHERE id = $1")
+                    .bind(notification_id)
+                    .execute(&ctx.pool)
+                    .await?;
+                rid.clone()
+            }
+            LookupResult::Accepted { provider_msg_id } => {
+                return mark(
+                    ctx,
+                    notification_id,
+                    "accepted",
+                    None,
+                    provider_msg_id.as_deref(),
+                    None,
+                )
+                .await;
+            }
+            LookupResult::Delivered => {
+                return mark(ctx, notification_id, "delivered", None, None, None).await
+            }
+            LookupResult::Failed { code } => {
+                return mark(ctx, notification_id, "failed", None, None, Some(&code)).await
+            }
+        },
+        _ => return Ok(()), // 이미 끝남
+    };
+
+    let Some(enc) = n.to_phone_enc.as_ref() else {
+        // 파기된 번호
+        return mark(
+            ctx,
+            notification_id,
+            "failed",
+            None,
+            None,
+            Some("PII_PURGED"),
+        )
+        .await;
+    };
+    let to = ctx
+        .crypto
+        .decrypt_str(enc)
+        .map_err(|e| ProcessError::Other(e.into()))?;
+    let body = match build_vars(ctx, &n).await.and_then(|v| compose(ctx, &n, &v)) {
+        Ok(b) => b,
+        Err(ProcessError::External(e)) if e.is_permanent() => {
+            mark(ctx, notification_id, "failed", None, None, Some(&e.code)).await?;
+            return Err(ProcessError::External(e));
+        }
+        Err(e) => return Err(e),
+    };
+    match m.send(&request_id, &OutboundMessage { to, body }).await {
+        Ok(r) => {
+            mark(
+                ctx,
+                notification_id,
+                "accepted",
+                Some(r.channel),
+                r.provider_msg_id.as_deref(),
+                None,
+            )
+            .await
+        }
+        Err(e) if e.kind == ErrorKind::Permanent => {
+            // 번호 오류 등 → 운영자 발송 실패 큐 (BR-28)
+            mark(ctx, notification_id, "failed", None, None, Some(&e.code)).await?;
+            Err(ProcessError::External(e))
+        }
+        // Retryable·Unknown: 'sending' 그대로 두고 재시도 → 다음 시도는 조회부터
+        Err(e) => Err(ProcessError::External(e)),
+    }
+}
+
+/// `notification.send` dead → 실패 처리 (운영자 큐)
+pub async fn on_send_dead(ctx: &Ctx, notification_id: Uuid, last_error: &str) -> PResult<()> {
+    sqlx::query("UPDATE notifications SET status = 'failed', fail_code = COALESCE(fail_code, left($2, 60)) WHERE id = $1 AND status IN ('queued','sending')")
+        .bind(notification_id)
+        .bind(last_error)
+        .execute(&ctx.pool)
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn digits() {
+        assert_eq!(super::group_digits(1234567), "1,234,567");
+        assert_eq!(super::group_digits(900), "900");
+        assert_eq!(super::arrival_template("gift", "text_code"), "M-01-text");
+        assert_eq!(super::arrival_template("self", "link"), "M-02-link");
+    }
+}

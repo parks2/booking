@@ -61,4 +61,39 @@ INSERT INTO curation_items (curation_id, product_id, sort_order) VALUES
   ('01940000-0000-7000-8005-000000000002', '01940000-0000-7000-8004-000000000005', 3)
 ON CONFLICT DO NOTHING;
 
+-- 약관 (개발용 원문 주소·해시). 운영 약관은 법률 검토 후 어드민에서 등록한다
+INSERT INTO terms (id, kind, version, required, body_url, body_sha256, effective_at) VALUES
+  ('01940000-0000-7000-8006-000000000001', 'service', 'dev-1', true,  '/terms/service-dev-1',  'dev', '2026-01-01'),
+  ('01940000-0000-7000-8006-000000000002', 'privacy', 'dev-1', true,  '/terms/privacy-dev-1',  'dev', '2026-01-01'),
+  ('01940000-0000-7000-8006-000000000003', 'refund',  'dev-1', true,  '/terms/refund-dev-1',   'dev', '2026-01-01'),
+  ('01940000-0000-7000-8006-000000000004', 'marketing', 'dev-1', false, '/terms/marketing-dev-1', 'dev', '2026-01-01')
+ON CONFLICT (id) DO NOTHING;
+
+-- 메시지 템플릿 (개발용 문구, 법률 검토 전). 변수는 발송 시점에 조립: {service} {sender} {card} {product} {short_name}
+-- {code} {code_fmt} {until} {until_full} {place} {link} {order_no} {count} {amount}
+INSERT INTO message_templates (code, version, channel, kakao_template_id, body, fallback_body, approved_by_legal_at) VALUES
+  ('M-01-link', 1, 'alimtalk', 'DEV_M01_LINK',
+   E'{sender}님이 선물을 보냈어요.\n{card}\n\n{product}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}\n\n아래 [쿠폰 보기]를 눌러 매장에서 보여 주세요.',
+   E'[{service}] {sender}님의 선물\n{product}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}\n쿠폰 보기 {link}', now()),
+  ('M-01-text', 1, 'sms', NULL,
+   E'[{service}] {sender}님이 선물을 보냈어요.\n{card}\n\n{product}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}\n사용처 {place}',
+   '[{service}] {short_name} {code} ~{until}', now()),
+  ('M-01-mms', 1, 'mms', NULL,
+   E'[{service}] {sender}님이 선물을 보냈어요.\n{card}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}',
+   '[{service}] {short_name} {code} ~{until}', now()),
+  ('M-02-link', 1, 'alimtalk', 'DEV_M02_LINK',
+   E'구매하신 쿠폰이 도착했어요.\n\n{product}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}',
+   E'[{service}] 쿠폰 도착\n{product}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}\n쿠폰 보기 {link}', now()),
+  ('M-02-text', 1, 'sms', NULL,
+   E'[{service}] 구매하신 쿠폰이 도착했어요.\n\n{product}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}\n사용처 {place}',
+   '[{service}] {short_name} {code} ~{until}', now()),
+  ('M-02-mms', 1, 'mms', NULL,
+   E'[{service}] 구매하신 쿠폰이 도착했어요.\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}',
+   '[{service}] {short_name} {code} ~{until}', now()),
+  ('M-03', 1, 'sms', NULL,
+   E'[{service}] {product} 선물을 {count}명에게 보냈어요.\n주문번호 {order_no}', '', now()),
+  ('M-08', 1, 'sms', NULL,
+   E'[{service}] {product} {amount} 환불이 완료됐어요. 카드사에 따라 영업일 3~5일 걸려요.\n주문번호 {order_no}', '', now())
+ON CONFLICT (code) DO NOTHING;
+
 COMMIT;

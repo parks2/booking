@@ -8,7 +8,8 @@
 ```
 server/                      Cargo workspace
   crates/domain/             업무 규칙(BR)·상태 머신·금액 계산. I/O 없음, 단위 테스트
-  crates/infra/              DB(sqlx)·외부 연동. outbox 적재/가져오기/펜싱
+  crates/integrations/       외부 연동 어댑터 (결제·문자·쿠폰 벤더·예약 공급사). trait + mock + 실제 구현 + 계약 테스트
+  crates/infra/              DB(sqlx)·업무 처리(process)·암호화·멱등키·outbox
   crates/api/                axum 라우터 (bin: api). `api openapi`로 스펙 출력
   crates/worker/             outbox 소비자 + 스케줄러 (bin: worker)
   migrations/0001_init.sql   설계 schema.sql v1.3 그대로 (49 테이블)
@@ -48,7 +49,23 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 스키마 | `migrations/0001_init.sql` 적용 후 [schema_checks.sql](../02-design/schema_checks.sql) 68개 시나리오 |
 | 클라이언트 | `pnpm -r typecheck` · `pnpm -r test` · `pnpm build` · 앱 JS 번들(`expo export --platform android`) |
 
-## 4. 작업 규칙
+## 4. 외부 연동 호환 규칙
+
+외부 업체는 업체가 바뀌거나 API 버전이 올라가도 업무 코드를 고치지 않도록 `integrations` 크레이트의 trait 뒤에만 둔다.
+
+| 영역 | trait | 구현 | 고르는 방법 |
+|---|---|---|---|
+| 결제 | `PaymentGateway` (confirm·find_by_order·cancel) | `MockPayments`, `TossPayments`(v1) | `PAYMENT_PROVIDER=mock\|toss` |
+| 문자·알림톡 | `Messenger` (prepare→send, lookup, upload_mms_image) | `MockMessenger`, `Solapi`(groups API) | `MESSAGING_PROVIDER=mock\|solapi` |
+| 쿠폰 벤더 | `CouponVendor` (issue·find·cancel·extend) | `MockVendor` (실제 벤더는 계약 후) | 상품의 벤더 코드로 등록 |
+| 예약 공급사 | `BookingSupplier` (search·quote·book·find_by_ref·cancel, capabilities) | `MockSupplier` (ONDA·직접 계약은 이후) | 공급사 코드로 등록 |
+
+- **오류는 3가지로만 올린다**: `Retryable`(다시 해도 됨) · `Permanent`(다시 해도 안 됨 → 바로 dead, 보상 처리) · `Unknown`(처리됐는지 모름 → **조회 후** 재시도). HTTP 매핑: 연결 실패·429 → Retryable, 5xx·408·응답 끊김 → Unknown, 나머지 4xx → Permanent.
+- **상태를 바꾸는 호출은 모두 멱등키**를 보낸다 (결제 Idempotency-Key, 벤더 tr_id `C{쿠폰ID}`(BR-21), 문자 request id(BR-28) 먼저 저장 후 전송).
+- 업체 응답은 어댑터 안에서 공통 타입으로 바꾼다. 업체 원문 필드는 업무 코드로 새지 않는다. 어댑터는 `AdapterInfo{provider, api_version}`을 남긴다.
+- 새 어댑터는 `integrations::contract`의 계약 테스트를 통과해야 한다(mock과 실제 어댑터가 같은 테스트를 통과. 실제 어댑터는 wiremock으로).
+
+## 5. 작업 규칙
 
 - **완료 기준**: 관련 BR 번호를 테스트 이름이나 주석에 남긴다 · 서버 테스트와 클라이언트 타입 검사 통과 · API가 바뀌면 스펙·타입 재생성 · 화면은 시안([design/mockups](../../design/mockups/README.md))과 비교한 스크린샷을 PR에 붙인다 · 웹과 앱 화면은 같은 PR 또는 바로 다음 PR에서 맞춘다.
 - **DB**: 스키마 변경은 새 마이그레이션 파일(`0002_…sql`)로만 한다. 이미 적용한 파일은 고치지 않는다. 설계 문서 schema.sql도 같이 고친다.
@@ -56,7 +73,7 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 - **개인정보**: 휴대폰 번호는 `domain::phone::Phone`으로만 다룬다(Debug·Display가 마스킹). 로그·outbox payload에 번호·쿠폰번호·토큰을 넣지 않는다(R-05).
 - **비밀값**: `.env`, 키 파일은 커밋하지 않는다. 스테이징·운영 키는 시크릿 매니저(E2).
 
-## 5. 진행 현황
+## 6. 진행 현황
 
 ### S0 — 개발 골격 (1~2주차) 🚧
 
@@ -71,9 +88,28 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 쇼핑몰 웹: 5탭 골격, 홈, 상품 목록·검색, 쿠폰 상품 상세 | ✅ | 실제 API로 확인 |
 | 쇼핑몰 앱: 5탭(Expo Router), 홈, 상품 목록·검색, 쿠폰 상품 상세 | ✅ | Android·iOS JS 번들, 웹 미리보기로 화면 확인. 실기기 확인은 아직 |
 | CI (서버·스키마·클라이언트·스펙 일치) | ✅ | 첫 실행은 푸시 후 확인 |
-| 인증·OTP(BR-10~12), 운영자 로그인+TOTP | ⬜ | D |
+| 인증·OTP(BR-10~12) | ✅ | S1에서 앞당김. 운영자 로그인+TOTP는 ⬜ |
 | 운영 어드민·가맹점 어드민 웹 골격 | ⬜ | D·C |
 | 스테이징 배포 | ⬜ | 클라우드 결정(E2) 후 |
+
+### S1 — 쿠폰 구매 흐름 서버 (3~5주차 앞부분) 🚧
+
+| 항목 | 상태 | 메모 |
+|---|---|---|
+| 외부 연동 크레이트: 결제(토스)·문자(솔라피)·쿠폰 벤더·예약 공급사 trait, mock, 계약 테스트 | ✅ | 토스·솔라피는 wiremock으로 검증. 실제 키 연동은 스테이징에서 |
+| 개인정보 암호화(AES-GCM, 키 ID 접두)·해시·링크 토큰(BR-24) | ✅ | |
+| OTP 발송·확인 (재발송 60초, 하루 10회, 5회 실패, 1회용) | ✅ | |
+| 주문 생성(BR-01~06·09): 약관 동의, 판매 상태, 비회원 한도, 직접 계약 재고 차감, 주문번호 | ✅ | |
+| 멱등키(BR-05): 같은 키 재요청은 같은 응답, 다른 본문은 422 | ✅ | |
+| 결제 승인·확인 중 복구(BR-07), 결제+쿠폰+원장+outbox 한 트랜잭션(BR-20), 결제 기한 만료 | ✅ | worker가 1분마다 복구·만료 |
+| 쿠폰 발급: 벤더(tr_id BR-21)·직접 코드(Luhn 12자리 BR-23), 실패 시 자동 환불 | ✅ | 원장 합계 0 확인 |
+| 문자 발송: 채널별 문구(BR-25·25a, SMS 90바이트 맞춤), 응답 유실 시 조회 후 재발송(BR-28) | ✅ | |
+| API: `/auth/otp`, `/auth/otp/verify`, `/terms/current`, `/orders`, `/orders/{orderNo}`, `/payments/toss/confirm` | ✅ | 통합 테스트 |
+| MMS 바코드 렌더러 `mms_render` | ⬜ | 그 전까지 mms_image는 SMS 대체 문구로 보낸다 |
+| 벤더 취소·연장, 예약 생성·취소 처리기, 발송 결과 웹훅, 환불 요청 API | ⬜ | |
+| 주문서·결제 화면 (웹·앱) | ⬜ | C |
+
+테스트: domain 20 · integrations 5 · infra(outbox 3·구매 흐름 8) · api(전시 4·구매 2).
 
 ### 다음 구간 (기획서 §11과 같은 구간, 앱 작업 추가)
 

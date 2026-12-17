@@ -56,7 +56,9 @@ async fn fail_retries_then_dies(pool: PgPool) {
             .unwrap();
         let job = outbox::claim(&pool, ALL, 1).await.unwrap().remove(0);
         assert_eq!(job.attempts, attempt);
-        let out = outbox::fail(&pool, &job, "solapi 503").await.unwrap();
+        let out = outbox::fail(&pool, &job, "solapi 503", false)
+            .await
+            .unwrap();
         assert_eq!(
             out,
             if attempt < 3 {

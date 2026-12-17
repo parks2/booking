@@ -1,9 +1,14 @@
 //! shop·가맹점·어드민 HTTP API (axum). 라우터를 라이브러리로 두어 통합 테스트에서 그대로 쓴다.
+pub mod auth;
 pub mod catalog;
+pub mod commerce;
 pub mod error;
 pub mod openapi;
 
-use axum::{routing::get, Json, Router};
+use axum::{
+    routing::{get, post},
+    Json, Router,
+};
 use http::{header, HeaderValue, Method};
 use sqlx::PgPool;
 use tower_http::{
@@ -17,6 +22,18 @@ pub use axum::http;
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    pub ctx: infra::Ctx,
+    pub jwt: auth::Jwt,
+}
+
+impl AppState {
+    pub fn new(ctx: infra::Ctx, jwt: auth::Jwt) -> Self {
+        AppState {
+            pool: ctx.pool.clone(),
+            ctx,
+            jwt,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -52,7 +69,13 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/categories", get(catalog::categories))
         .route("/curations/{code}", get(catalog::curation))
         .route("/products", get(catalog::list_products))
-        .route("/products/{id}", get(catalog::product));
+        .route("/products/{id}", get(catalog::product))
+        .route("/terms/current", get(commerce::current_terms))
+        .route("/auth/otp", post(commerce::send_otp))
+        .route("/auth/otp/verify", post(commerce::verify_otp))
+        .route("/orders", post(commerce::create_order))
+        .route("/orders/{order_no}", get(commerce::get_order))
+        .route("/payments/toss/confirm", post(commerce::confirm_payment));
 
     Router::new()
         .route("/healthz", get(healthz))

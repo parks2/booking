@@ -7,3 +7,5 @@ publish.workspace = true
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
+rand.workspace = true
+chrono.workspace = true

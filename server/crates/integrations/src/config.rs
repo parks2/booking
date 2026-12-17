@@ -1,0 +1,152 @@
+//! 설정으로 어댑터를 고른다. 업체를 바꾸거나 새 API 버전으로 옮길 때 코드 대신 환경 변수를 바꾼다.
+//!
+//! | 변수 | 값 |
+//! |---|---|
+//! | `PAYMENT_PROVIDER` | `mock`(기본) · `toss` (+ `TOSS_SECRET_KEY`, `TOSS_BASE_URL`) |
+//! | `MESSAGING_PROVIDER` | `mock`(기본) · `solapi` (+ `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_SENDER`, `SOLAPI_PF_ID`, `SOLAPI_BASE_URL`) |
+//! | 쿠폰 벤더 | `vendors.code`별 등록. 계약 전에는 `mock`만 |
+//! | 공급사 | `suppliers.code`별 등록. 계약 전에는 `mock_stay`, `mock_car`만 |
+use crate::messaging::{Messenger, MockMessenger, Solapi};
+use crate::payment::{MockPayments, PaymentGateway, TossPayments};
+use crate::supplier::{BookingSupplier, Capabilities, MockSupplier, SupplierKind};
+use crate::voucher::{CouponVendor, MockVendor};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct Integrations {
+    pub payments: Arc<dyn PaymentGateway>,
+    pub messenger: Arc<dyn Messenger>,
+    vendors: HashMap<String, Arc<dyn CouponVendor>>,
+    suppliers: HashMap<String, Arc<dyn BookingSupplier>>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("외부 연동 설정 오류: {0}")]
+pub struct ConfigError(String);
+
+fn var(name: &str) -> Result<String, ConfigError> {
+    std::env::var(name).map_err(|_| ConfigError(format!("{name} 환경 변수가 필요해요")))
+}
+
+impl Integrations {
+    pub fn builder() -> IntegrationsBuilder {
+        IntegrationsBuilder::default()
+    }
+
+    /// 모두 mock — 로컬 개발·테스트
+    pub fn mock() -> Self {
+        Self::builder().build()
+    }
+
+    pub fn from_env() -> Result<Self, ConfigError> {
+        let mut b = Self::builder();
+        match std::env::var("PAYMENT_PROVIDER")
+            .as_deref()
+            .unwrap_or("mock")
+        {
+            "mock" => {}
+            "toss" => {
+                let base = std::env::var("TOSS_BASE_URL")
+                    .unwrap_or_else(|_| "https://api.tosspayments.com".into());
+                b = b.payments(Arc::new(TossPayments::new(base, &var("TOSS_SECRET_KEY")?)));
+            }
+            other => {
+                return Err(ConfigError(format!(
+                    "PAYMENT_PROVIDER={other} 는 지원하지 않아요"
+                )))
+            }
+        }
+        match std::env::var("MESSAGING_PROVIDER")
+            .as_deref()
+            .unwrap_or("mock")
+        {
+            "mock" => {}
+            "solapi" => {
+                let base = std::env::var("SOLAPI_BASE_URL")
+                    .unwrap_or_else(|_| "https://api.solapi.com".into());
+                b = b.messenger(Arc::new(Solapi::new(
+                    base,
+                    &var("SOLAPI_API_KEY")?,
+                    &var("SOLAPI_API_SECRET")?,
+                    &var("SOLAPI_SENDER")?,
+                    &var("SOLAPI_PF_ID")?,
+                )));
+            }
+            other => {
+                return Err(ConfigError(format!(
+                    "MESSAGING_PROVIDER={other} 는 지원하지 않아요"
+                )))
+            }
+        }
+        Ok(b.build())
+    }
+
+    pub fn vendor(&self, code: &str) -> Option<Arc<dyn CouponVendor>> {
+        self.vendors.get(code).cloned()
+    }
+
+    pub fn supplier(&self, code: &str) -> Option<Arc<dyn BookingSupplier>> {
+        self.suppliers.get(code).cloned()
+    }
+}
+
+#[derive(Default)]
+pub struct IntegrationsBuilder {
+    payments: Option<Arc<dyn PaymentGateway>>,
+    messenger: Option<Arc<dyn Messenger>>,
+    vendors: HashMap<String, Arc<dyn CouponVendor>>,
+    suppliers: HashMap<String, Arc<dyn BookingSupplier>>,
+}
+
+impl IntegrationsBuilder {
+    pub fn payments(mut self, p: Arc<dyn PaymentGateway>) -> Self {
+        self.payments = Some(p);
+        self
+    }
+    pub fn messenger(mut self, m: Arc<dyn Messenger>) -> Self {
+        self.messenger = Some(m);
+        self
+    }
+    pub fn vendor(mut self, code: &str, v: Arc<dyn CouponVendor>) -> Self {
+        self.vendors.insert(code.into(), v);
+        self
+    }
+    pub fn supplier(mut self, code: &str, s: Arc<dyn BookingSupplier>) -> Self {
+        self.suppliers.insert(code.into(), s);
+        self
+    }
+    pub fn build(mut self) -> Integrations {
+        self.vendors
+            .entry("mock".into())
+            .or_insert_with(|| Arc::new(MockVendor::new()));
+        self.suppliers.entry("mock_stay".into()).or_insert_with(|| {
+            Arc::new(MockSupplier::new(
+                SupplierKind::Stay,
+                Capabilities {
+                    supports_hold: false,
+                    instant_confirm: true,
+                },
+            ))
+        });
+        self.suppliers.entry("mock_car".into()).or_insert_with(|| {
+            Arc::new(MockSupplier::new(
+                SupplierKind::Car,
+                Capabilities {
+                    supports_hold: false,
+                    instant_confirm: false,
+                },
+            ))
+        });
+        Integrations {
+            payments: self
+                .payments
+                .unwrap_or_else(|| Arc::new(MockPayments::new())),
+            messenger: self
+                .messenger
+                .unwrap_or_else(|| Arc::new(MockMessenger::new())),
+            vendors: self.vendors,
+            suppliers: self.suppliers,
+        }
+    }
+}

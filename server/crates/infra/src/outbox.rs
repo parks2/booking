@@ -72,9 +72,14 @@ pub enum FailOutcome {
     Lost,
 }
 
-/// 실패. 시도 횟수가 한도에 닿으면 `dead`(호출한 쪽이 토픽별 on_dead를 실행한다).
-pub async fn fail(pool: &PgPool, job: &Job, error: &str) -> sqlx::Result<FailOutcome> {
-    let dead = job.attempts >= job.max_attempts;
+/// 실패. 시도 횟수가 한도에 닿거나 `give_up`(영구 오류)이면 `dead`(호출한 쪽이 토픽별 on_dead를 실행한다).
+pub async fn fail(
+    pool: &PgPool,
+    job: &Job,
+    error: &str,
+    give_up: bool,
+) -> sqlx::Result<FailOutcome> {
+    let dead = give_up || job.attempts >= job.max_attempts;
     let delay = backoff(job.attempts);
     let r = sqlx::query(
         "UPDATE outbox SET status = CASE WHEN $3 THEN 'dead' ELSE 'pending' END,

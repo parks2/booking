@@ -1,5 +1,7 @@
 use anyhow::Context;
-use api::{router, AppState, Config};
+use api::{auth::Jwt, router, AppState, Config};
+use infra::{crypto::Crypto, process::Settings, Ctx};
+use integrations::Integrations;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -42,7 +44,14 @@ async fn main() -> anyhow::Result<()> {
         infra::db::migrate(&pool).await?;
     }
 
-    let app = router(AppState { pool }, &config);
+    let ext = Integrations::from_env()?;
+    tracing::info!(
+        payments = ext.payments.info().provider,
+        messaging = ext.messenger.info().provider,
+        "integrations"
+    );
+    let ctx = Ctx::new(pool, Crypto::from_env()?, ext, Settings::from_env());
+    let app = router(AppState::new(ctx, Jwt::from_env()?), &config);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "api listening");
     axum::serve(listener, app)

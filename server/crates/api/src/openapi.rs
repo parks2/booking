@@ -10,11 +10,36 @@ use utoipa::OpenApi;
         crate::catalog::curation,
         crate::catalog::list_products,
         crate::catalog::product,
+        crate::commerce::current_terms,
+        crate::commerce::send_otp,
+        crate::commerce::verify_otp,
+        crate::commerce::create_order,
+        crate::commerce::confirm_payment,
+        crate::commerce::get_order,
     ),
     components(schemas(crate::error::Problem)),
-    tags((name = "catalog", description = "전시"))
+    modifiers(&BearerAuth),
+    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"))
 )]
 pub struct ApiDoc;
+
+struct BearerAuth;
+
+impl utoipa::Modify for BearerAuth {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "bearer",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT")
+                    .build(),
+            ),
+        );
+    }
+}
 
 pub fn spec() -> utoipa::openapi::OpenApi {
     ApiDoc::openapi()

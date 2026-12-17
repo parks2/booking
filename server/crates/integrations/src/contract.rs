@@ -1,0 +1,110 @@
+//! 계약 테스트 — 같은 trait의 모든 구현(mock, 실제 HTTP 어댑터)이 지켜야 할 약속.
+//! 새 업체 어댑터를 만들면 이 함수들을 그 어댑터로 돌린다 (실제 업체는 테스트 서버나 HTTP 모의 서버로).
+use crate::messaging::{Body, LookupResult, Messenger, OutboundMessage};
+use crate::payment::{CancelRequest, ConfirmRequest, PaymentGateway, PaymentStatus};
+use crate::supplier::{BookRequest, BookingSupplier, Guest, SearchQuery};
+use crate::voucher::{CouponVendor, IssueRequest};
+
+/// 승인 → 같은 키로 재승인해도 같은 결과 → 조회 → 부분취소 멱등
+pub async fn payment_gateway(
+    gw: &dyn PaymentGateway,
+    payment_key: &str,
+    order_no: &str,
+    amount: i64,
+) {
+    let req = ConfirmRequest {
+        payment_key: payment_key.into(),
+        order_no: order_no.into(),
+        amount,
+        idempotency_key: order_no.into(),
+    };
+    let a = gw.confirm(&req).await.expect("confirm");
+    assert_eq!(a.status, PaymentStatus::Done);
+    assert_eq!(a.total_amount, amount);
+    assert_eq!(a.order_no, order_no);
+    let b = gw.confirm(&req).await.expect("confirm again (idempotent)");
+    assert_eq!(a.payment_key, b.payment_key);
+
+    let found = gw
+        .find_by_order(order_no)
+        .await
+        .expect("find")
+        .expect("exists");
+    assert_eq!(found.status, PaymentStatus::Done);
+
+    let cancel = CancelRequest {
+        payment_key: a.payment_key.clone(),
+        amount: amount / 2,
+        reason: "contract".into(),
+        idempotency_key: format!("{order_no}:c1"),
+    };
+    let c1 = gw.cancel(&cancel).await.expect("cancel");
+    let c2 = gw.cancel(&cancel).await.expect("cancel again (idempotent)");
+    assert_eq!(c1.transaction_key, c2.transaction_key);
+    assert_eq!(c1.balance_amount, amount - amount / 2);
+}
+
+/// 없는 주문 조회는 오류가 아니라 None
+pub async fn payment_not_found(gw: &dyn PaymentGateway) {
+    assert!(gw
+        .find_by_order("O-DOES-NOT-EXIST")
+        .await
+        .expect("find")
+        .is_none());
+}
+
+/// prepare → lookup(NotSent) → send → lookup(Accepted 이상) → 같은 요청 ID로 다시 send 해도 한 통
+pub async fn messenger(m: &dyn Messenger, to: &str) {
+    let rid = m.prepare().await.expect("prepare");
+    assert_eq!(m.lookup(&rid).await.expect("lookup"), LookupResult::NotSent);
+    let msg = OutboundMessage {
+        to: to.into(),
+        body: Body::Sms {
+            text: "[여기선물] 계약 테스트".into(),
+        },
+    };
+    let r = m.send(&rid, &msg).await.expect("send");
+    assert_eq!(r.channel, "sms");
+    assert!(!matches!(
+        m.lookup(&rid).await.expect("lookup"),
+        LookupResult::NotSent
+    ));
+}
+
+/// 같은 거래 ID로 두 번 발급해도 같은 쿠폰
+pub async fn coupon_vendor(v: &dyn CouponVendor, goods_code: &str) {
+    let req = IssueRequest {
+        tr_id: format!("contract-{}", uuid::Uuid::now_v7()),
+        goods_code: goods_code.into(),
+    };
+    let a = v.issue(&req).await.expect("issue");
+    let b = v.issue(&req).await.expect("issue again");
+    assert_eq!(a, b, "same tr_id must return same coupon");
+    assert!(v.find(&req.tr_id).await.expect("find").is_some());
+    assert!(v
+        .find("contract-never-issued")
+        .await
+        .expect("find")
+        .is_none());
+}
+
+/// 같은 booking_id로 두 번 예약해도 한 건
+pub async fn booking_supplier(s: &dyn BookingSupplier, q: &SearchQuery) {
+    let offers = s.search(q).await.expect("search");
+    assert!(!offers.is_empty());
+    let quote = s.quote(&offers[0].offer_ref, q).await.expect("quote");
+    assert!(quote.amount > 0);
+    let req = BookRequest {
+        booking_id: uuid::Uuid::now_v7().to_string(),
+        quote,
+        guest: Guest {
+            name: "테스트".into(),
+            phone: "01000000000".into(),
+            driver_birth_year: Some(1990),
+        },
+    };
+    let a = s.book(&req).await.expect("book");
+    let b = s.book(&req).await.expect("book again");
+    assert_eq!(a.supplier_ref, b.supplier_ref);
+    assert_eq!(s.find_by_ref(&req.booking_id).await.expect("find"), Some(a));
+}

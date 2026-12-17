@@ -4,6 +4,38 @@
  */
 
 export interface paths {
+    "/api/v1/auth/otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["send_otp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/otp/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verify_otp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -52,6 +84,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_order"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/toss/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products": {
         parameters: {
             query?: never;
@@ -84,13 +164,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/terms/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["current_terms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        BuyerIn: {
+            name: string;
+            phone: string;
+        };
         Category: {
             code: string;
             name: string;
+        };
+        ConfirmRequest: {
+            /** Format: int64 */
+            amount: number;
+            /** @description 토스 orderId = 우리 주문번호 */
+            orderId: string;
+            paymentKey: string;
+        };
+        ConfirmResponse: {
+            /** @description 주문 열람 토큰 (24시간, 이 주문 읽기 전용) */
+            orderAccessToken: string;
+            orderNo: string;
+            /** @description paid | confirming */
+            status: string;
+        };
+        CreateOrderRequest: {
+            agreedTermIds: string[];
+            buyer: components["schemas"]["BuyerIn"];
+            /** @description 1단계는 주문당 상품 1개 */
+            items: components["schemas"]["OrderItemInput"][];
+            messageCard?: null | components["schemas"]["MessageCardIn"];
+            /** @description self | gift */
+            purpose: string;
+            recipients?: components["schemas"]["RecipientIn"][];
+        };
+        CreateOrderResponse: {
+            /** Format: int64 */
+            discount: number;
+            /** Format: uuid */
+            orderId: string;
+            orderNo: string;
+            /** Format: date-time */
+            paymentDueAt: string;
+            /** Format: int64 */
+            subtotal: number;
+            /** @description 토스 결제창에 넘길 값 */
+            toss: components["schemas"]["TossParams"];
+            /** Format: int64 */
+            total: number;
         };
         Curation: {
             code: string;
@@ -104,6 +243,30 @@ export interface components {
         Merchant: {
             address: string;
             name: string;
+        };
+        MessageCardIn: {
+            message: string;
+            senderName: string;
+            templateCode: string;
+        };
+        OrderItemInput: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: int32 */
+            quantity?: number;
+        };
+        OtpRequest: {
+            phone: string;
+            /** @description purchase | order_lookup | refund | member_phone */
+            purpose: string;
+        };
+        OtpResponse: {
+            /** Format: int64 */
+            expiresIn: number;
+            /** Format: int64 */
+            resendAfter: number;
+            /** Format: uuid */
+            verificationId: string;
         };
         Problem: {
             code: string;
@@ -159,6 +322,35 @@ export interface components {
             items: components["schemas"]["ProductCard"][];
             nextCursor?: string | null;
         };
+        RecipientIn: {
+            name?: string | null;
+            phone: string;
+        };
+        Term: {
+            bodyUrl: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            required: boolean;
+            version: string;
+        };
+        TossParams: {
+            /** Format: int64 */
+            amount: number;
+            orderId: string;
+            orderName: string;
+        };
+        VerifyRequest: {
+            code: string;
+            /** Format: uuid */
+            verificationId: string;
+        };
+        VerifyResponse: {
+            /** Format: int64 */
+            expiresIn: number;
+            /** @description 인증한 번호로만 쓸 수 있는 토큰 (BR-12) */
+            guestToken: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -168,6 +360,76 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    send_otp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OtpRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtpResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    verify_otp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     categories: {
         parameters: {
             query?: never;
@@ -235,6 +497,126 @@ export interface operations {
             };
         };
     };
+    create_order: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOrderRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateOrderResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 주문 상세 (결제 직후 2초 간격 폴링) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirm_payment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmResponse"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmResponse"];
+                };
+            };
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_products: {
         parameters: {
             query?: {
@@ -294,6 +676,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    current_terms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Term"][];
                 };
             };
         };

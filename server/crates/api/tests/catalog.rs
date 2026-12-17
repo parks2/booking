@@ -5,10 +5,23 @@ use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
+fn state(pool: &PgPool) -> AppState {
+    let ctx = infra::Ctx::new(
+        pool.clone(),
+        infra::crypto::Crypto::for_tests(),
+        integrations::Integrations::mock(),
+        Default::default(),
+    );
+    AppState::new(
+        ctx,
+        api::auth::Jwt::new(b"test-secret-test-secret-test-secret"),
+    )
+}
+
 const SEED: &str = include_str!("../../../seeds/dev.sql");
 
 async fn get(pool: &PgPool, uri: &str) -> (u16, Value) {
-    let app = router(AppState { pool: pool.clone() }, &Config::default());
+    let app = router(state(pool), &Config::default());
     let res = app
         .oneshot(Request::get(uri).body(Body::empty()).unwrap())
         .await
@@ -93,7 +106,7 @@ async fn product_detail_hides_paused_products(pool: PgPool) {
 
 #[sqlx::test(migrator = "infra::db::MIGRATOR")]
 async fn healthz_and_openapi(pool: PgPool) {
-    let app = router(AppState { pool: pool.clone() }, &Config::default());
+    let app = router(state(&pool), &Config::default());
     let res = app
         .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
         .await
