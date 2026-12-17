@@ -1,7 +1,8 @@
 -- =====================================================================
 -- 쿠폰 선물 채널 — 데이터베이스 스키마 설계안 v1.3 (PostgreSQL 16+)
 -- 설계 문서: docs/02-design/04-data-model.md
--- v1.3 변경: 쿠폰 발송 방식 2가지(D8) — products/coupons/b2b_campaigns.delivery_mode, message_templates.channel mms
+-- v1.3 변경: 쿠폰 발송 방식 2가지(D8) — products/coupons/b2b_campaigns.delivery_mode, message_templates.channel mms,
+--            바코드 이미지 생성기 mms_image_templates / mms_image_template_versions (F-812)
 -- v1.2 변경: 예약(숙소·렌터카) 1단계 포함 — §5b, 07-booking.md (D6)
 -- v1.1 변경: 설계 검토 조치 (docs/02-design/reviews/00-review-resolution.md, R-xx 표기)
 -- 개발 단계에서 server/migrations/ 로 옮겨 sqlx migrate 로 적용한다.
@@ -91,6 +92,8 @@ CREATE TABLE vendors (
   code            text NOT NULL UNIQUE,
   name            text NOT NULL,
   active          boolean NOT NULL DEFAULT true,   -- 장애 시 판매 중지 스위치
+  barcode_format  text NOT NULL DEFAULT 'code128' CHECK (barcode_format IN ('code128','qr')), -- 매장 스캐너가 읽는 형식 (O-13)
+  default_mms_template_id uuid,                    -- 상품 일괄 설정 때 쓰는 기본 템플릿 (FK는 아래에서)
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 
@@ -141,6 +144,38 @@ CREATE TABLE categories (
   sort_order      int  NOT NULL DEFAULT 0
 );
 
+-- MMS 바코드 이미지 생성기 (F-812, BR-25g): 템플릿과 게시 버전. 바코드는 벤더가 주지 않으므로 항상 직접 생성
+CREATE TABLE mms_image_templates (
+  id              uuid PRIMARY KEY,
+  name            text NOT NULL UNIQUE,
+  status          text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+  draft_layout    jsonb NOT NULL DEFAULT '{}',     -- 편집 중인 레이아웃 (게시 전)
+  published_version int CHECK (published_version >= 1),
+  created_by      uuid NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (status <> 'published' OR published_version IS NOT NULL)
+);
+
+CREATE TABLE mms_image_template_versions (       -- 게시본. append-only (롤백 = 이전 버전을 다시 게시)
+  template_id     uuid NOT NULL REFERENCES mms_image_templates(id),
+  version         int  NOT NULL CHECK (version >= 1),
+  preset          text NOT NULL CHECK (preset IN ('image_top','brand_color','image_full')),
+  canvas_w        int  NOT NULL CHECK (canvas_w BETWEEN 320 AND 1500),
+  canvas_h        int  NOT NULL CHECK (canvas_h BETWEEN 320 AND 1500),
+  barcode_format  text NOT NULL DEFAULT 'code128' CHECK (barcode_format IN ('code128','qr')),
+  layout          jsonb NOT NULL,                  -- {"elements":[{"type":"barcode"|"coupon_code"|"product_image"|"text"|"logo", ...}]}
+  preview_checked_by uuid NOT NULL,                -- 미리보기·테스트 발송을 확인한 운영자 (BR-25g)
+  published_by    uuid NOT NULL,
+  published_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (template_id, version),
+  -- 바코드와 쿠폰번호 숫자는 빠질 수 없다 (BR-25g)
+  CHECK (layout->'elements' @> '[{"type":"barcode"}]'::jsonb),
+  CHECK (layout->'elements' @> '[{"type":"coupon_code"}]'::jsonb)
+);
+ALTER TABLE vendors ADD CONSTRAINT vendors_default_mms_template_fk FOREIGN KEY (default_mms_template_id) REFERENCES mms_image_templates(id);
+CREATE TRIGGER mms_template_versions_append_only BEFORE UPDATE OR DELETE ON mms_image_template_versions FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
 CREATE TABLE products (
   id              uuid PRIMARY KEY,
   source          text NOT NULL CHECK (source IN ('vendor','direct')),
@@ -165,7 +200,10 @@ CREATE TABLE products (
   image_url       text,
   -- 쿠폰 발송 방식 (D8, BR-25): link = 알림톡/LMS + 쿠폰 페이지 URL, mms_image = 상품 이미지+바코드 합성 MMS
   delivery_mode   text NOT NULL DEFAULT 'link' CHECK (delivery_mode IN ('link','mms_image')),
-  mms_image_key   text,                           -- MMS 합성용 업체 상품 이미지 (객체 저장소 키, 바코드 미포함)
+  mms_image_key   text,                           -- MMS 합성용 업체 상품 이미지 (객체 저장소 키, 바코드 미포함). 템플릿에 상품 이미지 칸이 있을 때만 필요(앱 규칙)
+  mms_template_id uuid REFERENCES mms_image_templates(id), -- 바코드 이미지 생성기 템플릿 (F-812)
+  mms_display_name text CHECK (char_length(mms_display_name) <= 40), -- 이미지에 넣을 제휴 상품명 (NULL 이면 brand + name)
+  mms_usage_place text CHECK (char_length(mms_usage_place) <= 60),   -- 이미지에 넣을 사용처 문구
   synced_at       timestamptz,
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
@@ -174,7 +212,7 @@ CREATE TABLE products (
       OR (source = 'direct' AND merchant_id IS NOT NULL AND kind = 'voucher')),
   UNIQUE (vendor_id, vendor_goods_code),
   CHECK (source = 'vendor' OR delivery_mode = 'link'),           -- 직접 계약 이용권은 쿠폰 페이지에서 [직원 확인] (BR-25c)
-  CHECK (delivery_mode = 'link' OR mms_image_key IS NOT NULL)    -- MMS 방식은 합성용 이미지 필수 (BR-25b)
+  CHECK (delivery_mode = 'link' OR mms_template_id IS NOT NULL)  -- MMS 방식은 생성기 템플릿 필수 (BR-25b)
 );
 CREATE INDEX products_listing_idx ON products (status, category_id, region_id);
 CREATE TRIGGER products_updated BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION set_updated_at();

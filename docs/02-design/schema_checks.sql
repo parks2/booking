@@ -216,17 +216,23 @@ SELECT pg_temp.expect_fail(38, '예약 이력 수정 (append-only)',
 SELECT pg_temp.expect_ok(39, '이용 완료 후 투숙객 연락처 파기 (BR-94)',
  $q$UPDATE bookings SET status='completed', guest_name=NULL, guest_phone_enc=NULL, guest_pii_purged_at=now() WHERE id='00000000-0000-0000-0000-000000000055'$q$);
 
--- ---------- v1.3 쿠폰 발송 방식 (D8, BR-25) ----------
+-- ---------- v1.3 쿠폰 발송 방식 (D8, BR-25) · 바코드 이미지 생성기 (F-812) ----------
 INSERT INTO vendors (id,code,name) VALUES ('00000000-0000-0000-0000-000000000061','giftishow','기프티쇼');
+INSERT INTO mms_image_templates (id,name,status,published_version,created_by)
+  VALUES ('00000000-0000-0000-0000-000000000063','기본 · 상품 이미지 위','published',1,'00000000-0000-0000-0000-0000000000d1');
+INSERT INTO mms_image_template_versions (template_id,version,preset,canvas_w,canvas_h,layout,preview_checked_by,published_by)
+  VALUES ('00000000-0000-0000-0000-000000000063',1,'image_top',640,960,
+          '{"elements":[{"type":"product_image"},{"type":"text","source":"display_name"},{"type":"barcode"},{"type":"coupon_code"},{"type":"text","source":"valid_until"}]}',
+          '00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000d1');
 
 SELECT pg_temp.expect_fail(40, '직접 계약 이용권을 MMS 이미지 방식으로 설정 (BR-25c)',
- $q$UPDATE products SET delivery_mode='mms_image', mms_image_key='img/1.jpg' WHERE id='00000000-0000-0000-0000-0000000000b2'$q$);
-SELECT pg_temp.expect_fail(41, 'MMS 방식인데 합성용 상품 이미지 없음 (BR-25b)',
+ $q$UPDATE products SET delivery_mode='mms_image', mms_template_id='00000000-0000-0000-0000-000000000063' WHERE id='00000000-0000-0000-0000-0000000000b2'$q$);
+SELECT pg_temp.expect_fail(41, 'MMS 방식인데 생성기 템플릿 없음 (BR-25b)',
  $q$INSERT INTO products (id,source,vendor_id,vendor_goods_code,kind,category_id,brand,name,list_price,sale_price,valid_days,delivery_mode)
     VALUES (gen_random_uuid(),'vendor','00000000-0000-0000-0000-000000000061','G1','exchange','00000000-0000-0000-0000-0000000000c1','카페','아메리카노',4500,4500,90,'mms_image')$q$);
-SELECT pg_temp.expect_ok(42, '벤더 상품을 MMS 이미지 방식으로 설정',
- $q$INSERT INTO products (id,source,vendor_id,vendor_goods_code,kind,category_id,brand,name,list_price,sale_price,valid_days,delivery_mode,mms_image_key)
-    VALUES ('00000000-0000-0000-0000-000000000062','vendor','00000000-0000-0000-0000-000000000061','G2','exchange','00000000-0000-0000-0000-0000000000c1','카페','라떼',5000,5000,90,'mms_image','img/2.jpg')$q$);
+SELECT pg_temp.expect_ok(42, '벤더 상품을 MMS 이미지 방식 + 제휴 상품명으로 설정',
+ $q$INSERT INTO products (id,source,vendor_id,vendor_goods_code,kind,category_id,brand,name,list_price,sale_price,valid_days,delivery_mode,mms_template_id,mms_display_name,mms_usage_place)
+    VALUES ('00000000-0000-0000-0000-000000000062','vendor','00000000-0000-0000-0000-000000000061','G2','exchange','00000000-0000-0000-0000-0000000000c1','카페','라떼',5000,5000,90,'mms_image','00000000-0000-0000-0000-000000000063','OO카페 카페라떼 Tall','전국 OO카페 매장 (일부 특수매장 제외)')$q$);
 SELECT pg_temp.expect_fail(43, '직접 계약 쿠폰을 MMS 방식으로 발급 (BR-25c)',
  $q$UPDATE coupons SET delivery_mode='mms_image' WHERE id='00000000-0000-0000-0000-0000000000f1'$q$);
 SELECT pg_temp.expect_ok(44, 'MMS 템플릿 등록 (본문 MMS, 대체 SMS)',
@@ -234,6 +240,20 @@ SELECT pg_temp.expect_ok(44, 'MMS 템플릿 등록 (본문 MMS, 대체 SMS)',
     VALUES ('coupon_gift_mms',1,'mms','#{sender}님이 보낸 선물 쿠폰번호 #{code}','[여기선물] #{item} #{code}',now())$q$);
 SELECT pg_temp.expect_fail(45, '알 수 없는 발송 방식',
  $q$UPDATE products SET delivery_mode='kakao_image' WHERE id='00000000-0000-0000-0000-000000000062'$q$);
+SELECT pg_temp.expect_fail(46, '바코드 없는 이미지 템플릿 게시 (BR-25g)',
+ $q$INSERT INTO mms_image_template_versions (template_id,version,preset,canvas_w,canvas_h,layout,preview_checked_by,published_by)
+    VALUES ('00000000-0000-0000-0000-000000000063',2,'image_top',640,960,'{"elements":[{"type":"product_image"},{"type":"coupon_code"}]}','00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000d1')$q$);
+SELECT pg_temp.expect_fail(47, '쿠폰번호 숫자 없는 이미지 템플릿 게시 (BR-25g)',
+ $q$INSERT INTO mms_image_template_versions (template_id,version,preset,canvas_w,canvas_h,layout,preview_checked_by,published_by)
+    VALUES ('00000000-0000-0000-0000-000000000063',2,'brand_color',640,960,'{"elements":[{"type":"barcode"}]}','00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000d1')$q$);
+SELECT pg_temp.expect_fail(48, '게시된 템플릿 버전 수정 (append-only)',
+ $q$UPDATE mms_image_template_versions SET canvas_h=1200 WHERE template_id='00000000-0000-0000-0000-000000000063'$q$);
+SELECT pg_temp.expect_fail(49, '제휴 상품명 40자 초과',
+ $q$UPDATE products SET mms_display_name=repeat('가',41) WHERE id='00000000-0000-0000-0000-000000000062'$q$);
+SELECT pg_temp.expect_ok(50, '템플릿 새 버전 게시 (QR 형식)',
+ $q$INSERT INTO mms_image_template_versions (template_id,version,preset,canvas_w,canvas_h,barcode_format,layout,preview_checked_by,published_by)
+    VALUES ('00000000-0000-0000-0000-000000000063',2,'image_full',640,960,'qr','{"elements":[{"type":"barcode"},{"type":"coupon_code"},{"type":"text","source":"fixed","value":"매장 직원에게 보여 주세요"}]}','00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000d1');
+    UPDATE mms_image_templates SET published_version=2 WHERE id='00000000-0000-0000-0000-000000000063'$q$);
 
 -- ---------- 결과 ----------
 SELECT no AS "#", name AS "시나리오", result AS "결과" FROM check_results ORDER BY no;
