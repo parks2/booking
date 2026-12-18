@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Img } from "../Img";
 import { imageUri, useAdminProducts } from "@yeogi/api";
 
 const STATUS: Record<string, string> = { draft: "초안", on_sale: "판매 중", paused: "판매 중지", ended: "판매 종료", sold_out: "품절" };
@@ -39,7 +40,7 @@ export function ProductsPage() {
               const img = imageUri(p.imageUrl);
               return (
                 <tr key={p.id}>
-                  <td>{img ? <img className="thumb" src={img} alt="" /> : <div className="thumb" />}</td>
+                  <td><Img className="thumb" src={img} alt="" /></td>
                   <td>
                     <Link to={`/products/${p.id}`}><strong>{p.name}</strong></Link>
                     <div className="muted small">{p.brand} · {p.source === "vendor" ? "벤더" : "직접 계약"}</div>

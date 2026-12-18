@@ -36,7 +36,10 @@ psql postgres://postgres:postgres@localhost:5432/booking_dev -f seeds/dev.sql
 cd ../client && pnpm install
 pnpm dev:shop                              # 웹 http://localhost:5173 (/api → :8080 프록시)
 EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또는 에뮬레이터)
+pnpm dev:admin                             # 운영 어드민 http://localhost:5174
 ```
+
+- 첫 운영자: `cargo run -p api -- admin create <이메일> super` (역할: super·ops·cs·finance·viewer). 임시 비밀번호와 TOTP 비밀값·`otpauth://` 주소가 한 번만 나온다. 인증 앱에 등록해 로그인한다. 출력은 저장소에 남기지 않는다.
 
 - 상품 사진 올리기: `cargo run -p api -- media upload <상품 ID> main <파일>` (MMS 합성용은 `mms`). 로컬 저장소는 `server/var/storage`, 주소는 상대 주소 `/files/…` — 웹은 Vite 프록시, 앱은 `EXPO_PUBLIC_API_URL`을 앞에 붙여 읽는다.
 - Android 에뮬레이터는 `EXPO_PUBLIC_API_URL`이 없으면 `10.0.2.2:8080`, iOS 시뮬레이터는 `localhost:8080`을 쓴다.
@@ -92,7 +95,7 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 쇼핑몰 앱: 5탭(Expo Router), 홈, 상품 목록·검색, 쿠폰 상품 상세 | ✅ | Android·iOS JS 번들, 웹 미리보기로 화면 확인. 실기기 확인은 아직 |
 | CI (서버·스키마·클라이언트·스펙 일치) | ✅ | 첫 실행은 푸시 후 확인 |
 | 인증·OTP(BR-10~12) | ✅ | S1에서 앞당김. 운영자 로그인+TOTP는 ⬜ |
-| 운영 어드민·가맹점 어드민 웹 골격 | ⬜ | D·C |
+| 운영 어드민·가맹점 어드민 웹 골격 | 🚧 | 운영 어드민 `apps/admin` 1차 완료(아래 S2). 가맹점 어드민은 아직 |
 | 스테이징 배포 | ⬜ | 클라우드 결정(E2) 후 |
 
 ### S1 — 쿠폰 구매 흐름 서버 (3~5주차 앞부분) 🚧
@@ -181,7 +184,7 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 쿠폰 페이지 `barcode {format, value}`: 바코드 MMS 쿠폰은 템플릿 형식, 그 밖은 `vendors.barcode_format`, 직접 발행은 CODE128 → 웹이 SVG로 그림 (`@yeogi/api` `code128Modules`·`qrModules`) | ✅ | 문자 이미지와 화면 바코드가 같은 값·형식 |
 | 시드: 게시된 템플릿 「기본 · 이미지 위」 + 바코드 MMS 상품 「골목 베이커리」 | ✅ | |
 | 상품 이미지 합성 (`products.mms_image_key`) | ✅ | 아래 「객체 저장소」. 저장소에 없으면 자리 표시로 합성 |
-| 관리자 생성기 화면·API (`/mms-templates` 미리보기·테스트 발송·게시) | ⬜ | 운영 어드민 구간 |
+| 관리자 생성기 화면·API (`/mms-templates` 미리보기·테스트 발송·게시) | ✅ | 아래 운영 어드민 1차 |
 | MMS 도달 실패 시 SMS 재적재 (`…:sms` dedupe) | ⬜ | 솔라피 도달 웹훅과 같이 |
 
 개발 도구: `cargo run -p mms_render --example preview -- <폴더> [코드]`(프리셋 × 형식 6장), `--example preset_json -- image_top`(레이아웃 JSON), `--example scan -- <이미지>`(바코드 읽기). 로컬 worker에 `MOCK_MMS_DIR=<폴더>`를 주면 mock 발송기가 업로드된 JPG를 저장한다.
@@ -205,6 +208,20 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 실제 S3 호환 서버로 확인: `S3_CONTRACT_ENDPOINT`(+ `_REGION`·`_BUCKET`·`_ACCESS_KEY_ID`·`_SECRET_ACCESS_KEY`·`_PATH_STYLE`)를 주면 `cargo test -p integrations --test contract s3_live`가 그 저장소로 계약 테스트를 돈다. 로컬에서는 moto S3 서버로 돌려 통과.
 
 테스트: integrations 저장소 단위 5·계약 3 (memory·local·S3 모의 서버, 권한·연결 오류 분류) · infra `f810_product_image_upload_and_mms_composition` (검사 오류 5종, 이전 파일 삭제, MMS 이미지에 업체 이미지가 들어감, 저장소에서 사라지면 자리 표시) · api `product_images_use_storage_urls` (목록·상세 공개 주소, `/files` 내려주기·404). S3 호환 서버(moto)를 저장소로 api·worker를 띄워 `api media upload`로 올린 뒤 웹 홈에 사진이 나오고, 바코드 상품을 사면 MMS 이미지에 업체 이미지와 바코드가 함께 들어가 스캔되는 것을 확인.
+
+### S2 — 운영 어드민 1차 (로그인, 상품 사진, 바코드 생성기 — 05-api.md 어드민 API) 🚧
+
+| 항목 | 상태 | 메모 |
+|---|---|---|
+| 로그인: 비밀번호(Argon2id) + TOTP(RFC 6238, 앞뒤 30초 허용), 15분에 5번 틀리면 잠금(429), 토큰 8시간 | ✅ | 매 요청마다 계정 활성 여부를 DB에서 확인. 고객·주문 토큰과 서로 못 쓴다 |
+| 역할 super·ops·cs·finance·viewer, 감사 로그(`admin_audit_logs`, 덧붙이기만) | ✅ | super는 모든 권한. 게시·되돌리기는 super만 |
+| `/api/admin/v1/products` 목록·상세, 대표·추가·MMS 이미지 올리기, 상품별 MMS 미리보기(게시본 + 상품 값 + SMS 대체 문구) | ✅ | |
+| `/api/admin/v1/mms-templates`: 만들기(기본 틀 3·CODE128/QR), 초안 저장 때 렌더러 검사(바코드 크기·필수 요소), 미리보기, 테스트 발송, 게시(스캔 확인 체크 필수), 버전 목록, 되돌리기 | ✅ | 버전은 덧붙이기만. 되돌리기는 옛 버전을 다시 가리키고 초안도 그 버전으로 |
+| 운영 어드민 웹 `apps/admin` (PC): 로그인, 상품 목록·상세 사진, 생성기 편집기(요소별 위치·크기·글자, 0.5초 뒤 미리보기) | ✅ | 401이면 로그인으로 보내고 돌아온다 |
+| 상품에 템플릿 지정(`PUT /products/{id}/delivery`, 테스트 발송 기록 필요), 추가 이미지·상세 블록 편집 | ⬜ | 다음 |
+| 주문·쿠폰 조회, 재발송, 환불, 정산 | ⬜ | 운영 어드민 나머지 |
+
+테스트: infra `admin_auth` 단위(RFC 6238 벡터, base32, 비밀번호) · api `admin` 3 (로그인·TOTP·잠금·토큰 범위, 상품 사진·MMS 미리보기, 생성기 초안·미리보기·테스트 발송·게시·되돌리기와 감사 로그) · api `operation_ids_are_unique` · `@yeogi/api` 29. 브라우저로 로그인(틀린 코드 오류) → 상품에 MMS 이미지 올리기 → 미리보기 → 새 템플릿에서 바코드를 80px로 줄이면 오류 → 저장·테스트 발송 → v1·v2 게시 → v1로 되돌리기, ops 계정은 게시·되돌리기 버튼이 막히는 것을 확인.
 
 ### 다음 구간 (기획서 §11과 같은 구간, 앱 작업 추가)
 

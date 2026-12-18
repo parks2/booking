@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Img } from "../Img";
 import { errorMessage, imageUri, kb, useAdminProduct, useProductMmsPreview, useUploadProductImage } from "@yeogi/api";
 import { useCan } from "../Shell";
 import { MODE } from "./ProductsPage";
@@ -14,7 +15,7 @@ function ImageSlot({ productId, slot, title, hint, url }: { productId: string; s
     <section className="panel stack" aria-label={title}>
       <h2>{title}</h2>
       <div className="image-box">
-        {src ? <img src={src} alt={title} /> : <div className="empty">없음</div>}
+        <Img src={src} alt={title} empty={<div className="empty">없음</div>} />
         <div className="stack">
           <p className="muted small" style={{ margin: 0 }}>{hint}</p>
           <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label={`${title} 파일`}
