@@ -1,7 +1,7 @@
 //! outbox 소비자 + 스케줄러 (03-architecture §2). 처리 함수는 `infra::process`에 있다.
 use anyhow::Context;
 use chrono::Timelike;
-use infra::process::{bookings, jobs, payments, Settings};
+use infra::process::{bookings, coupon_page, jobs, notifications, payments, Settings};
 use infra::{crypto::Crypto, outbox, Ctx};
 use integrations::Integrations;
 use sqlx::PgPool;
@@ -41,6 +41,8 @@ const LOCK_ORDERS_EXPIRE: i64 = 0x0b0c_0003;
 const LOCK_BOOKINGS_WATCH: i64 = 0x0b0c_0004;
 const LOCK_BOOKINGS_COMPLETE: i64 = 0x0b0c_0005;
 const LOCK_BOOKINGS_RECONCILE: i64 = 0x0b0c_0006;
+const LOCK_NOTIFICATIONS_SYNC: i64 = 0x0b0c_0007;
+const LOCK_COUPONS_EXPIRE: i64 = 0x0b0c_0008;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -99,6 +101,15 @@ async fn main() -> anyhow::Result<()> {
                 with_lock(&pool, LOCK_BOOKINGS_COMPLETE, "bookings.complete", || async {
                     let n = bookings::complete_finished(&ctx).await?;
                     if n > 0 { tracing::info!(n, "bookings completed"); }
+                    Ok(())
+                }).await;
+                with_lock(&pool, LOCK_NOTIFICATIONS_SYNC, "notifications.sync", || async {
+                    notifications::sync_unresolved(&ctx).await?;
+                    Ok(())
+                }).await;
+                with_lock(&pool, LOCK_COUPONS_EXPIRE, "coupons.expire", || async {
+                    let n = coupon_page::expire_due(&ctx).await?;
+                    if n > 0 { tracing::info!(n, "coupons expired"); }
                     Ok(())
                 }).await;
                 // 매일 04:30 KST 공급사 대사 (S12)

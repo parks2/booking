@@ -67,6 +67,85 @@ impl CouponStatus {
     }
 }
 
+/// 7일 청약철회 가능 여부 (BR-40): 도달한 날(없으면 발급일, KST)부터 7일째 되는 날까지
+pub fn withdrawal_open(
+    base: chrono::DateTime<chrono::Utc>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    crate::time::kst_date(now) <= crate::time::kst_date(base) + chrono::Duration::days(7)
+}
+
+/// 연장 한 번에 늘리는 개월 수 (BR-41)
+pub const EXTEND_MONTHS: u32 = 3;
+
+/// 연장 후 유효기간. 발급일로부터 5년을 넘으면 None (BR-41)
+pub fn extended_until(
+    valid_until: chrono::NaiveDate,
+    issued_at: chrono::DateTime<chrono::Utc>,
+) -> Option<chrono::NaiveDate> {
+    let next = valid_until.checked_add_months(chrono::Months::new(EXTEND_MONTHS))?;
+    let cap = crate::time::kst_date(issued_at).checked_add_months(chrono::Months::new(60))?;
+    (next <= cap).then_some(next)
+}
+
+/// 영업일 더하기 (토·일 제외). 공휴일 달력은 아직 없다 ⚖️ — 청약철회 환급 기한(BR-40 3영업일)에 쓴다
+pub fn add_business_days(
+    from: chrono::DateTime<chrono::Utc>,
+    days: u32,
+) -> chrono::DateTime<chrono::Utc> {
+    use chrono::Datelike;
+    let mut t = from;
+    let mut left = days;
+    while left > 0 {
+        t += chrono::Duration::days(1);
+        let wd = crate::time::to_kst(t).weekday();
+        if wd != chrono::Weekday::Sat && wd != chrono::Weekday::Sun {
+            left -= 1;
+        }
+    }
+    t
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+    use chrono::{DateTime, NaiveDate, Utc};
+
+    fn t(s: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    #[test]
+    fn br40_withdrawal_window_counts_kst_days() {
+        // 12/10 23:30 KST 도달 → 12/17 23:59 KST까지
+        let base = t("2026-12-10T14:30:00Z");
+        assert!(withdrawal_open(base, t("2026-12-17T14:59:00Z")));
+        assert!(!withdrawal_open(base, t("2026-12-17T15:00:00Z")));
+    }
+
+    #[test]
+    fn br41_extension_capped_at_five_years() {
+        let issued = t("2026-01-10T01:00:00Z");
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        assert_eq!(
+            extended_until(d("2026-04-10"), issued),
+            Some(d("2026-07-10"))
+        );
+        assert_eq!(extended_until(d("2030-11-30"), issued), None);
+        assert_eq!(
+            extended_until(d("2030-10-10"), issued),
+            Some(d("2031-01-10"))
+        );
+    }
+
+    #[test]
+    fn business_days_skip_weekends() {
+        // 2026-12-18 금요일 → 3영업일 = 12-23 수요일
+        let r = add_business_days(t("2026-12-18T01:00:00Z"), 3);
+        assert_eq!(crate::time::kst_date(r).to_string(), "2026-12-23");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

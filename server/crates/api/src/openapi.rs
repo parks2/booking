@@ -24,10 +24,13 @@ use utoipa::OpenApi;
         crate::booking::cancel,
         crate::booking::supplier_webhook,
         crate::booking::flight_handoff,
+        crate::coupon::withdraw,
+        crate::coupon::page,
+        crate::coupon::extend,
     ),
     components(schemas(crate::error::Problem)),
     modifiers(&BearerAuth),
-    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"), (name = "booking", description = "숙소·렌터카 예약, 항공 연결"))
+    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"), (name = "booking", description = "숙소·렌터카 예약, 항공 연결"), (name = "coupon", description = "받는 분 쿠폰 페이지·연장"))
 )]
 pub struct ApiDoc;
 

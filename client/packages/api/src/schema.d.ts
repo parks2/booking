@@ -164,6 +164,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/g/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/g/{token}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["extend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home": {
         parameters: {
             query?: never;
@@ -206,6 +238,22 @@ export interface paths {
         get: operations["get_order"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderNo}/coupons/{couponId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdraw"];
         delete?: never;
         options?: never;
         head?: never;
@@ -405,6 +453,35 @@ export interface components {
             /** @description paid | confirming */
             status: string;
         };
+        CouponAction: {
+            disabledReason?: string | null;
+            enabled: boolean;
+            /** @description extend · withdraw · refund … */
+            type: string;
+        };
+        CouponPage: {
+            actions: components["schemas"]["CouponAction"][];
+            brand: string;
+            cardMessage?: string | null;
+            /** @description 사용할 수 있을 때만 (active) */
+            code?: string | null;
+            codeFormatted?: string | null;
+            /** Format: uuid */
+            couponId: string;
+            deliveryMode: string;
+            /** Format: date */
+            extendPreview?: string | null;
+            extensionPending: boolean;
+            productName: string;
+            senderName?: string | null;
+            /** Format: date-time */
+            serverTime: string;
+            status: string;
+            usageGuide: string;
+            usagePlace: string;
+            /** Format: date */
+            validUntil: string;
+        };
         CreateOrderRequest: {
             agreedTermIds: string[];
             buyer: components["schemas"]["BuyerIn"];
@@ -440,6 +517,14 @@ export interface components {
             birthYear: number;
             name: string;
             phone?: string | null;
+        };
+        ExtensionAccepted: {
+            /** Format: uuid */
+            extensionId: string;
+            /** Format: date */
+            newValidUntil: string;
+            /** @description pending_vendor (벤더 쿠폰) · applied (직접 발행 쿠폰) */
+            status: string;
         };
         FlightHandoff: {
             notice: string;
@@ -520,6 +605,7 @@ export interface components {
             recipients: components["schemas"]["RecipientView"][];
             /** Format: int64 */
             refundedTotal: number;
+            refunds: components["schemas"]["RefundView"][];
             /** Format: date-time */
             serverTime: string;
             status: string;
@@ -664,6 +750,22 @@ export interface components {
             delivery: string;
             recipientMasked: string;
         };
+        RefundView: {
+            /** Format: uuid */
+            bookingId?: string | null;
+            /** Format: date-time */
+            completedAt?: string | null;
+            /** Format: uuid */
+            couponId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            kind: string;
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: uuid */
+            refundId: string;
+            status: string;
+        };
         StayGroup: {
             /** Format: date-time */
             freeCancelUntil?: string | null;
@@ -700,6 +802,14 @@ export interface components {
             expiresIn: number;
             /** @description 인증한 번호로만 쓸 수 있는 토큰 (BR-12) */
             guestToken: string;
+        };
+        WithdrawAccepted: {
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: uuid */
+            refundId: string;
+            /** @description requested (벤더 취소 중이거나 환불 대기) */
+            status: string;
         };
     };
     responses: never;
@@ -1015,6 +1125,74 @@ export interface operations {
             };
         };
     };
+    page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponPage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description LINK_REISSUED · COUPON_CANCELLED */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    extend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionAccepted"];
+                };
+            };
+            /** @description NOT_EXTENDABLE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     home: {
         parameters: {
             query?: never;
@@ -1096,6 +1274,39 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdraw: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderNo: string;
+                couponId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithdrawAccepted"];
+                };
+            };
+            /** @description NOT_WITHDRAWABLE · WITHDRAWAL_EXPIRED · REFUND_IN_PROGRESS */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

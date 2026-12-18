@@ -431,7 +431,21 @@ pub struct OrderView {
     pub items: Vec<OrderItemView>,
     pub recipients: Vec<RecipientView>,
     pub bookings: Vec<bookings::BookingSummary>,
+    pub refunds: Vec<RefundView>,
     pub server_time: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RefundView {
+    pub refund_id: Uuid,
+    pub kind: String,
+    pub status: String,
+    pub refund_amount: i64,
+    pub coupon_id: Option<Uuid>,
+    pub booking_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
@@ -508,6 +522,13 @@ pub async fn order_view(
         items,
         recipients,
         bookings: bookings::for_order(ctx, id).await?,
+        refunds: sqlx::query_as(
+            "SELECT id AS refund_id, kind, status, refund_amount, coupon_id, booking_id, created_at, completed_at
+             FROM refunds WHERE order_id = $1 ORDER BY created_at",
+        )
+        .bind(id)
+        .fetch_all(&ctx.pool)
+        .await?,
         server_time: Utc::now(),
     })
 }

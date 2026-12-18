@@ -3,6 +3,7 @@ pub mod auth;
 pub mod booking;
 pub mod catalog;
 pub mod commerce;
+pub mod coupon;
 pub mod error;
 pub mod openapi;
 
@@ -90,7 +91,13 @@ pub fn router(state: AppState, config: &Config) -> Router {
             "/webhooks/suppliers/{code}",
             post(booking::supplier_webhook),
         )
-        .route("/flights/handoff", get(booking::flight_handoff));
+        .route("/flights/handoff", get(booking::flight_handoff))
+        .route(
+            "/orders/{order_no}/coupons/{coupon_id}/withdraw",
+            post(coupon::withdraw),
+        )
+        .route("/g/{token}", get(coupon::page))
+        .route("/g/{token}/extend", post(coupon::extend));
 
     Router::new()
         .route("/healthz", get(healthz))

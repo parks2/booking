@@ -1,17 +1,11 @@
 //! outbox 토픽 → 처리 함수 연결과 실행 (worker와 테스트가 같이 쓴다)
-use super::{bookings, coupons, notifications, refunds, Ctx, ProcessError};
+use super::{bookings, coupon_page, coupons, notifications, refunds, Ctx, ProcessError};
 use crate::outbox::{self, FailOutcome, Job};
 use domain::outbox::Topic;
 use uuid::Uuid;
 
-/// 지금 처리기가 있는 토픽. 나머지(vendor.cancel, vendor.extend)는 쿠폰 환불·연장 구간에서 추가
-pub const HANDLED: &[Topic] = &[
-    Topic::CouponIssue,
-    Topic::NotificationSend,
-    Topic::PaymentCancel,
-    Topic::BookingCreate,
-    Topic::SupplierCancel,
-];
+/// 처리기가 있는 토픽 (03-architecture §2의 7개 모두)
+pub const HANDLED: &[Topic] = &Topic::ALL;
 
 pub fn handled_topic_names() -> Vec<&'static str> {
     HANDLED.iter().map(|t| t.as_str()).collect()
@@ -33,6 +27,10 @@ async fn handle(ctx: &Ctx, job: &Job) -> Result<(), ProcessError> {
         }
         Some(Topic::PaymentCancel) => refunds::pg_cancel(ctx, id_of(job, "refundId")?).await,
         Some(Topic::BookingCreate) => bookings::create(ctx, id_of(job, "bookingId")?).await,
+        Some(Topic::VendorCancel) => refunds::vendor_cancel(ctx, id_of(job, "refundId")?).await,
+        Some(Topic::VendorExtend) => {
+            coupon_page::vendor_extend(ctx, id_of(job, "extensionId")?).await
+        }
         Some(Topic::SupplierCancel) => {
             bookings::supplier_cancel(ctx, id_of(job, "refundId")?).await
         }
@@ -54,6 +52,12 @@ async fn on_dead(ctx: &Ctx, job: &Job, error: &str) -> Result<(), ProcessError> 
         }
         Some(Topic::PaymentCancel) => {
             refunds::on_cancel_dead(ctx, id_of(job, "refundId")?, error).await
+        }
+        Some(Topic::VendorCancel) => {
+            refunds::on_vendor_cancel_dead(ctx, id_of(job, "refundId")?, error).await
+        }
+        Some(Topic::VendorExtend) => {
+            coupon_page::on_extend_dead(ctx, id_of(job, "extensionId")?, error).await
         }
         Some(Topic::BookingCreate) => {
             bookings::on_create_dead(ctx, id_of(job, "bookingId")?, error).await

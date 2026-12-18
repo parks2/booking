@@ -493,6 +493,35 @@ pub async fn on_send_dead(ctx: &Ctx, notification_id: Uuid, last_error: &str) ->
     Ok(())
 }
 
+/// 스케줄 `notifications.sync` (1분): 접수만 된 메시지의 도달 결과를 조회로 맞춘다.
+/// 발송사 웹훅(05-api §4)을 붙여도 이 조회는 놓친 웹훅을 메우는 안전망으로 남긴다. 도달하면 청약철회 기산일이 정해진다 (R-22)
+pub async fn sync_unresolved(ctx: &Ctx) -> PResult<usize> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, provider_request_id FROM notifications
+         WHERE status = 'accepted' AND provider_request_id IS NOT NULL
+           AND accepted_at < now() - interval '1 minute' AND accepted_at > now() - interval '3 days'
+         ORDER BY accepted_at LIMIT 200",
+    )
+    .fetch_all(&ctx.pool)
+    .await?;
+    let mut changed = 0;
+    for (id, rid) in rows {
+        match ctx.ext.messenger.lookup(&rid).await {
+            Ok(LookupResult::Delivered) => {
+                mark(ctx, id, "delivered", None, None, None).await?;
+                changed += 1;
+            }
+            Ok(LookupResult::Failed { code }) => {
+                mark(ctx, id, "failed", None, None, Some(&code)).await?;
+                changed += 1;
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(notification = %id, error = %e, "도달 결과 조회 실패"),
+        }
+    }
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

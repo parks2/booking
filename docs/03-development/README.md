@@ -58,7 +58,7 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 결제 | `PaymentGateway` (confirm·find_by_order·cancel) | `MockPayments`, `TossPayments`(v1) | `PAYMENT_PROVIDER=mock\|toss` |
 | 문자·알림톡 | `Messenger` (prepare→send, lookup, upload_mms_image) | `MockMessenger`, `Solapi`(groups API) | `MESSAGING_PROVIDER=mock\|solapi` |
 | 쿠폰 벤더 | `CouponVendor` (issue·find·cancel·extend) | `MockVendor` (실제 벤더는 계약 후) | 상품의 벤더 코드로 등록 |
-| 예약 공급사 | `BookingSupplier` (search·quote·book·find_by_ref·cancel, capabilities) | `MockSupplier` (ONDA·직접 계약은 이후) | 공급사 코드로 등록 |
+| 예약 공급사 | `BookingSupplier` (search·quote·book·find_by_ref·cancel·parse_webhook, capabilities) | `MockSupplier` (ONDA·렌터카는 계약 후) | 공급사 코드로 등록 |
 
 - **오류는 3가지로만 올린다**: `Retryable`(다시 해도 됨) · `Permanent`(다시 해도 안 됨 → 바로 dead, 보상 처리) · `Unknown`(처리됐는지 모름 → **조회 후** 재시도). HTTP 매핑: 연결 실패·429 → Retryable, 5xx·408·응답 끊김 → Unknown, 나머지 4xx → Permanent.
 - **상태를 바꾸는 호출은 모두 멱등키**를 보낸다 (결제 Idempotency-Key, 벤더 tr_id `C{쿠폰ID}`(BR-21), 문자 request id(BR-28) 먼저 저장 후 전송).
@@ -106,10 +106,34 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 문자 발송: 채널별 문구(BR-25·25a, SMS 90바이트 맞춤), 응답 유실 시 조회 후 재발송(BR-28) | ✅ | |
 | API: `/auth/otp`, `/auth/otp/verify`, `/terms/current`, `/orders`, `/orders/{orderNo}`, `/payments/toss/confirm` | ✅ | 통합 테스트 |
 | MMS 바코드 렌더러 `mms_render` | ⬜ | 그 전까지 mms_image는 SMS 대체 문구로 보낸다 |
-| 벤더 취소·연장, 예약 생성·취소 처리기, 발송 결과 웹훅, 환불 요청 API | ⬜ | |
-| 주문서·결제 화면 (웹·앱) | ⬜ | C |
+| 7일 청약철회(BR-40): 벤더 취소 성공 → PG 부분취소, "이미 사용됨"이면 거절·쿠폰 used, 3영업일 기한 기록 | ✅ | 공휴일 달력은 아직 없음(주말만 제외) ⚖️ |
+| 받는 분 쿠폰 페이지 `/g/{token}`(링크 재발급 410), 연장(BR-41, 벤더 성공 후 반영·5년 상한) | ✅ | 셀프 재발송·직원 PIN 사용은 이후 |
+| 만료 배치(BR-51), 도달 결과 조회 동기화(청약철회 기산일 R-22) | ✅ | worker 1분 주기 |
+| outbox 토픽 7개 처리기 모두 연결 (coupon.issue · notification.send · payment.cancel · vendor.cancel · vendor.extend · booking.create · supplier.cancel) | ✅ | |
+| MMS 바코드 렌더러 `mms_render` | ⬜ | 그 전까지 mms_image는 SMS 대체 문구로 보낸다 |
+| 만료 후 환불(BR-42: 계좌·예금주 확인·승인자≠지급자), 탈퇴·양수인 환불(BR-43), 만료 통지(BR-50) | ⬜ | 예금주 조회 업체·법률 확인 후 |
+| 솔라피 도달 웹훅·토스 웹훅 수신 | ⬜ | 지금은 조회 동기화·결제 복구 스케줄로 대신. 스테이징에서 원문 형식 확인 후 |
+| 주문서·결제 화면 (웹·앱) | ⬜ | C — 다음 작업 |
 
-테스트: domain 20 · integrations 5 · infra(outbox 3·구매 흐름 8) · api(전시 4·구매 2).
+### S2 — 예약 서버 (07-booking.md, 08-partner-admin.md) 🚧
+
+| 항목 | 상태 | 메모 |
+|---|---|---|
+| 숙소·렌터카 검색(공급사별 5분 캐시, 한 공급사 장애는 결과에서만 빠짐), 직접 계약 숙소 섞어 보이기(BR-80·81·100) | ✅ | `/stays`(숙소별 묶음), `/cars` |
+| 견적(BR-82): 15분 유효, 취소 규정 스냅샷, 검색 금액과 다르면 `changed` | ✅ | `/booking-quotes` |
+| 주문에 예약 담기: 쿠폰과 혼합(BR-89), 선물 불가(BR-88), 여행 약관·제3자 제공 동의(BR-94), 운전자 만 21세(BR-91) | ✅ | `POST /orders` items `type: stay·car` |
+| 결제 승인 tx에서 `booking` + outbox `booking.create`, 예약 ID 멱등키·응답 유실 시 조회 먼저(BR-83) | ✅ | |
+| 실패·재시도 소진 → 전액 자동 환불(M-13), 확정 대기는 조회로 마무리, 30분 미확정 → 운영자 확인(BR-84) | ✅ | 재시도 소진 때도 마지막으로 조회해서 확정이면 확정 |
+| 직접 계약 숙소: 날짜순 행 잠금 재고 차감, 즉시 확정 / 가맹점 승인·거절·마감 자동 거절, 가맹점 안내 기록(BR-102·103) | ✅ | 승인·거절은 함수까지. 가맹점 API·문자 안내는 가맹점 어드민 구간 |
+| 고객 취소(BR-85·86): 환불 미리보기, 공급사 취소 성공 → PG 부분취소, 공급사 오류 → 운영자 확인 | ✅ | `/bookings/{no}/cancel-preview`, `/cancel` |
+| 공급사 쪽 취소(BR-87): 웹훅(서명 검증·중복 제거·조회로 재확인), 매일 04:30 대사 → 전액 환불·M-16 | ✅ | `/webhooks/suppliers/{code}` |
+| 이용 완료(BR-90), 원장 vendor_cost·vendor_recovery(BR-93), 항공 제휴 연결(BR-95) | ✅ | `/flights/handoff` |
+| 숙소 상세 `/stays/{id}`, 내 이용권 `/me/trips`, 홀드(가예약), 노쇼, 이용 전날 안내(M-15) | ⬜ | 상세 구조는 ONDA 연동 형식 확인 후 |
+| ONDA·렌터카 실제 어댑터 | ⬜ | 계약 후. `BookingSupplier` 계약 테스트를 통과해야 한다 |
+
+> 직접 계약 숙소는 `BookingSupplier` trait이 아니라 infra `process::direct`에서 처리한다. 재고 차감과 예약 상태 변경을 한 트랜잭션으로 묶어야 재실행해도 두 번 차감하지 않기 때문이다(BR-102). 흐름(검색·견적·예약·취소)은 다른 공급사와 같다.
+
+테스트: domain 26 · integrations 5 · infra(outbox 3·구매 8·예약 10·발급 후 6) · api(전시 4·구매 3·예약 2).
 
 ### 다음 구간 (기획서 §11과 같은 구간, 앱 작업 추가)
 

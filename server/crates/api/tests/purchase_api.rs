@@ -264,3 +264,91 @@ async fn amount_mismatch_is_rejected(pool: PgPool) {
     .await;
     assert!((400..500).contains(&st), "{st} {v}");
 }
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn coupon_page_extend_and_withdraw(pool: PgPool) {
+    let t = setup(pool).await;
+    let tok = guest_token(&t, "010-1111-2222").await;
+    let (_, order) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&tok),
+        Some("k9"),
+        Some(order_body()),
+    )
+    .await;
+    let order_no = order["orderNo"].as_str().unwrap().to_string();
+    let confirm = json!({"paymentKey": "pk_9", "orderId": order_no, "amount": 45000});
+    let (_, paid) = call(
+        &t,
+        "POST",
+        "/api/v1/payments/toss/confirm",
+        Some(&tok),
+        Some("c9"),
+        Some(confirm),
+    )
+    .await;
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+    let (_, view) = call(
+        &t,
+        "GET",
+        &format!("/api/v1/orders/{order_no}"),
+        Some(&tok),
+        None,
+        None,
+    )
+    .await;
+    let coupon_id: uuid::Uuid = view["recipients"][0]["couponId"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    // 받는 분 쿠폰 페이지·연장 (토큰만으로)
+    let link = t.ctx.crypto.link_token(coupon_id, 1);
+    let (st, page) = call(&t, "GET", &format!("/api/v1/g/{link}"), None, None, None).await;
+    assert_eq!(st, 200, "{page}");
+    assert_eq!(page["status"], "active");
+    assert_eq!(page["actions"][0]["type"], "extend");
+    let (st, ext) = call(
+        &t,
+        "POST",
+        &format!("/api/v1/g/{link}/extend"),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        (st, ext["status"].as_str()),
+        (202, Some("applied")),
+        "{ext}"
+    );
+    let (st, _) = call(&t, "GET", "/api/v1/g/not-a-token", None, None, None).await;
+    assert_eq!(st, 404);
+
+    // 청약철회: 주문 열람 토큰으로는 안 되고, 구매자 번호 토큰으로
+    let path = format!("/api/v1/orders/{order_no}/coupons/{coupon_id}/withdraw");
+    let otok = paid["orderAccessToken"].as_str().unwrap();
+    let (st, _) = call(&t, "POST", &path, Some(otok), Some("w0"), None).await;
+    assert_eq!(st, 401);
+    let (st, w) = call(&t, "POST", &path, Some(&tok), Some("w1"), None).await;
+    assert_eq!(st, 202, "{w}");
+    assert_eq!(w["refundAmount"], 45000);
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+    let (_, view) = call(
+        &t,
+        "GET",
+        &format!("/api/v1/orders/{order_no}"),
+        Some(&tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(view["status"], "refunded");
+    assert_eq!(view["refunds"][0]["kind"], "withdrawal_7d");
+    assert_eq!(view["refunds"][0]["status"], "completed");
+    let (st, _) = call(&t, "GET", &format!("/api/v1/g/{link}"), None, None, None).await;
+    assert_eq!(st, 410, "취소된 쿠폰 링크");
+}

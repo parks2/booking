@@ -18,6 +18,8 @@ pub struct MockMessenger {
     prepared: Mutex<HashMap<String, Option<usize>>>,
     sent: Mutex<Vec<SentMessage>>,
     faults: Mutex<VecDeque<(ErrorKind, &'static str, bool)>>,
+    /// 도달 결과 (request_id → 결과). 없으면 접수 상태
+    results: Mutex<HashMap<String, LookupResult>>,
 }
 
 impl MockMessenger {
@@ -31,6 +33,28 @@ impl MockMessenger {
             .lock()
             .unwrap()
             .push_back((kind, code, processed));
+    }
+
+    /// 보낸 메시지 모두 도달 처리 (통신사 도달 결과 흉내)
+    pub fn deliver_all(&self) {
+        let ids: Vec<String> = self
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|m| m.request_id.clone())
+            .collect();
+        let mut r = self.results.lock().unwrap();
+        for id in ids {
+            r.entry(id).or_insert(LookupResult::Delivered);
+        }
+    }
+
+    /// 특정 번호로 보낸 마지막 메시지의 도달 결과를 정한다
+    pub fn set_result_for(&self, to: &str, result: LookupResult) {
+        if let Some(m) = self.last_to(to) {
+            self.results.lock().unwrap().insert(m.request_id, result);
+        }
     }
 
     pub fn sent(&self) -> Vec<SentMessage> {
@@ -112,6 +136,9 @@ impl Messenger for MockMessenger {
     }
 
     async fn lookup(&self, request_id: &str) -> Result<LookupResult> {
+        if let Some(r) = self.results.lock().unwrap().get(request_id) {
+            return Ok(r.clone());
+        }
         Ok(match self.prepared.lock().unwrap().get(request_id) {
             Some(Some(_)) => LookupResult::Accepted {
                 provider_msg_id: Some(format!("{request_id}-0")),

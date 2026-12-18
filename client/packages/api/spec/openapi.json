@@ -471,6 +471,96 @@
         }
       }
     },
+    "/api/v1/g/{token}": {
+      "get": {
+        "tags": [
+          "coupon"
+        ],
+        "operationId": "page",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "LINK_REISSUED · COUPON_CANCELLED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/g/{token}/extend": {
+      "post": {
+        "tags": [
+          "coupon"
+        ],
+        "operationId": "extend",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionAccepted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_EXTENDABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/home": {
       "get": {
         "tags": [
@@ -585,6 +675,68 @@
           },
           "404": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/orders/{orderNo}/coupons/{couponId}/withdraw": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "operationId": "withdraw",
+        "parameters": [
+          {
+            "name": "orderNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "couponId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawAccepted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_WITHDRAWABLE · WITHDRAWAL_EXPIRED · REFUND_IN_PROGRESS",
             "content": {
               "application/json": {
                 "schema": {
@@ -1253,6 +1405,117 @@
           }
         }
       },
+      "CouponAction": {
+        "type": "object",
+        "required": [
+          "type",
+          "enabled"
+        ],
+        "properties": {
+          "disabledReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "description": "extend · withdraw · refund …"
+          }
+        }
+      },
+      "CouponPage": {
+        "type": "object",
+        "required": [
+          "couponId",
+          "status",
+          "productName",
+          "brand",
+          "usagePlace",
+          "usageGuide",
+          "validUntil",
+          "deliveryMode",
+          "extensionPending",
+          "actions",
+          "serverTime"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CouponAction"
+            }
+          },
+          "brand": {
+            "type": "string"
+          },
+          "cardMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "사용할 수 있을 때만 (active)"
+          },
+          "codeFormatted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "couponId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deliveryMode": {
+            "type": "string"
+          },
+          "extendPreview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "extensionPending": {
+            "type": "boolean"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "senderName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "usageGuide": {
+            "type": "string"
+          },
+          "usagePlace": {
+            "type": "string"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "CreateOrderRequest": {
         "type": "object",
         "required": [
@@ -1383,6 +1646,28 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "ExtensionAccepted": {
+        "type": "object",
+        "required": [
+          "extensionId",
+          "status",
+          "newValidUntil"
+        ],
+        "properties": {
+          "extensionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "newValidUntil": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "description": "pending_vendor (벤더 쿠폰) · applied (직접 발행 쿠폰)"
           }
         }
       },
@@ -1608,6 +1893,7 @@
           "items",
           "recipients",
           "bookings",
+          "refunds",
           "serverTime"
         ],
         "properties": {
@@ -1648,6 +1934,12 @@
           "refundedTotal": {
             "type": "integer",
             "format": "int64"
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundView"
+            }
           },
           "serverTime": {
             "type": "string",
@@ -2103,6 +2395,57 @@
           }
         }
       },
+      "RefundView": {
+        "type": "object",
+        "required": [
+          "refundId",
+          "kind",
+          "status",
+          "refundAmount",
+          "createdAt"
+        ],
+        "properties": {
+          "bookingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "couponId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "StayGroup": {
         "type": "object",
         "required": [
@@ -2231,6 +2574,28 @@
             "description": "인증한 번호로만 쓸 수 있는 토큰 (BR-12)"
           }
         }
+      },
+      "WithdrawAccepted": {
+        "type": "object",
+        "required": [
+          "refundId",
+          "refundAmount",
+          "status"
+        ],
+        "properties": {
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "requested (벤더 취소 중이거나 환불 대기)"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -2257,6 +2622,10 @@
     {
       "name": "booking",
       "description": "숙소·렌터카 예약, 항공 연결"
+    },
+    {
+      "name": "coupon",
+      "description": "받는 분 쿠폰 페이지·연장"
     }
   ]
 }
