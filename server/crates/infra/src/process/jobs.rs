@@ -73,7 +73,7 @@ async fn on_dead(ctx: &Ctx, job: &Job, error: &str) -> Result<(), ProcessError> 
 fn is_permanent(e: &ProcessError) -> bool {
     match e {
         ProcessError::External(x) => x.is_permanent(),
-        ProcessError::Rule(..) => true,
+        ProcessError::Rule(..) | ProcessError::LinkGone(..) => true,
         _ => false,
     }
 }

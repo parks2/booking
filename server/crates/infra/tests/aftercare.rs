@@ -130,6 +130,7 @@ async fn age_notifications(t: &T) {
 fn code(e: ProcessError) -> &'static str {
     match e {
         ProcessError::Rule(_, c, _) => c,
+        ProcessError::LinkGone(reason, _) => reason,
         other => panic!("업무 오류가 아님: {other}"),
     }
 }
@@ -298,7 +299,7 @@ async fn br41_extension_via_coupon_page(pool: PgPool) {
     assert!(page.code.is_some());
     let before = page.valid_until;
     let preview = page.extend_preview.unwrap();
-    assert!(page.actions[0].enabled);
+    assert!(page.actions.iter().all(|a| a.enabled));
 
     let acc = coupon_page::request_extension(&t.ctx, &token)
         .await
@@ -351,7 +352,7 @@ async fn r02_link_tokens_and_br51_expiry(pool: PgPool) {
     .unwrap();
     assert_eq!(
         code(coupon_page::page(&t.ctx, &token).await.unwrap_err()),
-        "LINK_REISSUED"
+        "reissued"
     );
     let token2 = t.ctx.crypto.link_token(id, 2);
     assert!(coupon_page::page(&t.ctx, &token2).await.is_ok());
@@ -587,4 +588,41 @@ async fn f810_product_image_upload_and_mms_composition(pool: PgPool) {
         panic!("MMS가 아님")
     };
     assert!(!red_at_top(&t.sms.image(&image_id).unwrap()));
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br29_self_resend_total_limit(pool: PgPool) {
+    let t = setup(pool).await;
+    let (_, id) = buy(&t, CAFE).await;
+    let token = t.ctx.crypto.link_token(id, 1);
+    sqlx::query("UPDATE coupons SET resend_count = 4 WHERE id = $1")
+        .bind(id)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let p = coupon_page::page(&t.ctx, &token).await.unwrap();
+    assert_eq!((p.resend_remaining.today, p.resend_remaining.total), (1, 1));
+    let r = coupon_page::resend(&t.ctx, &token).await.unwrap();
+    assert_eq!((r.resend_remaining.today, r.resend_remaining.total), (0, 0));
+    let e = coupon_page::resend(&t.ctx, &token).await.unwrap_err();
+    assert!(e.to_string().contains("5번"), "{e}");
+    assert_eq!(code(e), "RESEND_LIMIT");
+
+    // 취소된 쿠폰 링크는 410 cancelled, 다 쓴 쿠폰은 재발송 불가
+    sqlx::query("UPDATE coupons SET status = 'used', used_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let p = coupon_page::page(&t.ctx, &token).await.unwrap();
+    assert!(!p.actions[0].enabled);
+    sqlx::query("UPDATE coupons SET status = 'cancelled' WHERE id = $1")
+        .bind(id)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        code(coupon_page::page(&t.ctx, &token).await.unwrap_err()),
+        "cancelled"
+    );
 }

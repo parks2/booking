@@ -101,6 +101,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         )
         .route("/g/{token}", get(coupon::page))
         .route("/g/{token}/extend", post(coupon::extend))
+        .route("/g/{token}/resend", post(coupon::resend))
         .route("/me/orders", get(mine::orders))
         .route("/me/trips", get(mine::trips));
 

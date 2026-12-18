@@ -88,6 +88,9 @@ pub enum ProcessError {
     /// (HTTP 상태, 코드, 사용자 문구)
     #[error("{1}: {2}")]
     Rule(u16, &'static str, String),
+    /// 410 `LINK_GONE` 쿠폰 링크 무효 (BR-24). (사유 reissued · revoked · cancelled, 사용자 문구)
+    #[error("LINK_GONE {0}: {1}")]
+    LinkGone(&'static str, String),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
     #[error(transparent)]

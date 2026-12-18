@@ -11,8 +11,8 @@ use axum::{
 };
 use infra::process::admin_auth::{self, AdminUser};
 use infra::process::admin_orders::{
-    self as ord, CouponDetail, CouponSummary, NotificationView, OrderDetail, OrderSummary, Resent,
-    RevealedCode,
+    self as ord, CouponDetail, CouponSummary, LinkReissued, NotificationView, OrderDetail,
+    OrderSummary, Resent, RevealedCode,
 };
 use infra::process::admin_products::{self, AdminProduct};
 use infra::process::banned_words::{self, BannedWord};
@@ -462,6 +462,32 @@ pub async fn resend_coupon(
     Ok(Json(ord::resend(&s.ctx, &a, id, &b.reason).await?))
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReissueLinkRequest {
+    /// 사유 (2~200자, 감사 로그에 남는다)
+    pub reason: String,
+    /// 유출 의심이면 이전 링크에 "고객센터 문의"를 보여 준다 (기본: 새 링크 발송 안내)
+    #[serde(default)]
+    pub leak_suspected: bool,
+}
+
+/// 링크 재발급 (BR-24): version을 올려 이전 링크는 410, 새 링크를 받는 분에게 보낸다
+#[utoipa::path(operation_id = "admin_reissue_coupon_link", post, path = "/api/admin/v1/coupons/{id}/reissue-link", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = ReissueLinkRequest,
+    responses((status = 200, body = LinkReissued),
+              (status = 422, body = crate::error::Problem, description = "COUPON_NOT_ACTIVE · PII_PURGED · REASON_REQUIRED")))]
+pub async fn reissue_coupon_link(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReissueLinkRequest>,
+) -> Result<Json<LinkReissued>, ApiError> {
+    Ok(Json(
+        ord::reissue_link(&s.ctx, &a, id, &b.reason, b.leak_suspected).await?,
+    ))
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct NotificationParams {
@@ -659,6 +685,7 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/coupons/{id}", get(coupon))
         .route("/coupons/{id}/reveal-code", post(reveal_coupon_code))
         .route("/coupons/{id}/resend", post(resend_coupon))
+        .route("/coupons/{id}/reissue-link", post(reissue_coupon_link))
         .route("/notifications", get(notifications))
         .route("/banned-words", get(banned_word_list).post(banned_word_add))
         .route("/banned-words/check", post(banned_word_check))

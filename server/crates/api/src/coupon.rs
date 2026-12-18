@@ -9,7 +9,7 @@ use axum::{
     response::Response,
     Json,
 };
-use infra::process::coupon_page::{self, CouponPage, ExtensionAccepted};
+use infra::process::coupon_page::{self, CouponPage, ExtensionAccepted, SelfResent};
 use infra::process::refunds::{self, WithdrawAccepted};
 use uuid::Uuid;
 
@@ -46,7 +46,7 @@ pub async fn withdraw(
 #[utoipa::path(get, path = "/api/v1/g/{token}", tag = "coupon",
     params(("token" = String, Path)),
     responses((status = 200, body = CouponPage), (status = 404, body = crate::error::Problem),
-              (status = 410, body = crate::error::Problem, description = "LINK_REISSUED · COUPON_CANCELLED")))]
+              (status = 410, body = crate::error::Problem, description = "LINK_GONE (reason: reissued · revoked · cancelled)")))]
 pub async fn page(
     State(s): State<AppState>,
     Path(token): Path<String>,
@@ -64,5 +64,22 @@ pub async fn extend(
     Ok((
         StatusCode::ACCEPTED,
         Json(coupon_page::request_extension(&s.ctx, &token).await?),
+    ))
+}
+
+/// 셀프 재발송 (BR-29): 같은 쿠폰번호·같은 링크, 발급 때 방식 그대로. 하루 3번, 누적 5번
+#[utoipa::path(post, path = "/api/v1/g/{token}/resend", tag = "coupon",
+    params(("token" = String, Path)),
+    responses((status = 202, body = SelfResent),
+              (status = 410, body = crate::error::Problem, description = "LINK_GONE"),
+              (status = 422, body = crate::error::Problem, description = "COUPON_NOT_ACTIVE · PII_PURGED"),
+              (status = 429, body = crate::error::Problem, description = "RESEND_LIMIT")))]
+pub async fn resend(
+    State(s): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<(StatusCode, Json<SelfResent>), ApiError> {
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(coupon_page::resend(&s.ctx, &token).await?),
     ))
 }

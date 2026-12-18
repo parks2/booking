@@ -47,7 +47,19 @@ pub struct CouponPage {
     pub extension_pending: bool,
     pub extend_preview: Option<NaiveDate>,
     pub actions: Vec<CouponAction>,
+    /// 셀프 재발송 남은 횟수 (BR-29)
+    pub resend_remaining: ResendRemaining,
     pub server_time: DateTime<Utc>,
+}
+
+/// 셀프 재발송 한도 (BR-29): 하루(KST) 3번, 누적 5번
+pub const SELF_RESEND_PER_DAY: i64 = 3;
+pub const SELF_RESEND_TOTAL: i32 = 5;
+
+#[derive(Debug, Clone, Copy, Serialize, utoipa::ToSchema)]
+pub struct ResendRemaining {
+    pub today: i64,
+    pub total: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -55,6 +67,10 @@ struct PageRow {
     id: Uuid,
     status: String,
     token_version: i16,
+    token_revoked_reason: Option<String>,
+    resend_count: i32,
+    resent_today: i64,
+    phone_kept: bool,
     code_enc: Option<Vec<u8>>,
     valid_until: NaiveDate,
     issued_at: Option<DateTime<Utc>>,
@@ -69,14 +85,18 @@ struct PageRow {
     barcode_format: String,
 }
 
-/// 토큰 → 쿠폰 ID. 서명이 틀리면 404, 재발급으로 무효가 된 링크는 410 (R-02)
+/// 토큰 → 쿠폰 ID. 서명이 틀리면 404, 지난 version이나 취소된 쿠폰은 410 `LINK_GONE` + 사유 (R-02, BR-24)
 async fn resolve(ctx: &Ctx, token: &str) -> PResult<PageRow> {
     let (coupon_id, version) = ctx
         .crypto
         .parse_link_token(token)
         .ok_or_else(|| ProcessError::rule(404, "NOT_FOUND", "쿠폰을 찾을 수 없어요"))?;
     let row: PageRow = sqlx::query_as(
-        "SELECT c.id, c.status, c.token_version, c.code_enc, c.valid_until, c.issued_at, c.delivery_mode,
+        "SELECT c.id, c.status, c.token_version, c.token_revoked_reason, c.resend_count,
+                (SELECT count(*) FROM coupon_events ev WHERE ev.coupon_id = c.id AND ev.reason = 'self_resend'
+                   AND (ev.created_at AT TIME ZONE 'Asia/Seoul')::date = (now() AT TIME ZONE 'Asia/Seoul')::date) AS resent_today,
+                (SELECT r.phone_enc IS NOT NULL FROM order_recipients r WHERE r.id = c.recipient_id) AS phone_kept,
+                c.code_enc, c.valid_until, c.issued_at, c.delivery_mode,
                 oi.product_name, p.brand, COALESCE(p.mms_usage_place, m.name, p.brand) AS usage_place, p.usage_guide,
                 mc.sender_name, mc.message AS card_message,
                 EXISTS (SELECT 1 FROM coupon_extensions e WHERE e.coupon_id = c.id AND e.status = 'pending_vendor') AS pending,
@@ -93,23 +113,71 @@ async fn resolve(ctx: &Ctx, token: &str) -> PResult<PageRow> {
     .await?
     .ok_or_else(|| ProcessError::rule(404, "NOT_FOUND", "쿠폰을 찾을 수 없어요"))?;
     if row.token_version != version {
-        return Err(ProcessError::rule(
-            410,
-            "LINK_REISSUED",
-            "새 링크가 발급됐어요. 가장 최근 문자를 확인해 주세요",
-        ));
+        return Err(
+            if row.token_revoked_reason.as_deref() == Some("leak_suspected") {
+                ProcessError::LinkGone(
+                    "revoked",
+                    "쓸 수 없는 링크예요. 고객센터에 문의해 주세요".into(),
+                )
+            } else {
+                ProcessError::LinkGone(
+                    "reissued",
+                    "새 링크가 문자로 발송됐어요. 가장 최근 문자를 확인해 주세요".into(),
+                )
+            },
+        );
     }
     if matches!(
         row.status.as_str(),
         "cancelled" | "refunded" | "issue_failed"
     ) {
-        return Err(ProcessError::rule(
-            410,
-            "COUPON_CANCELLED",
-            "취소된 쿠폰이에요",
+        return Err(ProcessError::LinkGone(
+            "cancelled",
+            "취소된 쿠폰이에요".into(),
         ));
     }
     Ok(row)
+}
+
+fn remaining(r: &PageRow) -> ResendRemaining {
+    let total = i64::from((SELF_RESEND_TOTAL - r.resend_count).max(0));
+    ResendRemaining {
+        today: (SELF_RESEND_PER_DAY - r.resent_today).clamp(0, total),
+        total,
+    }
+}
+
+fn resend_check(r: &PageRow) -> Result<(), (u16, &'static str, String)> {
+    if r.status != "active" {
+        return Err((
+            422,
+            "COUPON_NOT_ACTIVE",
+            "사용할 수 있는 쿠폰만 다시 받을 수 있어요".into(),
+        ));
+    }
+    if !r.phone_kept {
+        return Err((
+            422,
+            "PII_PURGED",
+            "받는 분 번호가 없어 보낼 수 없어요".into(),
+        ));
+    }
+    let left = remaining(r);
+    if left.total == 0 {
+        return Err((
+            429,
+            "RESEND_LIMIT",
+            format!("다시 받기는 쿠폰당 {SELF_RESEND_TOTAL}번까지예요. 고객센터에 문의해 주세요"),
+        ));
+    }
+    if left.today == 0 {
+        return Err((
+            429,
+            "RESEND_LIMIT",
+            format!("다시 받기는 하루 {SELF_RESEND_PER_DAY}번까지예요. 내일 다시 시도해 주세요"),
+        ));
+    }
+    Ok(())
 }
 
 fn extend_check(r: &PageRow) -> Result<NaiveDate, String> {
@@ -135,6 +203,7 @@ pub async fn page(ctx: &Ctx, token: &str) -> PResult<CouponPage> {
         _ => None,
     };
     let ext = extend_check(&r);
+    let resend = resend_check(&r);
     Ok(CouponPage {
         coupon_id: r.id,
         status: r.status.clone(),
@@ -158,12 +227,88 @@ pub async fn page(ctx: &Ctx, token: &str) -> PResult<CouponPage> {
         card_message: r.card_message.clone(),
         extension_pending: r.pending,
         extend_preview: ext.as_ref().ok().copied(),
-        actions: vec![CouponAction {
-            action: "extend",
-            enabled: ext.is_ok(),
-            disabled_reason: ext.err(),
-        }],
+        actions: vec![
+            CouponAction {
+                action: "resend",
+                enabled: resend.is_ok(),
+                disabled_reason: resend.err().map(|e| e.2),
+            },
+            CouponAction {
+                action: "extend",
+                enabled: ext.is_ok(),
+                disabled_reason: ext.err(),
+            },
+        ],
+        resend_remaining: remaining(&r),
         server_time: Utc::now(),
+    })
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfResent {
+    /// 받는 분 번호 (마스킹)
+    pub to_masked: String,
+    pub resend_remaining: ResendRemaining,
+}
+
+/// POST /g/{token}/resend → 202. 같은 쿠폰번호·같은 링크를 발급 때 고정된 발송 방식으로 다시 보낸다 (BR-29, BR-25d)
+pub async fn resend(ctx: &Ctx, token: &str) -> PResult<SelfResent> {
+    let r = resolve(ctx, token).await?;
+    let mut tx = ctx.pool.begin().await?;
+    // 동시 요청이 한도를 넘지 않게 쿠폰 행을 잠그고 다시 센다
+    let (status, resend_count, purpose, masked): (String, i32, String, String) = sqlx::query_as(
+        "SELECT c.status, c.resend_count, o.purpose, r.phone_masked
+         FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id JOIN orders o ON o.id = oi.order_id
+         JOIN order_recipients r ON r.id = c.recipient_id WHERE c.id = $1 FOR UPDATE OF c",
+    )
+    .bind(r.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let (resent_today,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM coupon_events WHERE coupon_id = $1 AND reason = 'self_resend'
+           AND (created_at AT TIME ZONE 'Asia/Seoul')::date = (now() AT TIME ZONE 'Asia/Seoul')::date",
+    )
+    .bind(r.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let locked = PageRow {
+        status,
+        resend_count,
+        resent_today,
+        ..r
+    };
+    resend_check(&locked).map_err(|(st, code, msg)| ProcessError::rule(st, code, msg))?;
+    let template = super::notifications::arrival_template(&purpose, &locked.delivery_mode);
+    let nid = super::notifications::enqueue_coupon_resend(
+        &mut tx,
+        locked.id,
+        &template,
+        &format!("self:{}", resend_count + 1),
+    )
+    .await?;
+    sqlx::query("UPDATE coupons SET resend_count = resend_count + 1 WHERE id = $1")
+        .bind(locked.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO coupon_events (coupon_id, from_status, to_status, actor_type, reason, data)
+         VALUES ($1, 'active', 'active', 'recipient', 'self_resend', jsonb_build_object('template', $2::text, 'notificationId', $3::text))",
+    )
+    .bind(locked.id)
+    .bind(&template)
+    .bind(nid.to_string())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let after = PageRow {
+        resend_count: locked.resend_count + 1,
+        resent_today: locked.resent_today + 1,
+        ..locked
+    };
+    Ok(SelfResent {
+        to_masked: masked,
+        resend_remaining: remaining(&after),
     })
 }
 

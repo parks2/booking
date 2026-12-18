@@ -320,6 +320,63 @@
         ]
       }
     },
+    "/api/admin/v1/coupons/{id}/reissue-link": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "링크 재발급 (BR-24): version을 올려 이전 링크는 410, 새 링크를 받는 분에게 보낸다",
+        "operationId": "admin_reissue_coupon_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReissueLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLinkReissued"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "COUPON_NOT_ACTIVE · PII_PURGED · REASON_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/coupons/{id}/resend": {
       "post": {
         "tags": [
@@ -1997,7 +2054,7 @@
             }
           },
           "410": {
-            "description": "LINK_REISSUED · COUPON_CANCELLED",
+            "description": "LINK_GONE (reason: reissued · revoked · cancelled)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2038,6 +2095,67 @@
           },
           "409": {
             "description": "NOT_EXTENDABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/g/{token}/resend": {
+      "post": {
+        "tags": [
+          "coupon"
+        ],
+        "summary": "셀프 재발송 (BR-29): 같은 쿠폰번호·같은 링크, 발급 때 방식 그대로. 하루 3번, 누적 5번",
+        "operationId": "resend",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfResent"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "LINK_GONE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "COUPON_NOT_ACTIVE · PII_PURGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RESEND_LIMIT",
             "content": {
               "application/json": {
                 "schema": {
@@ -2732,7 +2850,8 @@
           "recipientPhoneMasked",
           "validUntil",
           "resendCount",
-          "adminResendsToday"
+          "adminResendsToday",
+          "tokenVersion"
         ],
         "properties": {
           "adminResendsToday": {
@@ -2797,6 +2916,18 @@
             "type": "string",
             "description": "issuing · active · used · expired · cancelled · refund_pending · refunded · issue_failed"
           },
+          "tokenRevokedReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "마지막 재발급 사유: reissued · leak_suspected"
+          },
+          "tokenVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "링크 version. 재발급할 때마다 1씩 오른다 (BR-24)"
+          },
           "usedAt": {
             "type": [
               "string",
@@ -2807,6 +2938,28 @@
           "validUntil": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "AdminLinkReissued": {
+        "type": "object",
+        "required": [
+          "tokenVersion",
+          "notificationId",
+          "toMasked"
+        ],
+        "properties": {
+          "notificationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "새 링크를 보낸 알림"
+          },
+          "toMasked": {
+            "type": "string"
+          },
+          "tokenVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -3657,6 +3810,7 @@
           "deliveryMode",
           "extensionPending",
           "actions",
+          "resendRemaining",
           "serverTime"
         ],
         "properties": {
@@ -3718,6 +3872,10 @@
           },
           "productName": {
             "type": "string"
+          },
+          "resendRemaining": {
+            "$ref": "#/components/schemas/ResendRemaining",
+            "description": "셀프 재발송 남은 횟수 (BR-29)"
           },
           "senderName": {
             "type": [
@@ -4738,6 +4896,13 @@
               "null"
             ]
           },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`LINK_GONE`일 때만: reissued · revoked · cancelled (BR-24)"
+          },
           "status": {
             "type": "integer",
             "format": "int32",
@@ -5213,6 +5378,39 @@
           }
         }
       },
+      "ReissueLinkRequest": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "leakSuspected": {
+            "type": "boolean",
+            "description": "유출 의심이면 이전 링크에 \"고객센터 문의\"를 보여 준다 (기본: 새 링크 발송 안내)"
+          },
+          "reason": {
+            "type": "string",
+            "description": "사유 (2~200자, 감사 로그에 남는다)"
+          }
+        }
+      },
+      "ResendRemaining": {
+        "type": "object",
+        "required": [
+          "today",
+          "total"
+        ],
+        "properties": {
+          "today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -5237,6 +5435,22 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "SelfResent": {
+        "type": "object",
+        "required": [
+          "toMasked",
+          "resendRemaining"
+        ],
+        "properties": {
+          "resendRemaining": {
+            "$ref": "#/components/schemas/ResendRemaining"
+          },
+          "toMasked": {
+            "type": "string",
+            "description": "받는 분 번호 (마스킹)"
           }
         }
       },

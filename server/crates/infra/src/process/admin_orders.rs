@@ -309,6 +309,10 @@ pub struct CouponSummary {
     pub resend_count: i32,
     /// 최근 24시간 운영자 재발송 횟수
     pub admin_resends_today: i64,
+    /// 링크 version. 재발급할 때마다 1씩 오른다 (BR-24)
+    pub token_version: i16,
+    /// 마지막 재발급 사유: reissued · leak_suspected
+    pub token_revoked_reason: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -328,6 +332,8 @@ struct CouponRow {
     used_at: Option<DateTime<Utc>>,
     resend_count: i32,
     admin_resends_today: i64,
+    token_version: i16,
+    token_revoked_reason: Option<String>,
 }
 
 enum CouponArg {
@@ -342,7 +348,8 @@ async fn coupon_rows(ctx: &Ctx, cond: &str, arg: CouponArg) -> PResult<Vec<Coupo
                 r.phone_masked AS recipient_phone_masked, c.code_enc, c.valid_until, c.issued_at, c.delivered_at, c.used_at,
                 c.resend_count,
                 (SELECT count(*) FROM coupon_events e WHERE e.coupon_id = c.id AND e.reason = 'admin_resend'
-                   AND e.created_at > now() - interval '24 hours') AS admin_resends_today
+                   AND e.created_at > now() - interval '24 hours') AS admin_resends_today,
+                c.token_version, c.token_revoked_reason
          FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id JOIN orders o ON o.id = oi.order_id
          JOIN order_recipients r ON r.id = c.recipient_id
          WHERE {cond} ORDER BY c.created_at DESC, c.id LIMIT 200"
@@ -377,6 +384,8 @@ async fn coupon_rows(ctx: &Ctx, cond: &str, arg: CouponArg) -> PResult<Vec<Coupo
             used_at: r.used_at,
             resend_count: r.resend_count,
             admin_resends_today: r.admin_resends_today,
+            token_version: r.token_version,
+            token_revoked_reason: r.token_revoked_reason,
         })
         .collect())
 }
@@ -648,6 +657,107 @@ pub async fn list_notifications(
     .bind(status)
     .fetch_all(&ctx.pool)
     .await?)
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AdminLinkReissued)]
+pub struct LinkReissued {
+    pub token_version: i16,
+    /// 새 링크를 보낸 알림
+    pub notification_id: Uuid,
+    pub to_masked: String,
+}
+
+/// 링크 재발급 (BR-24): `token_version`을 올려 이전 링크를 410으로 만들고, 새 링크를 받는 분에게 보낸다.
+/// `leak_suspected`(유출 의심)이면 이전 링크는 "고객센터 문의"(revoked), 아니면 "새 링크 발송"(reissued)으로 안내한다
+pub async fn reissue_link(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    id: Uuid,
+    reason: &str,
+    leak_suspected: bool,
+) -> PResult<LinkReissued> {
+    admin.require(CS)?;
+    let reason = check_reason(reason)?;
+    let mut tx = ctx.pool.begin().await?;
+    let row: Option<(String, String, String, i16, Option<Vec<u8>>, String)> = sqlx::query_as(
+        "SELECT c.status, o.purpose, c.delivery_mode, c.token_version, r.phone_enc, r.phone_masked
+         FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id JOIN orders o ON o.id = oi.order_id
+         JOIN order_recipients r ON r.id = c.recipient_id WHERE c.id = $1 FOR UPDATE OF c",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((status, purpose, mode, version, phone_enc, masked)) = row else {
+        return Err(not_found("쿠폰"));
+    };
+    if status != "active" {
+        return Err(ProcessError::rule(
+            422,
+            "COUPON_NOT_ACTIVE",
+            "사용 가능한 쿠폰만 링크를 재발급할 수 있어요",
+        ));
+    }
+    if phone_enc.is_none() {
+        return Err(ProcessError::rule(
+            422,
+            "PII_PURGED",
+            "받는 분 번호가 파기돼 새 링크를 보낼 수 없어요",
+        ));
+    }
+    if version == i16::MAX {
+        return Err(ProcessError::rule(
+            422,
+            "REISSUE_LIMIT",
+            "더 이상 재발급할 수 없어요",
+        ));
+    }
+    let kind = if leak_suspected {
+        "leak_suspected"
+    } else {
+        "reissued"
+    };
+    let new_version = version + 1;
+    sqlx::query("UPDATE coupons SET token_version = $2, token_revoked_reason = $3 WHERE id = $1")
+        .bind(id)
+        .bind(new_version)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await?;
+    // 문자는 발송 시점에 현재 version으로 링크를 계산하므로 새 링크가 나간다 (R-02)
+    let template = notifications::arrival_template(&purpose, &mode);
+    let nid = notifications::enqueue_coupon_resend(
+        &mut tx,
+        id,
+        &template,
+        &format!("reissue:{new_version}"),
+    )
+    .await?;
+    sqlx::query(
+        "INSERT INTO coupon_events (coupon_id, from_status, to_status, actor_type, actor_id, reason, data)
+         VALUES ($1, 'active', 'active', 'admin', $2, 'link_reissued', $3)",
+    )
+    .bind(id)
+    .bind(admin.id)
+    .bind(json!({ "tokenVersion": new_version, "kind": kind, "notificationId": nid }))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    audit(
+        ctx,
+        admin.id,
+        "coupon.reissue_link",
+        "coupon",
+        &id.to_string(),
+        json!({ "reason": reason, "kind": kind, "tokenVersion": new_version, "notificationId": nid }),
+    )
+    .await?;
+    Ok(LinkReissued {
+        token_version: new_version,
+        notification_id: nid,
+        to_masked: masked,
+    })
 }
 
 #[cfg(test)]

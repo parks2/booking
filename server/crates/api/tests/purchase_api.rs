@@ -326,7 +326,9 @@ async fn coupon_page_extend_and_withdraw(pool: PgPool) {
     let (st, page) = call(&t, "GET", &format!("/api/v1/g/{link}"), None, None, None).await;
     assert_eq!(st, 200, "{page}");
     assert_eq!(page["status"], "active");
-    assert_eq!(page["actions"][0]["type"], "extend");
+    assert_eq!(page["actions"][0]["type"], "resend");
+    assert_eq!(page["actions"][1]["type"], "extend");
+    assert_eq!(page["resendRemaining"], json!({"today": 3, "total": 5}));
     let (st, ext) = call(
         &t,
         "POST",
@@ -795,4 +797,186 @@ async fn admin_order_coupon_lookup_and_resend(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(n, 1 + 3);
+}
+
+/// 문자 본문 (알림톡은 버튼 주소까지)
+fn msg_text(m: Msg) -> String {
+    match m {
+        Msg::Alimtalk { text, buttons, .. } => {
+            let urls: Vec<String> = buttons.into_iter().map(|b| b.url).collect();
+            format!("{text}\n{}", urls.join("\n"))
+        }
+        Msg::Sms { text } | Msg::Lms { text, .. } | Msg::Mms { text, .. } => text,
+    }
+}
+
+/// 문자에 들어 있는 쿠폰 링크 토큰
+fn token_in(text: &str) -> String {
+    let i = text.find("/g/").expect("링크") + 3;
+    text[i..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect()
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn self_resend_and_link_reissue(pool: PgPool) {
+    use infra::process::admin_auth::{create_admin, Role};
+    let t = setup(pool).await;
+    let jwt = api::auth::Jwt::new(b"test-secret-test-secret-test-secret");
+    let cs = jwt.admin(
+        create_admin(&t.ctx, "cs@example.com", Role::Cs)
+            .await
+            .unwrap()
+            .user
+            .id,
+    );
+    let viewer = jwt.admin(
+        create_admin(&t.ctx, "viewer@example.com", Role::Viewer)
+            .await
+            .unwrap()
+            .user
+            .id,
+    );
+    let buyer = guest_token(&t, "010-1111-2222").await;
+    let (_, gift) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&buyer),
+        Some("s1"),
+        Some(json!({
+            "purpose": "gift",
+            "items": [{"productId": SURF, "quantity": 1}],
+            "buyer": {"name": "김민지", "phone": "010-1111-2222"},
+            "recipients": [{"name": "박서준", "phone": "010-3333-4444"}],
+            "agreedTermIds": TERMS,
+        })),
+    )
+    .await;
+    let order_no = gift["orderNo"].as_str().unwrap().to_string();
+    let (st, _) = call(
+        &t,
+        "POST",
+        "/api/v1/payments/toss/confirm",
+        Some(&buyer),
+        Some("sc1"),
+        Some(json!({"paymentKey": "pk_s1", "orderId": order_no, "amount": gift["total"]})),
+    )
+    .await;
+    assert_eq!(st, 200);
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+    let first = msg_text(t.sms.last_to("01033334444").expect("쿠폰 도착").body);
+    let v1 = token_in(&first);
+    let page_url = format!("/api/v1/g/{v1}");
+
+    // 셀프 재발송: 하루 3번
+    let before = t.sms.sent().len();
+    for i in 0..3 {
+        let (st, r) = call(&t, "POST", &format!("{page_url}/resend"), None, None, None).await;
+        assert_eq!(st, 202, "{i}: {r}");
+        assert_eq!(r["toMasked"], "010-****-4444");
+        assert_eq!(r["resendRemaining"]["today"], 2 - i);
+        assert_eq!(r["resendRemaining"]["total"], 4 - i);
+    }
+    let (st, b) = call(&t, "POST", &format!("{page_url}/resend"), None, None, None).await;
+    assert_eq!((st, b["code"].as_str()), (429, Some("RESEND_LIMIT")), "{b}");
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+    assert_eq!(t.sms.sent().len(), before + 3);
+    assert_eq!(
+        msg_text(t.sms.last_to("01033334444").unwrap().body),
+        first,
+        "같은 번호·같은 링크"
+    );
+    let (_, page) = call(&t, "GET", &page_url, None, None, None).await;
+    assert_eq!(page["resendRemaining"], json!({"today": 0, "total": 2}));
+    assert_eq!(page["actions"][0]["enabled"], false);
+    assert!(page["actions"][0]["disabledReason"]
+        .as_str()
+        .unwrap()
+        .contains("하루"));
+    let coupon_id = page["couponId"].as_str().unwrap().to_string();
+
+    // 링크 재발급: 보기 전용 불가, 사유 필수
+    let reissue = format!("/api/admin/v1/coupons/{coupon_id}/reissue-link");
+    let (st, _) = call(
+        &t,
+        "POST",
+        &reissue,
+        Some(&viewer),
+        None,
+        Some(json!({"reason": "링크 재발급 요청"})),
+    )
+    .await;
+    assert_eq!(st, 403);
+    let (st, b) = call(
+        &t,
+        "POST",
+        &reissue,
+        Some(&cs),
+        None,
+        Some(json!({"reason": ""})),
+    )
+    .await;
+    assert_eq!((st, b["code"].as_str()), (422, Some("REASON_REQUIRED")));
+    let (st, r) = call(
+        &t,
+        "POST",
+        &reissue,
+        Some(&cs),
+        None,
+        Some(json!({"reason": "받는 분이 링크를 다른 사람에게 보냈다고 함"})),
+    )
+    .await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["tokenVersion"], 2);
+    let (st, gone) = call(&t, "GET", &page_url, None, None, None).await;
+    assert_eq!(st, 410);
+    assert_eq!(gone["code"], "LINK_GONE");
+    assert_eq!(gone["reason"], "reissued");
+    let (st, _) = call(&t, "POST", &format!("{page_url}/resend"), None, None, None).await;
+    assert_eq!(st, 410, "이전 링크로는 재발송도 안 된다");
+
+    // 새 링크가 문자로 나간다
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+    let second = msg_text(t.sms.last_to("01033334444").unwrap().body);
+    let v2 = token_in(&second);
+    assert_ne!(v1, v2);
+    let (st, page) = call(&t, "GET", &format!("/api/v1/g/{v2}"), None, None, None).await;
+    assert_eq!(st, 200, "{page}");
+    assert_eq!(page["status"], "active");
+
+    // 유출 의심: 이전 링크는 고객센터 안내(revoked)
+    let (st, r) = call(
+        &t,
+        "POST",
+        &reissue,
+        Some(&cs),
+        None,
+        Some(json!({"reason": "링크 유출 의심", "leakSuspected": true})),
+    )
+    .await;
+    assert_eq!((st, r["tokenVersion"].as_i64()), (200, Some(3)), "{r}");
+    let (st, gone) = call(&t, "GET", &format!("/api/v1/g/{v2}"), None, None, None).await;
+    assert_eq!((st, gone["reason"].as_str()), (410, Some("revoked")));
+    let (_, cd) = call(
+        &t,
+        "GET",
+        &format!("/api/admin/v1/coupons/{coupon_id}"),
+        Some(&viewer),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(cd["tokenVersion"], 3);
+    assert_eq!(cd["tokenRevokedReason"], "leak_suspected");
+    assert_eq!(cd["resendCount"], 3);
+    let reasons: Vec<&str> = cd["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["reason"].as_str())
+        .collect();
+    assert_eq!(reasons.iter().filter(|r| **r == "self_resend").count(), 3);
+    assert_eq!(reasons.iter().filter(|r| **r == "link_reissued").count(), 2);
 }

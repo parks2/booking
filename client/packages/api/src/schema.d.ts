@@ -102,6 +102,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/coupons/{id}/reissue-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 링크 재발급 (BR-24): version을 올려 이전 링크는 410, 새 링크를 받는 분에게 보낸다 */
+        post: operations["admin_reissue_coupon_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/coupons/{id}/resend": {
         parameters: {
             query?: never;
@@ -638,6 +655,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/g/{token}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 셀프 재발송 (BR-29): 같은 쿠폰번호·같은 링크, 발급 때 방식 그대로. 하루 3번, 누적 5번 */
+        post: operations["resend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home": {
         parameters: {
             query?: never;
@@ -878,10 +912,27 @@ export interface components {
             resendCount: number;
             /** @description issuing · active · used · expired · cancelled · refund_pending · refunded · issue_failed */
             status: string;
+            /** @description 마지막 재발급 사유: reissued · leak_suspected */
+            tokenRevokedReason?: string | null;
+            /**
+             * Format: int32
+             * @description 링크 version. 재발급할 때마다 1씩 오른다 (BR-24)
+             */
+            tokenVersion: number;
             /** Format: date-time */
             usedAt?: string | null;
             /** Format: date */
             validUntil: string;
+        };
+        AdminLinkReissued: {
+            /**
+             * Format: uuid
+             * @description 새 링크를 보낸 알림
+             */
+            notificationId: string;
+            toMasked: string;
+            /** Format: int32 */
+            tokenVersion: number;
         };
         AdminNotificationView: {
             /** @description 실제로 간 채널 (alimtalk · lms · sms · mms) */
@@ -1148,6 +1199,8 @@ export interface components {
             extendPreview?: string | null;
             extensionPending: boolean;
             productName: string;
+            /** @description 셀프 재발송 남은 횟수 (BR-29) */
+            resendRemaining: components["schemas"]["ResendRemaining"];
             senderName?: string | null;
             /** Format: date-time */
             serverTime: string;
@@ -1458,6 +1511,8 @@ export interface components {
         Problem: {
             code: string;
             detail?: string | null;
+            /** @description `LINK_GONE`일 때만: reissued · revoked · cancelled (BR-24) */
+            reason?: string | null;
             /** Format: int32 */
             status: number;
             title: string;
@@ -1609,11 +1664,28 @@ export interface components {
             refundId: string;
             status: string;
         };
+        ReissueLinkRequest: {
+            /** @description 유출 의심이면 이전 링크에 "고객센터 문의"를 보여 준다 (기본: 새 링크 발송 안내) */
+            leakSuspected?: boolean;
+            /** @description 사유 (2~200자, 감사 로그에 남는다) */
+            reason: string;
+        };
+        ResendRemaining: {
+            /** Format: int64 */
+            today: number;
+            /** Format: int64 */
+            total: number;
+        };
         /** @enum {string} */
         Role: "super" | "ops" | "cs" | "finance" | "viewer";
         SaveDraft: {
             draft: components["schemas"]["Draft"];
             name?: string | null;
+        };
+        SelfResent: {
+            resendRemaining: components["schemas"]["ResendRemaining"];
+            /** @description 받는 분 번호 (마스킹) */
+            toMasked: string;
         };
         StayGroup: {
             /** Format: date-time */
@@ -1971,6 +2043,40 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_reissue_coupon_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReissueLinkRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLinkReissued"];
+                };
+            };
+            /** @description COUPON_NOT_ACTIVE · PII_PURGED · REASON_REQUIRED */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3019,7 +3125,7 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description LINK_REISSUED · COUPON_CANCELLED */
+            /** @description LINK_GONE (reason: reissued · revoked · cancelled) */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -3051,6 +3157,54 @@ export interface operations {
             };
             /** @description NOT_EXTENDABLE */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfResent"];
+                };
+            };
+            /** @description LINK_GONE */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description COUPON_NOT_ACTIVE · PII_PURGED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RESEND_LIMIT */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

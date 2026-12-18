@@ -1,5 +1,5 @@
 import { useParams } from "react-router-dom";
-import { couponActionLabel, couponStatusLabel, errorMessage, groupCode, useCouponPage, useExtendCoupon, validText } from "@yeogi/api";
+import { couponActionLabel, couponStatusLabel, errorMessage, groupCode, useCouponPage, useExtendCoupon, useSelfResendCoupon, validText } from "@yeogi/api";
 import { Barcode } from "../components/Barcode";
 import { Loading } from "../components/States";
 
@@ -11,6 +11,7 @@ export function CouponPage() {
   const { token = "" } = useParams();
   const page = useCouponPage(token);
   const extend = useExtendCoupon();
+  const resend = useSelfResendCoupon();
 
   if (page.isPending) return <Loading />;
   if (page.isError) {
@@ -66,10 +67,27 @@ export function CouponPage() {
       {c.extensionPending && <div className="note">유효기간 연장을 처리하고 있어요.</div>}
       {extend.isSuccess && <div className="note" role="status">유효기간을 {extend.data.newValidUntil.replaceAll("-", ".")}까지로 연장{extend.data.status === "applied" ? "했어요" : " 신청했어요"}.</div>}
       {extend.isError && <p className="err pad" role="alert">{errorMessage(extend.error)}</p>}
+      {resend.isSuccess && (
+        <div className="note" role="status">
+          {resend.data.toMasked}로 쿠폰 문자를 다시 보냈어요. 잠시 뒤 문자함을 확인해 주세요.
+        </div>
+      )}
+      {resend.isError && <p className="err pad" role="alert">{errorMessage(resend.error)}</p>}
       {c.actions.length > 0 && (
         <section className="box" aria-label="쿠폰 관리">
           {c.actions.map((a) =>
-            a.type === "extend" ? (
+            a.type === "resend" ? (
+              <div key={a.type}>
+                <button className="btn ghost wide" disabled={!a.enabled || resend.isPending} onClick={() => resend.mutate(token)}>
+                  {couponActionLabel(a.type)}
+                </button>
+                <p className="muted small">
+                  {!a.enabled && a.disabledReason
+                    ? a.disabledReason
+                    : `오늘 ${c.resendRemaining.today}번 더 받을 수 있어요 (남은 횟수 ${c.resendRemaining.total}번)`}
+                </p>
+              </div>
+            ) : a.type === "extend" ? (
               <div key={a.type}>
                 <button className="btn ghost wide" disabled={!a.enabled || extend.isPending} onClick={() => extend.mutate(token)}>
                   {couponActionLabel(a.type)}

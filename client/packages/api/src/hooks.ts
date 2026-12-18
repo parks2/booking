@@ -246,6 +246,16 @@ export function useCouponPage(token: string) {
   });
 }
 
+/** 셀프 재발송 (BR-29): 같은 번호·같은 링크로 문자를 다시 보낸다. 하루 3번, 누적 5번 */
+export function useSelfResendCoupon() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (token: string) => unwrap(api.POST("/api/v1/g/{token}/resend", { params: { path: { token } } })),
+    onSuccess: (_d, token) => qc.invalidateQueries({ queryKey: queryKeys.coupon(token) }),
+  });
+}
+
 export function useExtendCoupon() {
   const api = useApi();
   const qc = useQueryClient();

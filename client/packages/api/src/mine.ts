@@ -79,6 +79,8 @@ export function withdrawable(couponStatus: string | null | undefined): boolean {
 /** 받는 분 쿠폰 페이지 동작 이름 */
 export function couponActionLabel(type: string): string {
   switch (type) {
+    case "resend":
+      return "문자로 다시 받기";
     case "extend":
       return "유효기간 연장";
     case "withdraw":

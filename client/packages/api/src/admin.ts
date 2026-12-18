@@ -270,6 +270,21 @@ export function useRevealCouponCode(id: string) {
 }
 
 /** 운영자 재발송 (같은 번호·같은 방식, 하루 3번) */
+/** 링크 재발급 (BR-24): 이전 링크는 410, 새 링크를 받는 분에게 보낸다 */
+export function useReissueCouponLink(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { reason: string; leakSuspected: boolean }) =>
+      unwrap(api.POST("/api/admin/v1/coupons/{id}/reissue-link", { params: { path: { id } }, body })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: adminKeys.coupon(id) });
+      qc.invalidateQueries({ queryKey: ["admin", "order"] });
+      qc.invalidateQueries({ queryKey: ["admin", "notifications"] });
+    },
+  });
+}
+
 export function useResendCoupon(id: string) {
   const { api } = useAdmin();
   const qc = useQueryClient();

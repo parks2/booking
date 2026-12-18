@@ -16,6 +16,9 @@ pub struct Problem {
     pub code: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// `LINK_GONE`일 때만: reissued · revoked · cancelled (BR-24)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +32,9 @@ pub enum ApiError {
     /// 업무 규칙 위반 (상태, 코드, 문구)
     #[error("{1}")]
     Rule(u16, &'static str, String),
+    /// 410 쿠폰 링크 무효 (사유, 문구)
+    #[error("{1}")]
+    LinkGone(&'static str, String),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
     #[error("{0}")]
@@ -40,6 +46,7 @@ impl From<infra::process::ProcessError> for ApiError {
         use infra::process::ProcessError as P;
         match e {
             P::Rule(status, code, msg) => ApiError::Rule(status, code, msg),
+            P::LinkGone(reason, msg) => ApiError::LinkGone(reason, msg),
             P::Db(e) => ApiError::Db(e),
             // 외부 업체 장애는 내부 사정을 숨기고 503
             P::External(e) => {
@@ -71,6 +78,12 @@ impl ApiError {
                 "UNAUTHORIZED",
                 "인증이 필요해요",
                 None,
+            ),
+            ApiError::LinkGone(_, msg) => (
+                StatusCode::GONE,
+                "LINK_GONE",
+                "더 이상 쓸 수 없는 링크예요",
+                Some(msg.clone()),
             ),
             ApiError::Rule(s, code, msg) => (
                 StatusCode::from_u16(*s).unwrap_or(StatusCode::BAD_REQUEST),
@@ -106,6 +119,10 @@ impl ApiError {
             status: status.as_u16(),
             code: code.into(),
             detail,
+            reason: match self {
+                ApiError::LinkGone(r, _) => Some((*r).into()),
+                _ => None,
+            },
         };
         (status, serde_json::to_value(body).unwrap())
     }
