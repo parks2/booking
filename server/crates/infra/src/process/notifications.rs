@@ -354,6 +354,7 @@ struct MmsTemplateRow {
     barcode_format: String,
     layout: serde_json::Value,
     brand: String,
+    mms_image_key: Option<String>,
 }
 
 /// 바코드 이미지 MMS (F-812, BR-25e·25g): 게시된 생성기 템플릿 + 쿠폰번호 → JPG → 발송사 업로드 → 이미지 ID.
@@ -369,7 +370,7 @@ async fn mms_image(
         return Ok(None);
     };
     let row: Option<MmsTemplateRow> = sqlx::query_as(
-        "SELECT v.canvas_w, v.canvas_h, v.barcode_format, v.layout, p.brand
+        "SELECT v.canvas_w, v.canvas_h, v.barcode_format, v.layout, p.brand, p.mms_image_key
          FROM coupons c JOIN products p ON p.id = c.product_id
          LEFT JOIN vendors vd ON vd.id = p.vendor_id
          JOIN mms_image_templates t ON t.id = COALESCE(p.mms_template_id, vd.default_mms_template_id)
@@ -408,11 +409,20 @@ async fn mms_image(
                 layout: mms_render::Layout::from_json(&row.layout)?,
             })
         });
-    // 합성은 CPU 작업 → 블로킹 스레드. 상품 이미지(mms_image_key)는 객체 저장소가 붙으면 넘긴다 (지금은 자리 표시)
+    let product_image = product_image(ctx, coupon_id, row.mms_image_key.as_deref()).await?;
+    // 합성은 CPU 작업 → 블로킹 스레드. 상품 이미지를 못 읽으면 자리 표시로 다시 합성한다
     let rendered = match template {
-        Ok(t) => tokio::task::spawn_blocking(move || mms_render::render(&t, &mvars, None))
-            .await
-            .map_err(|e| ProcessError::Other(e.into()))?,
+        Ok(t) => tokio::task::spawn_blocking(move || {
+            match mms_render::render(&t, &mvars, product_image.as_deref()) {
+                Err(mms_render::RenderError::Image(e)) => {
+                    tracing::warn!(error = %e, "MMS 상품 이미지를 읽지 못함 → 자리 표시");
+                    mms_render::render(&t, &mvars, None)
+                }
+                r => r,
+            }
+        })
+        .await
+        .map_err(|e| ProcessError::Other(e.into()))?,
         Err(e) => Err(e),
     };
     let jpg = match rendered {
@@ -426,6 +436,26 @@ async fn mms_image(
         Ok(id) => Ok(Some(id)),
         Err(e) if e.is_permanent() => {
             tracing::error!(coupon = %coupon_id, code = %e.code, error = %e, "MMS 이미지 업로드 거절 → 대체 문자");
+            Ok(None)
+        }
+        Err(e) => Err(ProcessError::External(e)),
+    }
+}
+
+/// 업체 상품 이미지 (`products.mms_image_key`, 객체 저장소). 없거나 지워졌으면 `None` → 자리 표시.
+/// 저장소 일시 장애는 오류로 돌려 재시도한다 (이미지 없이 보내지 않게)
+async fn product_image(ctx: &Ctx, coupon_id: Uuid, key: Option<&str>) -> PResult<Option<Vec<u8>>> {
+    let Some(key) = key.filter(|k| integrations::storage::is_stored_key(k)) else {
+        return Ok(None);
+    };
+    match ctx.ext.storage.get(key).await {
+        Ok(Some(b)) => Ok(Some(b)),
+        Ok(None) => {
+            tracing::warn!(coupon = %coupon_id, key, "MMS 상품 이미지가 저장소에 없음 → 자리 표시");
+            Ok(None)
+        }
+        Err(e) if e.is_permanent() => {
+            tracing::error!(coupon = %coupon_id, key, error = %e, "MMS 상품 이미지 읽기 거절 → 자리 표시");
             Ok(None)
         }
         Err(e) => Err(ProcessError::External(e)),

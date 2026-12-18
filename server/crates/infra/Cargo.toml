@@ -9,6 +9,7 @@ utoipa.workspace = true
 domain.workspace = true
 integrations.workspace = true
 mms_render.workspace = true
+image.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true

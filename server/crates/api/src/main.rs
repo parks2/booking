@@ -51,6 +51,12 @@ async fn main() -> anyhow::Result<()> {
         "integrations"
     );
     let ctx = Ctx::new(pool, Crypto::from_env()?, ext, Settings::from_env());
+
+    // `api media upload <상품 ID> <main|gallery|mms> <파일>` — 운영 어드민 화면이 붙기 전 상품 이미지 올리기
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("media") {
+        return media_command(&ctx, &args[1..]).await;
+    }
     let app = router(AppState::new(ctx, Jwt::from_env()?), &config);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "api listening");
@@ -59,5 +65,22 @@ async fn main() -> anyhow::Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
+    Ok(())
+}
+
+async fn media_command(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
+    use infra::process::media::{upload_product_image, Slot};
+    let usage = "사용법: api media upload <상품 ID> <main|gallery|mms> <파일>";
+    let [cmd, id, slot, file] = args else {
+        anyhow::bail!(usage);
+    };
+    anyhow::ensure!(cmd == "upload", usage);
+    let id = uuid::Uuid::parse_str(id).context("상품 ID 형식")?;
+    let slot = Slot::parse(slot).context(usage)?;
+    let bytes = std::fs::read(file).with_context(|| format!("{file} 읽기"))?;
+    let up = upload_product_image(ctx, id, slot, bytes)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    println!("{}", serde_json::to_string_pretty(&up)?);
     Ok(())
 }

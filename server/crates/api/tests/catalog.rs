@@ -117,3 +117,67 @@ async fn healthz_and_openapi(pool: PgPool) {
     assert_eq!(status, 200);
     assert!(spec["paths"]["/api/v1/products/{id}"].is_object());
 }
+
+/// 객체 저장소에 올린 이미지: API는 키 대신 공개 주소를 내보내고, 로컬 저장소면 `/files/{key}`로 내려준다
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn product_images_use_storage_urls(pool: PgPool) {
+    use infra::process::media::{upload_product_image, Slot};
+    seed(&pool).await;
+    let st = state(&pool);
+    let id = uuid::Uuid::parse_str("01940000-0000-7000-8004-000000000001").unwrap();
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgb8(800, 600)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let main = upload_product_image(&st.ctx, id, Slot::Main, png.clone())
+        .await
+        .unwrap();
+    let extra = upload_product_image(&st.ctx, id, Slot::Gallery, png)
+        .await
+        .unwrap();
+    assert!(main.key.starts_with(&format!("products/{id}/main/")) && main.key.ends_with(".png"));
+
+    let call = |uri: String| {
+        let app = router(st.clone(), &Config::default());
+        async move {
+            let res = app
+                .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = res.status().as_u16();
+            let ct = res
+                .headers()
+                .get("content-type")
+                .map(|v| v.to_str().unwrap().to_string());
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            (status, ct, bytes)
+        }
+    };
+    let (_, _, body) = call(format!("/api/v1/products/{id}")).await;
+    let p: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        p["imageUrl"],
+        format!("http://localhost:8080/files/{}", main.key)
+    );
+    assert_eq!(
+        p["gallery"][0],
+        format!("http://localhost:8080/files/{}", extra.key)
+    );
+    let (_, _, body) = call("/api/v1/products?category=leisure".into()).await;
+    let list: Value = serde_json::from_slice(&body).unwrap();
+    assert!(list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["imageUrl"] == p["imageUrl"]));
+    // 아직 sample:// 인 상품은 그대로
+    let (_, _, body) = call("/api/v1/products/01940000-0000-7000-8004-000000000002".into()).await;
+    let other: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(other["imageUrl"], "sample://kayak");
+
+    let (status, ct, bytes) = call(format!("/files/{}", main.key)).await;
+    assert_eq!((status, ct.as_deref()), (200, Some("image/png")));
+    assert_eq!(&bytes[..4], b"\x89PNG");
+    assert_eq!(call("/files/products/nope.png".into()).await.0, 404);
+    assert_eq!(call("/files/../etc/passwd".into()).await.0, 404);
+}

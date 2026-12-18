@@ -4,10 +4,12 @@
 //! |---|---|
 //! | `PAYMENT_PROVIDER` | `mock`(기본) · `toss` (+ `TOSS_SECRET_KEY`, `TOSS_BASE_URL`) |
 //! | `MESSAGING_PROVIDER` | `mock`(기본) · `solapi` (+ `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_SENDER`, `SOLAPI_PF_ID`, `SOLAPI_BASE_URL`) |
+//! | `STORAGE_PROVIDER` | `local`(기본, + `STORAGE_DIR`=`var/storage`, `STORAGE_PUBLIC_URL`=`http://localhost:8080/files`) · `s3` (+ `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PATH_STYLE`, `STORAGE_PUBLIC_URL`) · `memory` |
 //! | 쿠폰 벤더 | `vendors.code`별 등록. 계약 전에는 `mock`만 |
 //! | 공급사 | `suppliers.code`별 등록. 계약 전에는 `mock_stay`, `mock_car`만 |
 use crate::messaging::{Messenger, MockMessenger, Solapi};
 use crate::payment::{MockPayments, PaymentGateway, TossPayments};
+use crate::storage::{LocalStore, MemoryStore, ObjectStore, S3Config, S3Store};
 use crate::supplier::{BookingSupplier, Capabilities, MockSupplier, SupplierKind};
 use crate::voucher::{CouponVendor, MockVendor};
 use std::collections::HashMap;
@@ -17,6 +19,7 @@ use std::sync::Arc;
 pub struct Integrations {
     pub payments: Arc<dyn PaymentGateway>,
     pub messenger: Arc<dyn Messenger>,
+    pub storage: Arc<dyn ObjectStore>,
     vendors: HashMap<String, Arc<dyn CouponVendor>>,
     suppliers: HashMap<String, Arc<dyn BookingSupplier>>,
 }
@@ -79,6 +82,35 @@ impl Integrations {
                 )))
             }
         }
+        let public = std::env::var("STORAGE_PUBLIC_URL");
+        match std::env::var("STORAGE_PROVIDER")
+            .as_deref()
+            .unwrap_or("local")
+        {
+            "memory" => {}
+            "local" => {
+                b = b.storage(Arc::new(LocalStore::new(
+                    std::env::var("STORAGE_DIR").unwrap_or_else(|_| "var/storage".into()),
+                    public.as_deref().unwrap_or("http://localhost:8080/files"),
+                )));
+            }
+            "s3" => {
+                b = b.storage(Arc::new(S3Store::new(S3Config {
+                    endpoint: var("S3_ENDPOINT")?,
+                    region: var("S3_REGION")?,
+                    bucket: var("S3_BUCKET")?,
+                    access_key_id: var("S3_ACCESS_KEY_ID")?,
+                    secret_access_key: var("S3_SECRET_ACCESS_KEY")?,
+                    path_style: std::env::var("S3_PATH_STYLE").as_deref() == Ok("true"),
+                    public_base_url: var("STORAGE_PUBLIC_URL")?,
+                })));
+            }
+            other => {
+                return Err(ConfigError(format!(
+                    "STORAGE_PROVIDER={other} 는 지원하지 않아요"
+                )))
+            }
+        }
         Ok(b.build())
     }
 
@@ -95,6 +127,7 @@ impl Integrations {
 pub struct IntegrationsBuilder {
     payments: Option<Arc<dyn PaymentGateway>>,
     messenger: Option<Arc<dyn Messenger>>,
+    storage: Option<Arc<dyn ObjectStore>>,
     vendors: HashMap<String, Arc<dyn CouponVendor>>,
     suppliers: HashMap<String, Arc<dyn BookingSupplier>>,
 }
@@ -106,6 +139,10 @@ impl IntegrationsBuilder {
     }
     pub fn messenger(mut self, m: Arc<dyn Messenger>) -> Self {
         self.messenger = Some(m);
+        self
+    }
+    pub fn storage(mut self, s: Arc<dyn ObjectStore>) -> Self {
+        self.storage = Some(s);
         self
     }
     pub fn vendor(mut self, code: &str, v: Arc<dyn CouponVendor>) -> Self {
@@ -145,6 +182,9 @@ impl IntegrationsBuilder {
             messenger: self
                 .messenger
                 .unwrap_or_else(|| Arc::new(MockMessenger::new())),
+            storage: self
+                .storage
+                .unwrap_or_else(|| Arc::new(MemoryStore::default())),
             vendors: self.vendors,
             suppliers: self.suppliers,
         }

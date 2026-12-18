@@ -711,7 +711,7 @@ export interface components {
             discountPercent: number;
             /** Format: uuid */
             id: string;
-            /** @description `sample://…`는 개발용 키 — 클라이언트가 회색 슬롯으로 그린다 */
+            /** @description 공개 주소(CDN). `sample://…`는 개발용 — 클라이언트가 회색 슬롯으로 그린다 */
             imageUrl?: string | null;
             /** @description exchange = 교환권(벤더), voucher = 이용권(직접 계약) */
             kind: string;
@@ -728,6 +728,7 @@ export interface components {
             detailBlocks: Record<string, never>[];
             /** @description 상품정보제공 고시 */
             disclosure?: Record<string, never> | null;
+            /** @description 추가 이미지 공개 주소 */
             gallery: string[];
             /** Format: int32 */
             maxPerOrder: number;

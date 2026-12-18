@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod commerce;
 pub mod coupon;
 pub mod error;
+pub mod files;
 pub mod mine;
 pub mod openapi;
 
@@ -102,11 +103,14 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/me/orders", get(mine::orders))
         .route("/me/trips", get(mine::trips));
 
-    Router::new()
+    let mut app = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/openapi.json", get(|| async { Json(openapi::spec()) }))
-        .nest("/api/v1", v1)
-        .with_state(state)
+        .nest("/api/v1", v1);
+    if matches!(state.ctx.ext.storage.info().provider, "local" | "memory") {
+        app = app.route("/files/{*key}", get(files::get));
+    }
+    app.with_state(state)
         .layer(cors)
         .layer(PropagateRequestIdLayer::new(x_request_id.clone()))
         .layer(TraceLayer::new_for_http())

@@ -30,7 +30,7 @@ pub struct ProductCard {
     pub sale_price: i64,
     /// 정가 대비 할인율(%). 할인이 없으면 0
     pub discount_percent: i32,
-    /// `sample://…`는 개발용 키 — 클라이언트가 회색 슬롯으로 그린다
+    /// 공개 주소(CDN). `sample://…`는 개발용 — 클라이언트가 회색 슬롯으로 그린다
     pub image_url: Option<String>,
     pub category_code: String,
     pub region_name: Option<String>,
@@ -75,6 +75,7 @@ pub struct ProductDetail {
     pub max_per_order: i32,
     /// 직접 계약 상품 재고가 없으면 true
     pub sold_out: bool,
+    /// 추가 이미지 공개 주소
     #[schema(value_type = Vec<String>)]
     pub gallery: serde_json::Value,
     #[schema(value_type = Vec<Object>)]
@@ -156,6 +157,28 @@ pub struct ProductListParams {
 
 const HOME_CURATION_SIZE: i64 = 10;
 
+/// 저장소 키 → 공개 주소 (객체 저장소·CDN)
+fn card(s: &AppState, r: ProductCardRow) -> ProductCard {
+    let mut c: ProductCard = r.into();
+    c.image_url = infra::process::media::display_url(&s.ctx, c.image_url);
+    c
+}
+
+fn detail(s: &AppState, r: ProductDetailRow) -> ProductDetail {
+    let mut d: ProductDetail = r.into();
+    d.card.image_url = infra::process::media::display_url(&s.ctx, d.card.image_url);
+    d.gallery = infra::process::media::display_gallery(&s.ctx, &d.gallery);
+    // 상세 블록의 이미지 키 → url
+    if let Some(blocks) = d.detail_blocks.as_array_mut() {
+        for b in blocks {
+            if let Some(key) = b.get("key").and_then(|k| k.as_str()).map(str::to_string) {
+                b["url"] = infra::process::media::display_url(&s.ctx, Some(key)).into();
+            }
+        }
+    }
+    d
+}
+
 #[utoipa::path(get, path = "/api/v1/home", tag = "catalog", responses((status = 200, body = Home)))]
 pub async fn home(State(s): State<AppState>) -> Result<Json<Home>, ApiError> {
     let categories = repo::categories(&s.pool).await?;
@@ -166,7 +189,7 @@ pub async fn home(State(s): State<AppState>) -> Result<Json<Home>, ApiError> {
             curations.push(Curation {
                 code: c.code,
                 title: c.title,
-                items: items.into_iter().map(Into::into).collect(),
+                items: items.into_iter().map(|r| card(&s, r)).collect(),
             });
         }
     }
@@ -209,7 +232,7 @@ pub async fn curation(
     Ok(Json(Curation {
         code: c.code,
         title: c.title,
-        items: items.into_iter().map(Into::into).collect(),
+        items: items.into_iter().map(|r| card(&s, r)).collect(),
     }))
 }
 
@@ -230,7 +253,7 @@ pub async fn list_products(
     };
     let (rows, next) = repo::list_products(&s.pool, &q).await?;
     Ok(Json(ProductPage {
-        items: rows.into_iter().map(Into::into).collect(),
+        items: rows.into_iter().map(|r| card(&s, r)).collect(),
         next_cursor: next.map(|id| URL_SAFE_NO_PAD.encode(id.as_bytes())),
     }))
 }
@@ -247,7 +270,7 @@ pub async fn product(
     let row = repo::product(&s.pool, id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    Ok(Json(row.into()))
+    Ok(Json(detail(&s, row)))
 }
 
 fn decode_cursor(c: &str) -> Result<Uuid, ApiError> {

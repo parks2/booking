@@ -496,3 +496,95 @@ async fn f812_barcode_mms_and_fallbacks(pool: PgPool) {
     };
     assert!(text.contains(&code), "{text}");
 }
+
+fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(w, h, image::Rgb(rgb));
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+/// F-810: 업체 상품 이미지를 객체 저장소에 올리면 MMS 합성에 들어간다. 검사·이전 파일 정리·저장소에서 사라졌을 때
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn f810_product_image_upload_and_mms_composition(pool: PgPool) {
+    use infra::process::media::{upload_product_image, Slot};
+    let t = setup(pool).await;
+    let bakery = Uuid::parse_str(BAKERY).unwrap();
+    let rule = |r: Result<_, ProcessError>| code(r.unwrap_err());
+
+    // 검사
+    assert_eq!(
+        rule(upload_product_image(&t.ctx, bakery, Slot::Mms, b"hello".to_vec()).await),
+        "IMAGE_FORMAT"
+    );
+    assert_eq!(
+        rule(upload_product_image(&t.ctx, bakery, Slot::Main, png(700, 700, [0, 0, 0])).await),
+        "IMAGE_TOO_SMALL"
+    );
+    assert_eq!(
+        rule(upload_product_image(&t.ctx, bakery, Slot::Mms, vec![0; 3 * 1024 * 1024]).await),
+        "IMAGE_TOO_LARGE"
+    );
+    assert_eq!(
+        rule(
+            upload_product_image(&t.ctx, Uuid::now_v7(), Slot::Mms, png(640, 400, [0, 0, 0])).await
+        ),
+        "NOT_FOUND"
+    );
+    sqlx::query("UPDATE products SET gallery = (SELECT jsonb_agg('sample://g'::text) FROM generate_series(1, 10)) WHERE id = $1")
+        .bind(bakery)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        rule(upload_product_image(&t.ctx, bakery, Slot::Gallery, png(800, 600, [0, 0, 0])).await),
+        "GALLERY_FULL"
+    );
+
+    // 올리기 → 다시 올리면 이전 파일은 지운다
+    let first = upload_product_image(&t.ctx, bakery, Slot::Mms, png(640, 400, [0, 0, 255]))
+        .await
+        .unwrap();
+    let up = upload_product_image(&t.ctx, bakery, Slot::Mms, png(640, 400, [220, 20, 20]))
+        .await
+        .unwrap();
+    assert_ne!(first.key, up.key);
+    let store = &t.ctx.ext.storage;
+    assert!(
+        store.get(&first.key).await.unwrap().is_none(),
+        "이전 파일 삭제"
+    );
+    assert!(store.get(&up.key).await.unwrap().is_some());
+    let (key,): (Option<String>,) =
+        sqlx::query_as("SELECT mms_image_key FROM products WHERE id = $1")
+            .bind(bakery)
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(key.as_deref(), Some(up.key.as_str()));
+
+    // 발송: 상품 이미지 칸(image_top 0,0~640×400)이 빨간 업체 이미지로 채워진다
+    let red_at_top = |jpg: &[u8]| {
+        let px = image::load_from_memory(jpg)
+            .unwrap()
+            .to_rgb8()
+            .get_pixel(320, 200)
+            .0;
+        px[0] > 180 && px[1] < 70 && px[2] < 70
+    };
+    buy(&t, BAKERY).await;
+    let Body::Mms { image_id, .. } = last_body(&t).await else {
+        panic!("MMS가 아님")
+    };
+    assert!(red_at_top(&t.sms.image(&image_id).unwrap()));
+
+    // 저장소에서 사라졌으면 자리 표시로 합성해 그대로 MMS
+    store.delete(&up.key).await.unwrap();
+    buy(&t, BAKERY).await;
+    let Body::Mms { image_id, .. } = last_body(&t).await else {
+        panic!("MMS가 아님")
+    };
+    assert!(!red_at_top(&t.sms.image(&image_id).unwrap()));
+}

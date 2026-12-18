@@ -12,6 +12,7 @@ pub mod contract;
 pub mod error;
 pub mod messaging;
 pub mod payment;
+pub mod storage;
 pub mod supplier;
 pub mod voucher;
 

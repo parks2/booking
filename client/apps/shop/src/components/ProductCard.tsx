@@ -1,13 +1,16 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { imageUri, kindLabel, won, type ProductCard as Card } from "@yeogi/api";
 
-export function Thumb({ url, label, className }: { url?: string | null; label: string; className?: string }) {
+/** 상품 사진. 주소가 없거나 못 읽으면(저장소·CDN 오류) 회색 슬롯 */
+export function Thumb({ url, label, className, fallback = "사진" }: { url?: string | null; label: string; className?: string; fallback?: string }) {
   const src = imageUri(url);
-  return src ? (
-    <img className={`thumb ${className ?? ""}`} src={src} alt={label} />
+  const [failed, setFailed] = useState<string | null>(null);
+  return src && failed !== src ? (
+    <img className={`thumb ${className ?? ""}`} src={src} alt={label} loading="lazy" onError={() => setFailed(src)} />
   ) : (
     <div className={`thumb placeholder ${className ?? ""}`} role="img" aria-label={label}>
-      사진
+      {fallback}
     </div>
   );
 }

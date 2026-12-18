@@ -8,7 +8,7 @@
 ```
 server/                      Cargo workspace
   crates/domain/             업무 규칙(BR)·상태 머신·금액 계산. I/O 없음, 단위 테스트
-  crates/integrations/       외부 연동 어댑터 (결제·문자·쿠폰 벤더·예약 공급사). trait + mock + 실제 구현 + 계약 테스트
+  crates/integrations/       외부 연동 어댑터 (결제·문자·쿠폰 벤더·예약 공급사·객체 저장소). trait + mock + 실제 구현 + 계약 테스트
   crates/mms_render/         바코드 MMS 이미지 합성 (F-812). I/O 없음, Noto Sans KR 한글 서브셋 내장(OFL)
   crates/infra/              DB(sqlx)·업무 처리(process)·암호화·멱등키·outbox
   crates/api/                axum 라우터 (bin: api). `api openapi`로 스펙 출력
@@ -38,6 +38,7 @@ pnpm dev:shop                              # 웹 http://localhost:5173 (/api →
 EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또는 에뮬레이터)
 ```
 
+- 상품 사진 올리기: `cargo run -p api -- media upload <상품 ID> main <파일>` (MMS 합성용은 `mms`). 로컬 저장소는 `server/var/storage`, 주소는 `http://localhost:8080/files/…` — 앱 기기에서 보려면 `STORAGE_PUBLIC_URL`을 PC IP로 바꾼다.
 - Android 에뮬레이터는 `EXPO_PUBLIC_API_URL`이 없으면 `10.0.2.2:8080`, iOS 시뮬레이터는 `localhost:8080`을 쓴다.
 - API를 바꾸면 `pnpm gen:api`로 `packages/api/spec/openapi.json`과 `src/schema.d.ts`를 다시 만든다. CI가 어긋남을 잡는다.
 - Expo 버전 서버에 접근할 수 없는 환경에서는 `EXPO_OFFLINE=1`을 붙인다(패키지 버전은 Expo에 들어 있는 목록으로 맞춘다).
@@ -58,6 +59,7 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 |---|---|---|---|
 | 결제 | `PaymentGateway` (confirm·find_by_order·cancel) | `MockPayments`, `TossPayments`(v1) | `PAYMENT_PROVIDER=mock\|toss` |
 | 문자·알림톡 | `Messenger` (prepare→send, lookup, upload_mms_image) | `MockMessenger`, `Solapi`(groups API) | `MESSAGING_PROVIDER=mock\|solapi` |
+| 객체 저장소 | `ObjectStore` (put·get·delete 멱등, public_url) | `MemoryStore`, `LocalStore`(폴더 + api `/files`), `S3Store`(SigV4 — AWS S3·NCP Object Storage·R2·MinIO) | `STORAGE_PROVIDER=local\|s3\|memory` |
 | 쿠폰 벤더 | `CouponVendor` (issue·find·cancel·extend) | `MockVendor` (실제 벤더는 계약 후) | 상품의 벤더 코드로 등록 |
 | 예약 공급사 | `BookingSupplier` (search·quote·book·find_by_ref·cancel·parse_webhook, capabilities) | `MockSupplier` (ONDA·렌터카는 계약 후) | 공급사 코드로 등록 |
 
@@ -178,13 +180,31 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 발송 연결: `notification.send`에서 mms 템플릿이면 상품(없으면 벤더 기본) 템플릿의 **게시 버전**으로 합성 → 발송사 업로드 → MMS. 합성 이미지는 저장하지 않는다 | ✅ | 합성·업로드 거절이면 쿠폰번호 단문(SMS)으로 대체, 업로드 일시 장애는 outbox 재시도 |
 | 쿠폰 페이지 `barcode {format, value}`: 바코드 MMS 쿠폰은 템플릿 형식, 그 밖은 `vendors.barcode_format`, 직접 발행은 CODE128 → 웹이 SVG로 그림 (`@yeogi/api` `code128Modules`·`qrModules`) | ✅ | 문자 이미지와 화면 바코드가 같은 값·형식 |
 | 시드: 게시된 템플릿 「기본 · 이미지 위」 + 바코드 MMS 상품 「골목 베이커리」 | ✅ | |
-| 상품 이미지 합성 (`products.mms_image_key`) | ⬜ | 객체 저장소 붙을 때. 지금은 브랜드 이름 자리 표시 |
+| 상품 이미지 합성 (`products.mms_image_key`) | ✅ | 아래 「객체 저장소」. 저장소에 없으면 자리 표시로 합성 |
 | 관리자 생성기 화면·API (`/mms-templates` 미리보기·테스트 발송·게시) | ⬜ | 운영 어드민 구간 |
 | MMS 도달 실패 시 SMS 재적재 (`…:sms` dedupe) | ⬜ | 솔라피 도달 웹훅과 같이 |
 
 개발 도구: `cargo run -p mms_render --example preview -- <폴더> [코드]`(프리셋 × 형식 6장), `--example preset_json -- image_top`(레이아웃 JSON), `--example scan -- <이미지>`(바코드 읽기). 로컬 worker에 `MOCK_MMS_DIR=<폴더>`를 주면 mock 발송기가 업로드된 JPG를 저장한다.
 
 테스트: `mms_render` 5 (프리셋 3 × CODE128·QR × 코드 3개를 합성 후 rxing으로 다시 읽기, cover 맞춤, 검사, 말줄임, 도우미) · infra `f812_barcode_mms_and_fallbacks` (MMS·이미지 업로드, 페이지 바코드 형식, 업로드 일시 장애 재시도, 업로드 거절·깨진 템플릿 → SMS) · `@yeogi/api` 25. 브라우저로 바코드 상품 구매 → worker가 보낸 MMS 이미지와 쿠폰 페이지 화면(CODE128·QR)을 각각 스캔해 같은 쿠폰번호가 나오는 것을 확인.
+
+### S2 — 객체 저장소 (상품 이미지, F-810·F-813) 🚧
+
+| 항목 | 상태 | 메모 |
+|---|---|---|
+| `ObjectStore` trait + 계약 테스트 (쓰기·읽기·덮어쓰기·지우기 멱등, 없는 키 None, 잘못된 키는 영구 오류) | ✅ | memory·local·S3 모두 같은 계약 |
+| S3 호환 어댑터: SigV4 서명, path style·가상 호스트, S3 오류 XML 분류(권한 = 영구, SlowDown·429 = 재시도, 5xx = 모름) | ✅ | 서명은 AWS 공식 테스트 벡터·AWS SDK(botocore)와 같은 값인지 단위 테스트 |
+| 올리기 `media::upload_product_image`: JPG·PNG·WebP, 2MB 이하, 가로 750px(대표·추가)·320px(MMS) 이상, 6000px 이하 → `products/{id}/{main\|gallery\|mms}/{uuid}.{ext}` → DB에 키 → 이전 파일 삭제 | ✅ | 키가 매번 새 이름이라 CDN 캐시를 비울 필요가 없다. 추가 이미지 10장까지 |
+| 운영 도구 `api media upload <상품 ID> <main\|gallery\|mms> <파일>` | ✅ | 운영 어드민 API(`POST /products/{id}/mms-image` 등)가 이 함수를 그대로 부른다 |
+| 화면 주소: 상품 목록·상세·내 이용권이 키 대신 공개 주소(`STORAGE_PUBLIC_URL` + 키)를 내보낸다. `sample://`·`http(s)://`는 그대로 | ✅ | 로컬 저장소면 api가 `/files/{key}`로 내려준다 |
+| MMS 합성: worker가 `mms_image_key`를 저장소에서 읽어 상품 이미지 칸에 넣는다. 없거나 깨졌으면 자리 표시, 저장소 일시 장애는 재시도 | ✅ | |
+| 웹·앱 사진을 못 읽으면 회색 슬롯 | ✅ | |
+| 상세 블록 이미지(`detail_blocks[].key`) 주소 변환 | ✅ | `url`을 붙여 내보낸다. 블록 편집은 운영 어드민 구간 |
+| 운영 버킷·CDN | ⬜ | 업체 결정 후 비공개 버킷 + CDN(원본 접근 제한). 키는 시크릿 매니저 |
+
+실제 S3 호환 서버로 확인: `S3_CONTRACT_ENDPOINT`(+ `_REGION`·`_BUCKET`·`_ACCESS_KEY_ID`·`_SECRET_ACCESS_KEY`·`_PATH_STYLE`)를 주면 `cargo test -p integrations --test contract s3_live`가 그 저장소로 계약 테스트를 돈다. 로컬에서는 moto S3 서버로 돌려 통과.
+
+테스트: integrations 저장소 단위 5·계약 3 (memory·local·S3 모의 서버, 권한·연결 오류 분류) · infra `f810_product_image_upload_and_mms_composition` (검사 오류 5종, 이전 파일 삭제, MMS 이미지에 업체 이미지가 들어감, 저장소에서 사라지면 자리 표시) · api `product_images_use_storage_urls` (목록·상세 공개 주소, `/files` 내려주기·404). S3 호환 서버(moto)를 저장소로 api·worker를 띄워 `api media upload`로 올린 뒤 웹 홈에 사진이 나오고, 바코드 상품을 사면 MMS 이미지에 업체 이미지와 바코드가 함께 들어가 스캔되는 것을 확인.
 
 ### 다음 구간 (기획서 §11과 같은 구간, 앱 작업 추가)
 

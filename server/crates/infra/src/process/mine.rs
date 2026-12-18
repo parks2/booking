@@ -143,7 +143,7 @@ pub async fn trips(ctx: &Ctx, phone_hash: &[u8]) -> PResult<Trips> {
                     status,
                     product_name: name,
                     brand,
-                    image_url: image,
+                    image_url: super::media::display_url(ctx, image),
                     valid_until: until,
                     sender_name: sender,
                     order_no: (buyer.as_slice() == phone_hash).then_some(order_no),

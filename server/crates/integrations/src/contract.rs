@@ -2,6 +2,7 @@
 //! 새 업체 어댑터를 만들면 이 함수들을 그 어댑터로 돌린다 (실제 업체는 테스트 서버나 HTTP 모의 서버로).
 use crate::messaging::{Body, LookupResult, Messenger, OutboundMessage};
 use crate::payment::{CancelRequest, ConfirmRequest, PaymentGateway, PaymentStatus};
+use crate::storage::ObjectStore;
 use crate::supplier::{BookRequest, BookingSupplier, Guest, SearchQuery};
 use crate::voucher::{CouponVendor, IssueRequest};
 
@@ -107,4 +108,33 @@ pub async fn booking_supplier(s: &dyn BookingSupplier, q: &SearchQuery) {
     let b = s.book(&req).await.expect("book again");
     assert_eq!(a.supplier_ref, b.supplier_ref);
     assert_eq!(s.find_by_ref(&req.booking_id).await.expect("find"), Some(a));
+}
+
+/// 쓰기 → 읽기 → 덮어쓰기(멱등) → 지우기 → 없는 키는 None·지우기 성공, 잘못된 키는 영구 오류
+pub async fn object_store(s: &dyn ObjectStore, prefix: &str) {
+    let key = format!("{prefix}/contract/a.jpg");
+    assert_eq!(s.get(&key).await.expect("get missing"), None);
+    s.put(&key, b"one".to_vec(), "image/jpeg")
+        .await
+        .expect("put");
+    assert_eq!(
+        s.get(&key).await.expect("get").as_deref(),
+        Some(&b"one"[..])
+    );
+    s.put(&key, b"two".to_vec(), "image/jpeg")
+        .await
+        .expect("put again");
+    assert_eq!(
+        s.get(&key).await.expect("get").as_deref(),
+        Some(&b"two"[..])
+    );
+    assert!(s.public_url(&key).ends_with(&key));
+    s.delete(&key).await.expect("delete");
+    s.delete(&key).await.expect("delete again (idempotent)");
+    assert_eq!(s.get(&key).await.expect("get deleted"), None);
+    let e = s
+        .put("../x", b"x".to_vec(), "image/jpeg")
+        .await
+        .unwrap_err();
+    assert!(e.is_permanent());
 }

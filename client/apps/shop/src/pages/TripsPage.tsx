@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   bookingStatusLabel,
   couponStatusLabel,
-  imageUri,
   periodText,
   splitTrips,
   useMyTrips,
@@ -15,6 +14,7 @@ import {
 } from "@yeogi/api";
 import { store } from "../checkout/store";
 import { PhoneGate, SignedAs } from "../components/PhoneGate";
+import { Thumb } from "../components/ProductCard";
 import { ErrorState, Loading } from "../components/States";
 
 const tone = (s: string) =>
@@ -112,10 +112,9 @@ function BookingRow({ b }: { b: TripBooking }) {
 }
 
 function CouponRow({ c }: { c: TripCoupon }) {
-  const img = imageUri(c.imageUrl);
   const body = (
     <div className="card wide" style={{ border: 0, padding: 0 }}>
-      {img ? <img className="thumb" src={img} alt="" /> : <div className="thumb placeholder">쿠폰</div>}
+      <Thumb url={c.imageUrl} label={c.productName} fallback="쿠폰" />
       <div className="card-body">
         <span className={`badge ${tone(c.status)}`}>{couponStatusLabel(c.status)}</span>
         <span className="muted small">{c.brand}</span>

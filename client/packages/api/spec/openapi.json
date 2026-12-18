@@ -2229,7 +2229,7 @@
               "string",
               "null"
             ],
-            "description": "`sample://…`는 개발용 키 — 클라이언트가 회색 슬롯으로 그린다"
+            "description": "공개 주소(CDN). `sample://…`는 개발용 — 클라이언트가 회색 슬롯으로 그린다"
           },
           "kind": {
             "type": "string",
@@ -2299,7 +2299,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "추가 이미지 공개 주소"
               },
               "maxPerOrder": {
                 "type": "integer",

@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { color, radius } from "@yeogi/tokens";
 import { imageUri } from "@yeogi/api";
 
 export function Thumb({ url, style }: { url?: string | null; style?: ViewStyle }) {
   const uri = imageUri(url);
-  if (uri) return <Image source={{ uri }} style={[styles.thumb, style as object]} accessibilityIgnoresInvertColors />;
+  // 못 읽으면(저장소·CDN 오류) 회색 슬롯
+  const [failed, setFailed] = useState<string | null>(null);
+  if (uri && failed !== uri)
+    return <Image source={{ uri }} style={[styles.thumb, style as object]} onError={() => setFailed(uri)} accessibilityIgnoresInvertColors />;
   return (
     <View style={[styles.thumb, styles.placeholder, style]} accessibilityLabel="사진">
       <Text style={styles.placeholderText}>사진</Text>
