@@ -15,8 +15,12 @@ export function Shell() {
     <div className="shell">
       <nav className="side" aria-label="운영 메뉴">
         <div className="brand">여기선물 운영</div>
+        <NavLink to="/orders">주문</NavLink>
+        <NavLink to="/coupons">쿠폰</NavLink>
+        <NavLink to="/notifications">발송</NavLink>
         <NavLink to="/products">상품</NavLink>
         <NavLink to="/mms-templates">바코드 이미지 생성기</NavLink>
+        <NavLink to="/banned-words">금칙어</NavLink>
         <div className="who">
           <span>{me.data.email}</span>
           <span className="badge">{ROLE[me.data.role] ?? me.data.role}</span>

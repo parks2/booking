@@ -20,6 +20,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/banned-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_banned_words"];
+        put?: never;
+        /** 금칙어 등록 — 메시지 카드, 상품 상세, 발송 문구, 바코드 템플릿 고정 문구에 바로 적용 */
+        post: operations["admin_add_banned_word"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/banned-words/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 글을 넣어 걸리는 금칙어가 있는지 확인 (운영 화면의 시험용) */
+        post: operations["admin_check_banned_words"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/banned-words/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["admin_remove_banned_word"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/coupons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_coupons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/coupons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_coupon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/coupons/{id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 운영자 재발송: 같은 번호·같은 링크, 발급 때 방식 그대로. 사용 가능한 쿠폰만, 하루 3번 */
+        post: operations["admin_resend_coupon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/coupons/{id}/reveal-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 쿠폰번호 원문 보기 (상담용, 사유 필수) */
+        post: operations["admin_reveal_coupon_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/me": {
         parameters: {
             query?: never;
@@ -140,6 +256,55 @@ export interface paths {
             cookie?: never;
         };
         get: operations["admin_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 발송 목록 — 기본은 발송 실패 (F-802) */
+        get: operations["admin_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_orders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/orders/{orderNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_order"];
         put?: never;
         post?: never;
         delete?: never;
@@ -669,6 +834,128 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminCouponDetail: components["schemas"]["AdminCouponSummary"] & {
+            events: components["schemas"]["AdminCouponEventView"][];
+            notifications: components["schemas"]["AdminNotificationView"][];
+            /** @description 지금 운영자 재발송을 할 수 있는지, 못 하면 이유 */
+            resendBlocked?: string | null;
+        };
+        AdminCouponEventView: {
+            /** @description system · buyer · recipient · merchant · admin · vendor */
+            actorType: string;
+            /** Format: date-time */
+            createdAt: string;
+            fromStatus?: string | null;
+            reason?: string | null;
+            toStatus: string;
+        };
+        AdminCouponSummary: {
+            /**
+             * Format: int64
+             * @description 최근 24시간 운영자 재발송 횟수
+             */
+            adminResendsToday: number;
+            /** @description 끝 4자리만 보이는 쿠폰번호 */
+            codeMasked?: string | null;
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            /** @description 발급 때 고정된 발송 방식 (BR-25d) */
+            deliveryMode: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            issuedAt?: string | null;
+            orderNo: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            recipientName?: string | null;
+            recipientPhoneMasked: string;
+            /**
+             * Format: int32
+             * @description 받는 분 셀프 재발송 횟수 (누적 5회까지)
+             */
+            resendCount: number;
+            /** @description issuing · active · used · expired · cancelled · refund_pending · refunded · issue_failed */
+            status: string;
+            /** Format: date-time */
+            usedAt?: string | null;
+            /** Format: date */
+            validUntil: string;
+        };
+        AdminNotificationView: {
+            /** @description 실제로 간 채널 (alimtalk · lms · sms · mms) */
+            channelUsed?: string | null;
+            /** Format: uuid */
+            couponId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            failCode?: string | null;
+            /** Format: uuid */
+            id: string;
+            orderNo?: string | null;
+            /** @description queued · sending · accepted · delivered · failed */
+            status: string;
+            templateCode: string;
+            toMasked: string;
+        };
+        AdminOrderDetail: components["schemas"]["AdminOrderSummary"] & {
+            /** @description 선물 카드 보내는 사람 (메시지 내용은 보이지 않는다) */
+            cardSender?: string | null;
+            coupons: components["schemas"]["AdminCouponSummary"][];
+            /** Format: int64 */
+            discount: number;
+            items: components["schemas"]["AdminOrderItemView"][];
+            notifications: components["schemas"]["AdminNotificationView"][];
+            payment?: null | components["schemas"]["AdminPaymentView"];
+            /** Format: date-time */
+            paymentDueAt: string;
+            /** Format: int64 */
+            subtotal: number;
+        };
+        AdminOrderItemView: {
+            /** @description coupon · stay · car */
+            itemType: string;
+            productName: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: int64 */
+            unitPrice: number;
+        };
+        AdminOrderSummary: {
+            buyerName?: string | null;
+            buyerPhoneMasked: string;
+            /** Format: int64 */
+            couponCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description 첫 품목 이름 */
+            itemName: string;
+            orderNo: string;
+            /** Format: date-time */
+            paidAt?: string | null;
+            /** @description self · gift */
+            purpose: string;
+            /** Format: int64 */
+            refundedTotal: number;
+            /** @description pending_payment · paid · partially_refunded · refunded · payment_failed · expired */
+            status: string;
+            /** Format: int64 */
+            total: number;
+        };
+        AdminPaymentView: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            approvedAt?: string | null;
+            /** Format: int64 */
+            cancelledAmount: number;
+            method?: string | null;
+            provider: string;
+            status: string;
+        };
         AdminProduct: {
             brand: string;
             /** @description link · mms_image · text_code */
@@ -698,12 +985,45 @@ export interface components {
             /** @description draft · on_sale · paused · ended … */
             status: string;
         };
+        AdminResent: {
+            /** Format: uuid */
+            notificationId: string;
+            /** @description 쿠폰 도착 템플릿 (발급 때 방식 그대로) */
+            templateCode: string;
+            toMasked: string;
+        };
+        AdminRevealedCode: {
+            code: string;
+        };
         /** @description 로그인한 운영자 */
         AdminUser: {
             email: string;
             /** Format: uuid */
             id: string;
             role: components["schemas"]["Role"];
+        };
+        BannedCheck: {
+            /** @description 걸린 금칙어 (없으면 null) */
+            matched?: string | null;
+        };
+        BannedCheckRequest: {
+            text: string;
+        };
+        BannedWord: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description 등록한 운영자 이메일 */
+            createdBy: string;
+            /** Format: uuid */
+            id: string;
+            note?: string | null;
+            word: string;
+        };
+        BannedWordRequest: {
+            /** @description 등록 이유 (100자) */
+            note?: string | null;
+            /** @description 2~30자. 띄어쓰기·기호는 무시하고 비교한다 */
+            word: string;
         };
         /**
          * @description 매장 스캐너용 바코드. 화면에서 그린다 (05-api §2.4). 형식: 바코드 MMS 쿠폰은 문자 이미지와 같게 템플릿 게시본,
@@ -1256,6 +1576,10 @@ export interface components {
             /** Format: date-time */
             startAt: string;
         };
+        ReasonRequest: {
+            /** @description 사유 (2~200자, 감사 로그에 남는다) */
+            reason: string;
+        };
         RecipientIn: {
             name?: string | null;
             phone: string;
@@ -1475,6 +1799,255 @@ export interface operations {
             };
             /** @description LOGIN_LOCKED */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_banned_words: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BannedWord"][];
+                };
+            };
+        };
+    };
+    admin_add_banned_word: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BannedWordRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BannedWord"];
+                };
+            };
+            /** @description BANNED_WORD_EXISTS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description BANNED_WORD_LENGTH */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_check_banned_words: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BannedCheckRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BannedCheck"];
+                };
+            };
+        };
+    };
+    admin_remove_banned_word: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_coupons: {
+        parameters: {
+            query?: {
+                /** @description 받는 분 휴대폰 번호 */
+                phone?: string;
+                /** @description 쿠폰번호 (띄어쓰기·하이픈 무시) */
+                code?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCouponSummary"][];
+                };
+            };
+            /** @description QUERY_REQUIRED · INVALID_PHONE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_coupon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCouponDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_resend_coupon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminResent"];
+                };
+            };
+            /** @description COUPON_NOT_ACTIVE · PII_PURGED · REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RESEND_LIMIT */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_reveal_coupon_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRevealedCode"];
+                };
+            };
+            /** @description REASON_REQUIRED */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1782,6 +2355,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionInfo"][];
+                };
+            };
+        };
+    };
+    admin_notifications: {
+        parameters: {
+            query?: {
+                /** @description 기본 failed (queued · sending · accepted · delivered · failed) */
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNotificationView"][];
+                };
+            };
+        };
+    };
+    admin_orders: {
+        parameters: {
+            query?: {
+                /** @description 주문번호 · 휴대폰 번호(구매자·받는 분) · 구매자 이름. 비우면 최근 주문 */
+                q?: string;
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrderSummary"][];
+                };
+            };
+        };
+    };
+    admin_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrderDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

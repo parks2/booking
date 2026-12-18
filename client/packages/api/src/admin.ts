@@ -19,6 +19,12 @@ export type DeliveryConfig = S["DeliveryConfig"];
 export type DeliveryTest = S["DeliveryTest"];
 export type DetailBlock = S["DetailBlock"];
 export type DetailBlockView = S["DetailBlockView"];
+export type BannedWord = S["BannedWord"];
+export type AdminOrderSummary = S["AdminOrderSummary"];
+export type AdminOrderDetail = S["AdminOrderDetail"];
+export type AdminCouponSummary = S["AdminCouponSummary"];
+export type AdminCouponDetail = S["AdminCouponDetail"];
+export type AdminNotification = S["AdminNotificationView"];
 
 /** 레이아웃 요소 (mms_render `Element`) */
 export type LayoutElement = {
@@ -104,6 +110,12 @@ export const adminKeys = {
   products: (q: string, mode: string) => ["admin", "products", q, mode] as const,
   product: (id: string) => ["admin", "product", id] as const,
   templates: ["admin", "mms-templates"] as const,
+  bannedWords: ["admin", "banned-words"] as const,
+  orders: (q: string, status: string) => ["admin", "orders", q, status] as const,
+  order: (no: string) => ["admin", "order", no] as const,
+  coupons: (phone: string, code: string) => ["admin", "coupons", phone, code] as const,
+  coupon: (id: string) => ["admin", "coupon", id] as const,
+  notifications: (status: string) => ["admin", "notifications", status] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
   versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
 };
@@ -211,6 +223,133 @@ export function useSaveProductDetail(id: string) {
       qc.setQueryData(adminKeys.product(id), p);
       qc.invalidateQueries({ queryKey: ["admin", "products"] });
     },
+  });
+}
+
+/** 주문 검색: 주문번호·휴대폰 번호·구매자 이름. 비우면 최근 주문 */
+export function useAdminOrders(q: string, status = "") {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.orders(q, status),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/orders", { params: { query: { q: q || undefined, status: status || undefined } } })),
+  });
+}
+
+export function useAdminOrder(orderNo: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.order(orderNo),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/orders/{orderNo}", { params: { path: { orderNo } } })),
+  });
+}
+
+/** 쿠폰 검색: 받는 분 번호 또는 쿠폰번호 (둘 다 비면 부르지 않는다) */
+export function useAdminCoupons(phone: string, code: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.coupons(phone, code),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/coupons", { params: { query: { phone: phone || undefined, code: code || undefined } } })),
+    enabled: !!(phone || code),
+  });
+}
+
+export function useAdminCoupon(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.coupon(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/coupons/{id}", { params: { path: { id } } })),
+  });
+}
+
+/** 쿠폰번호 원문 보기 (사유 필수, 감사 로그) */
+export function useRevealCouponCode(id: string) {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: (reason: string) => unwrap(api.POST("/api/admin/v1/coupons/{id}/reveal-code", { params: { path: { id } }, body: { reason } })),
+  });
+}
+
+/** 운영자 재발송 (같은 번호·같은 방식, 하루 3번) */
+export function useResendCoupon(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason: string) => unwrap(api.POST("/api/admin/v1/coupons/{id}/resend", { params: { path: { id } }, body: { reason } })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: adminKeys.coupon(id) });
+      qc.invalidateQueries({ queryKey: ["admin", "order"] });
+      qc.invalidateQueries({ queryKey: ["admin", "notifications"] });
+    },
+  });
+}
+
+export function useAdminNotifications(status = "failed") {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.notifications(status),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/notifications", { params: { query: { status } } })),
+  });
+}
+
+export const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending_payment: "결제 대기",
+  paid: "결제 완료",
+  partially_refunded: "부분 환불",
+  refunded: "환불",
+  payment_failed: "결제 실패",
+  expired: "결제 기한 지남",
+};
+
+export const COUPON_STATUS_LABELS: Record<string, string> = {
+  issuing: "발급 중",
+  active: "사용 가능",
+  used: "사용함",
+  expired: "만료",
+  cancelled: "취소",
+  refund_pending: "환불 진행",
+  refunded: "환불",
+  issue_failed: "발급 실패",
+};
+
+export const NOTIFICATION_STATUS_LABELS: Record<string, string> = {
+  queued: "대기",
+  sending: "보내는 중",
+  accepted: "접수",
+  delivered: "도달",
+  failed: "실패",
+};
+
+export function useBannedWords() {
+  const { api } = useAdmin();
+  return useQuery({ queryKey: adminKeys.bannedWords, queryFn: () => unwrap(api.GET("/api/admin/v1/banned-words")) });
+}
+
+export function useAddBannedWord() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { word: string; note?: string | null }) => unwrap(api.POST("/api/admin/v1/banned-words", { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.bannedWords }),
+  });
+}
+
+export function useRemoveBannedWord() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const r = await api.DELETE("/api/admin/v1/banned-words/{id}", { params: { path: { id } } });
+      if (!r.response.ok) throw new ApiError(r.response.status, (r.error ?? {}) as ConstructorParameters<typeof ApiError>[1]);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.bannedWords }),
+  });
+}
+
+/** 글을 넣어 걸리는 금칙어 확인 */
+export function useCheckBannedWords() {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: (text: string) => unwrap(api.POST("/api/admin/v1/banned-words/check", { body: { text } })),
   });
 }
 

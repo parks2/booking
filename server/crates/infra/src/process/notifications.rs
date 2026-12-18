@@ -30,7 +30,7 @@ async fn insert(
     phone_arg: Uuid,
     vars: serde_json::Value,
     dedupe_key: &str,
-) -> PResult<bool> {
+) -> PResult<Option<Uuid>> {
     let id = Uuid::now_v7();
     let sql = format!(
         "INSERT INTO notifications (id, template_code, coupon_id, order_id, to_phone_enc, to_phone_masked, variables, dedupe_key, status)
@@ -57,7 +57,7 @@ async fn insert(
         )
         .await?;
     }
-    Ok(n == 1)
+    Ok((n == 1).then_some(id))
 }
 
 /// M-01/M-02 쿠폰 도착 → 받는 분 (발송 방식은 쿠폰에 고정된 값, BR-25d)
@@ -87,6 +87,33 @@ pub async fn enqueue_coupon_arrival(
     )
     .await?;
     Ok(())
+}
+
+/// 쿠폰 도착 메시지 다시 보내기 (운영자·셀프 재발송): 같은 템플릿, 같은 번호·링크. `tag`로 매번 새 알림을 만든다
+pub async fn enqueue_coupon_resend(
+    tx: &mut Transaction<'_, Postgres>,
+    coupon_id: Uuid,
+    template: &str,
+    tag: &str,
+) -> PResult<Uuid> {
+    let (order_id,): (Uuid,) = sqlx::query_as(
+        "SELECT oi.order_id FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id WHERE c.id = $1",
+    )
+    .bind(coupon_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    insert(
+        tx,
+        template,
+        Some(coupon_id),
+        order_id,
+        "SELECT r.phone_enc AS enc, r.phone_masked AS masked FROM coupons c JOIN order_recipients r ON r.id = c.recipient_id WHERE c.id = $5",
+        coupon_id,
+        serde_json::json!({}),
+        &format!("{template}:{coupon_id}:{tag}"),
+    )
+    .await?
+    .ok_or_else(|| ProcessError::Other(anyhow::anyhow!("재발송 알림이 겹쳤어요")))
 }
 
 /// 주문 단위 안내 → 구매자 (M-03 선물 발송 완료 등)

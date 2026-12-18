@@ -10,7 +10,12 @@ use axum::{
     Json,
 };
 use infra::process::admin_auth::{self, AdminUser};
+use infra::process::admin_orders::{
+    self as ord, CouponDetail, CouponSummary, NotificationView, OrderDetail, OrderSummary, Resent,
+    RevealedCode,
+};
 use infra::process::admin_products::{self, AdminProduct};
+use infra::process::banned_words::{self, BannedWord};
 use infra::process::media::{self, Slot, Uploaded};
 use infra::process::mms_templates::{
     self as tpl, Draft, Preview, ProductMmsPreview, TemplateDetail, TemplateSummary, TestSent,
@@ -285,6 +290,198 @@ pub async fn product_detail(
     ))
 }
 
+#[utoipa::path(operation_id = "admin_banned_words", get, path = "/api/admin/v1/banned-words", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = Vec<BannedWord>)))]
+pub async fn banned_word_list(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<Vec<BannedWord>>, ApiError> {
+    Ok(Json(banned_words::list(&s.ctx, &a).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BannedWordRequest {
+    /// 2~30자. 띄어쓰기·기호는 무시하고 비교한다
+    pub word: String,
+    /// 등록 이유 (100자)
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// 금칙어 등록 — 메시지 카드, 상품 상세, 발송 문구, 바코드 템플릿 고정 문구에 바로 적용
+#[utoipa::path(operation_id = "admin_add_banned_word", post, path = "/api/admin/v1/banned-words", tag = "admin", security(("bearer" = [])),
+    request_body = BannedWordRequest,
+    responses((status = 200, body = BannedWord),
+              (status = 409, body = crate::error::Problem, description = "BANNED_WORD_EXISTS"),
+              (status = 422, body = crate::error::Problem, description = "BANNED_WORD_LENGTH")))]
+pub async fn banned_word_add(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Json(b): Json<BannedWordRequest>,
+) -> Result<Json<BannedWord>, ApiError> {
+    Ok(Json(
+        banned_words::add(&s.ctx, &a, &b.word, b.note.as_deref()).await?,
+    ))
+}
+
+#[utoipa::path(operation_id = "admin_remove_banned_word", delete, path = "/api/admin/v1/banned-words/{id}", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 204), (status = 404, body = crate::error::Problem)))]
+pub async fn banned_word_remove(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    banned_words::remove(&s.ctx, &a, id).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BannedCheckRequest {
+    pub text: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct BannedCheck {
+    /// 걸린 금칙어 (없으면 null)
+    pub matched: Option<String>,
+}
+
+/// 글을 넣어 걸리는 금칙어가 있는지 확인 (운영 화면의 시험용)
+#[utoipa::path(operation_id = "admin_check_banned_words", post, path = "/api/admin/v1/banned-words/check", tag = "admin", security(("bearer" = [])),
+    request_body = BannedCheckRequest, responses((status = 200, body = BannedCheck)))]
+pub async fn banned_word_check(
+    State(s): State<AppState>,
+    _admin: Admin,
+    Json(b): Json<BannedCheckRequest>,
+) -> Result<Json<BannedCheck>, ApiError> {
+    let words = banned_words::load(&s.ctx).await?;
+    Ok(Json(BannedCheck {
+        matched: banned_words::find_in(&words, &[&b.text]).map(str::to_string),
+    }))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OrderSearchParams {
+    /// 주문번호 · 휴대폰 번호(구매자·받는 분) · 구매자 이름. 비우면 최근 주문
+    pub q: Option<String>,
+    pub status: Option<String>,
+}
+
+#[utoipa::path(operation_id = "admin_orders", get, path = "/api/admin/v1/orders", tag = "admin", security(("bearer" = [])),
+    params(OrderSearchParams), responses((status = 200, body = Vec<OrderSummary>)))]
+pub async fn orders(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(p): Query<OrderSearchParams>,
+) -> Result<Json<Vec<OrderSummary>>, ApiError> {
+    Ok(Json(
+        ord::search_orders(
+            &s.ctx,
+            &a,
+            p.q.as_deref().unwrap_or(""),
+            p.status.as_deref(),
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(operation_id = "admin_order", get, path = "/api/admin/v1/orders/{orderNo}", tag = "admin", security(("bearer" = [])),
+    params(("orderNo" = String, Path)), responses((status = 200, body = OrderDetail), (status = 404, body = crate::error::Problem)))]
+pub async fn order(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(order_no): Path<String>,
+) -> Result<Json<OrderDetail>, ApiError> {
+    Ok(Json(ord::order_detail(&s.ctx, &a, &order_no).await?))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct CouponSearchParams {
+    /// 받는 분 휴대폰 번호
+    pub phone: Option<String>,
+    /// 쿠폰번호 (띄어쓰기·하이픈 무시)
+    pub code: Option<String>,
+}
+
+#[utoipa::path(operation_id = "admin_coupons", get, path = "/api/admin/v1/coupons", tag = "admin", security(("bearer" = [])),
+    params(CouponSearchParams),
+    responses((status = 200, body = Vec<CouponSummary>), (status = 422, body = crate::error::Problem, description = "QUERY_REQUIRED · INVALID_PHONE")))]
+pub async fn coupons(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(p): Query<CouponSearchParams>,
+) -> Result<Json<Vec<CouponSummary>>, ApiError> {
+    Ok(Json(
+        ord::search_coupons(&s.ctx, &a, p.phone.as_deref(), p.code.as_deref()).await?,
+    ))
+}
+
+#[utoipa::path(operation_id = "admin_coupon", get, path = "/api/admin/v1/coupons/{id}", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = CouponDetail), (status = 404, body = crate::error::Problem)))]
+pub async fn coupon(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<CouponDetail>, ApiError> {
+    Ok(Json(ord::coupon_detail(&s.ctx, &a, id).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ReasonRequest {
+    /// 사유 (2~200자, 감사 로그에 남는다)
+    pub reason: String,
+}
+
+/// 쿠폰번호 원문 보기 (상담용, 사유 필수)
+#[utoipa::path(operation_id = "admin_reveal_coupon_code", post, path = "/api/admin/v1/coupons/{id}/reveal-code", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = ReasonRequest,
+    responses((status = 200, body = RevealedCode), (status = 422, body = crate::error::Problem, description = "REASON_REQUIRED")))]
+pub async fn reveal_coupon_code(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReasonRequest>,
+) -> Result<Json<RevealedCode>, ApiError> {
+    Ok(Json(ord::reveal_code(&s.ctx, &a, id, &b.reason).await?))
+}
+
+/// 운영자 재발송: 같은 번호·같은 링크, 발급 때 방식 그대로. 사용 가능한 쿠폰만, 하루 3번
+#[utoipa::path(operation_id = "admin_resend_coupon", post, path = "/api/admin/v1/coupons/{id}/resend", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = ReasonRequest,
+    responses((status = 200, body = Resent),
+              (status = 422, body = crate::error::Problem, description = "COUPON_NOT_ACTIVE · PII_PURGED · REASON_REQUIRED"),
+              (status = 429, body = crate::error::Problem, description = "RESEND_LIMIT")))]
+pub async fn resend_coupon(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReasonRequest>,
+) -> Result<Json<Resent>, ApiError> {
+    Ok(Json(ord::resend(&s.ctx, &a, id, &b.reason).await?))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct NotificationParams {
+    /// 기본 failed (queued · sending · accepted · delivered · failed)
+    pub status: Option<String>,
+}
+
+/// 발송 목록 — 기본은 발송 실패 (F-802)
+#[utoipa::path(operation_id = "admin_notifications", get, path = "/api/admin/v1/notifications", tag = "admin", security(("bearer" = [])),
+    params(NotificationParams), responses((status = 200, body = Vec<NotificationView>)))]
+pub async fn notifications(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(p): Query<NotificationParams>,
+) -> Result<Json<Vec<NotificationView>>, ApiError> {
+    Ok(Json(
+        ord::list_notifications(&s.ctx, &a, p.status.as_deref()).await?,
+    ))
+}
+
 #[utoipa::path(operation_id = "admin_templates", get, path = "/api/admin/v1/mms-templates", tag = "admin", security(("bearer" = [])),
     responses((status = 200, body = Vec<TemplateSummary>)))]
 pub async fn templates(
@@ -456,6 +653,19 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/products/{id}/test-send", post(product_test_send))
         .route("/products/{id}/delivery", put(product_delivery))
         .route("/products/{id}/detail", put(product_detail))
+        .route("/orders", get(orders))
+        .route("/orders/{orderNo}", get(order))
+        .route("/coupons", get(coupons))
+        .route("/coupons/{id}", get(coupon))
+        .route("/coupons/{id}/reveal-code", post(reveal_coupon_code))
+        .route("/coupons/{id}/resend", post(resend_coupon))
+        .route("/notifications", get(notifications))
+        .route("/banned-words", get(banned_word_list).post(banned_word_add))
+        .route("/banned-words/check", post(banned_word_check))
+        .route(
+            "/banned-words/{id}",
+            axum::routing::delete(banned_word_remove),
+        )
         .route("/mms-templates", get(templates).post(create_template))
         .route("/mms-templates/{id}", get(template).put(save_template))
         .route("/mms-templates/{id}/preview", post(preview_template))

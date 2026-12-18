@@ -170,6 +170,14 @@ async fn check(ctx: &Ctx, p: &ProductRow, cfg: &DeliveryConfig) -> PResult<(Valu
             "사용처 문구는 60자까지예요",
         ));
     }
+    super::banned_words::check_admin(
+        ctx,
+        &[
+            cfg.mms_display_name.as_deref().unwrap_or(""),
+            cfg.mms_usage_place.as_deref().unwrap_or(""),
+        ],
+    )
+    .await?;
     let mut version = None;
     let mut draft = None;
     if cfg.delivery_mode == "mms_image" {

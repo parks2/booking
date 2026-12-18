@@ -191,6 +191,17 @@ pub async fn save(
     admin.require(&[Role::Ops])?;
     let blocks = tidy(blocks);
     check_blocks(&blocks)?;
+    let texts: Vec<&str> = blocks
+        .iter()
+        .flat_map(|b| match b {
+            DetailBlock::Image { alt, .. } => vec![alt.as_str()],
+            DetailBlock::Text { text } => vec![text.as_str()],
+            DetailBlock::Notice { title, text } => {
+                vec![title.as_deref().unwrap_or(""), text.as_str()]
+            }
+        })
+        .collect();
+    super::banned_words::check_admin(ctx, &texts).await?;
     if gallery.len() > MAX_GALLERY {
         return Err(bad(
             "GALLERY_FULL",

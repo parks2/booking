@@ -59,6 +59,391 @@
         }
       }
     },
+    "/api/admin/v1/banned-words": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_banned_words",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BannedWord"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "금칙어 등록 — 메시지 카드, 상품 상세, 발송 문구, 바코드 템플릿 고정 문구에 바로 적용",
+        "operationId": "admin_add_banned_word",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BannedWordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedWord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "BANNED_WORD_EXISTS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BANNED_WORD_LENGTH",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/banned-words/check": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "글을 넣어 걸리는 금칙어가 있는지 확인 (운영 화면의 시험용)",
+        "operationId": "admin_check_banned_words",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BannedCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedCheck"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/banned-words/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_remove_banned_word",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/coupons": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_coupons",
+        "parameters": [
+          {
+            "name": "phone",
+            "in": "query",
+            "description": "받는 분 휴대폰 번호",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "쿠폰번호 (띄어쓰기·하이픈 무시)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminCouponSummary"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "QUERY_REQUIRED · INVALID_PHONE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/coupons/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_coupon",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCouponDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/coupons/{id}/resend": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "운영자 재발송: 같은 번호·같은 링크, 발급 때 방식 그대로. 사용 가능한 쿠폰만, 하루 3번",
+        "operationId": "admin_resend_coupon",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminResent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "COUPON_NOT_ACTIVE · PII_PURGED · REASON_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RESEND_LIMIT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/coupons/{id}/reveal-code": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "쿠폰번호 원문 보기 (상담용, 사유 필수)",
+        "operationId": "admin_reveal_coupon_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRevealedCode"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/me": {
       "get": {
         "tags": [
@@ -525,6 +910,138 @@
                   "items": {
                     "$ref": "#/components/schemas/VersionInfo"
                   }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/notifications": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "발송 목록 — 기본은 발송 실패 (F-802)",
+        "operationId": "admin_notifications",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "기본 failed (queued · sending · accepted · delivered · failed)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminNotificationView"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/orders": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_orders",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "주문번호 · 휴대폰 번호(구매자·받는 분) · 구매자 이름. 비우면 최근 주문",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminOrderSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/orders/{orderNo}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_order",
+        "parameters": [
+          {
+            "name": "orderNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrderDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2135,6 +2652,421 @@
   },
   "components": {
     "schemas": {
+      "AdminCouponDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdminCouponSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "events",
+              "notifications"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminCouponEventView"
+                }
+              },
+              "notifications": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminNotificationView"
+                }
+              },
+              "resendBlocked": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "지금 운영자 재발송을 할 수 있는지, 못 하면 이유"
+              }
+            }
+          }
+        ]
+      },
+      "AdminCouponEventView": {
+        "type": "object",
+        "required": [
+          "toStatus",
+          "actorType",
+          "createdAt"
+        ],
+        "properties": {
+          "actorType": {
+            "type": "string",
+            "description": "system · buyer · recipient · merchant · admin · vendor"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fromStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminCouponSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "orderNo",
+          "productId",
+          "productName",
+          "status",
+          "deliveryMode",
+          "recipientPhoneMasked",
+          "validUntil",
+          "resendCount",
+          "adminResendsToday"
+        ],
+        "properties": {
+          "adminResendsToday": {
+            "type": "integer",
+            "format": "int64",
+            "description": "최근 24시간 운영자 재발송 횟수"
+          },
+          "codeMasked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "끝 4자리만 보이는 쿠폰번호"
+          },
+          "deliveredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "description": "발급 때 고정된 발송 방식 (BR-25d)"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipientPhoneMasked": {
+            "type": "string"
+          },
+          "resendCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "받는 분 셀프 재발송 횟수 (누적 5회까지)"
+          },
+          "status": {
+            "type": "string",
+            "description": "issuing · active · used · expired · cancelled · refund_pending · refunded · issue_failed"
+          },
+          "usedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "AdminNotificationView": {
+        "type": "object",
+        "required": [
+          "id",
+          "templateCode",
+          "status",
+          "toMasked",
+          "createdAt"
+        ],
+        "properties": {
+          "channelUsed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "실제로 간 채널 (alimtalk · lms · sms · mms)"
+          },
+          "couponId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deliveredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "failCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "queued · sending · accepted · delivered · failed"
+          },
+          "templateCode": {
+            "type": "string"
+          },
+          "toMasked": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminOrderDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdminOrderSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "subtotal",
+              "discount",
+              "paymentDueAt",
+              "items",
+              "coupons",
+              "notifications"
+            ],
+            "properties": {
+              "cardSender": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "선물 카드 보내는 사람 (메시지 내용은 보이지 않는다)"
+              },
+              "coupons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminCouponSummary"
+                }
+              },
+              "discount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminOrderItemView"
+                }
+              },
+              "notifications": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminNotificationView"
+                }
+              },
+              "payment": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AdminPaymentView"
+                  }
+                ]
+              },
+              "paymentDueAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "subtotal": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
+      },
+      "AdminOrderItemView": {
+        "type": "object",
+        "required": [
+          "itemType",
+          "productName",
+          "unitPrice",
+          "quantity"
+        ],
+        "properties": {
+          "itemType": {
+            "type": "string",
+            "description": "coupon · stay · car"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitPrice": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminOrderSummary": {
+        "type": "object",
+        "required": [
+          "orderNo",
+          "status",
+          "purpose",
+          "buyerPhoneMasked",
+          "total",
+          "refundedTotal",
+          "itemName",
+          "couponCount",
+          "createdAt"
+        ],
+        "properties": {
+          "buyerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "buyerPhoneMasked": {
+            "type": "string"
+          },
+          "couponCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "itemName": {
+            "type": "string",
+            "description": "첫 품목 이름"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "self · gift"
+          },
+          "refundedTotal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "pending_payment · paid · partially_refunded · refunded · payment_failed · expired"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminPaymentView": {
+        "type": "object",
+        "required": [
+          "provider",
+          "status",
+          "amount",
+          "cancelledAmount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelledAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "AdminProduct": {
         "type": "object",
         "required": [
@@ -2232,6 +3164,38 @@
           }
         }
       },
+      "AdminResent": {
+        "type": "object",
+        "required": [
+          "notificationId",
+          "toMasked",
+          "templateCode"
+        ],
+        "properties": {
+          "notificationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "templateCode": {
+            "type": "string",
+            "description": "쿠폰 도착 템플릿 (발급 때 방식 그대로)"
+          },
+          "toMasked": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminRevealedCode": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
       "AdminUser": {
         "type": "object",
         "description": "로그인한 운영자",
@@ -2250,6 +3214,80 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "BannedCheck": {
+        "type": "object",
+        "properties": {
+          "matched": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "걸린 금칙어 (없으면 null)"
+          }
+        }
+      },
+      "BannedCheckRequest": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "BannedWord": {
+        "type": "object",
+        "required": [
+          "id",
+          "word",
+          "createdBy",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "description": "등록한 운영자 이메일"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "word": {
+            "type": "string"
+          }
+        }
+      },
+      "BannedWordRequest": {
+        "type": "object",
+        "required": [
+          "word"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "등록 이유 (100자)"
+          },
+          "word": {
+            "type": "string",
+            "description": "2~30자. 띄어쓰기·기호는 무시하고 비교한다"
           }
         }
       },
@@ -4057,6 +5095,18 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ReasonRequest": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "사유 (2~200자, 감사 로그에 남는다)"
           }
         }
       },

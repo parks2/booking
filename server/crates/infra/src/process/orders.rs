@@ -173,6 +173,7 @@ pub async fn create_order(
                 "카드는 보내는 사람 20자, 메시지 200자까지예요",
             ));
         }
+        super::banned_words::check_customer(ctx, &[&card.sender_name, &card.message]).await?;
     }
 
     let mut tx = ctx.pool.begin().await?;

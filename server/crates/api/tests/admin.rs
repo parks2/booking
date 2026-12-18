@@ -889,3 +889,117 @@ async fn product_gallery_and_detail_blocks(pool: PgPool) {
         .await;
     assert_eq!((s, b["code"].as_str()), (422, Some("UNKNOWN_IMAGE")));
 }
+
+/// 금칙어 등록·삭제와 적용 (BR-30·78): 상세 블록, 발송 문구, 템플릿 고정 문구
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn banned_words_register_and_apply(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+    let uri = "/api/admin/v1/banned-words";
+
+    let (_, b) = t
+        .json("POST", uri, Some(&viewer), json!({ "word": "최저가 보장" }))
+        .await;
+    assert_eq!(b["code"], "FORBIDDEN");
+    let (s, w) = t
+        .json(
+            "POST",
+            uri,
+            Some(&ops),
+            json!({ "word": " 최저가 보장 ", "note": "표시광고법" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{w}");
+    assert_eq!(w["word"], "최저가 보장");
+    assert_eq!(w["createdBy"], "ops@example.com");
+    let (s, b) = t
+        .json("POST", uri, Some(&ops), json!({ "word": "최저가-보장!" }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("BANNED_WORD_EXISTS")));
+    let (s, b) = t
+        .json("POST", uri, Some(&ops), json!({ "word": "a!" }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("BANNED_WORD_LENGTH")));
+    let (s, list) = t.call("GET", uri, Some(&viewer), None, "").await;
+    assert_eq!((s, list.as_array().unwrap().len()), (200, 1));
+    let (_, c) = t
+        .json(
+            "POST",
+            &format!("{uri}/check"),
+            Some(&viewer),
+            json!({ "text": "전국 최저가  보장해요" }),
+        )
+        .await;
+    assert_eq!(c["matched"], "최저가 보장");
+
+    // 상세 블록
+    let (s, b) = t
+        .json("PUT", &format!("/api/admin/v1/products/{SURF}/detail"), Some(&ops),
+              json!({ "gallery": [], "detailBlocks": [{ "type": "notice", "title": "최저가보장", "text": "안내" }] }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("BANNED_WORD")), "{b}");
+    assert!(b["detail"].as_str().unwrap().contains("최저가 보장"));
+    // 발송 문구 (테스트 발송 전에 막힌다)
+    let (s, b) = t
+        .json("POST", &format!("/api/admin/v1/products/{CAFE}/test-send"), Some(&ops),
+              json!({ "phone": PHONE, "deliveryMode": "text_code", "mmsDisplayName": "최저가 보장 커피" }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("BANNED_WORD")));
+    assert!(t.sms.sent().is_empty());
+    // 템플릿 고정 문구는 걸리고, 값 넣기 자리는 검사하지 않는다
+    let (_, tpl) = t
+        .json(
+            "GET",
+            &format!("/api/admin/v1/mms-templates/{IMAGE_TOP}"),
+            Some(&ops),
+            Value::Null,
+        )
+        .await;
+    let mut draft = tpl["draft"].clone();
+    let els = draft["layout"]["elements"].as_array_mut().unwrap();
+    let i = els.iter().position(|e| e["type"] == "text").unwrap();
+    els[i]["value"] = json!("{brand} 최저가 보장");
+    let (s, b) = t
+        .json(
+            "PUT",
+            &format!("/api/admin/v1/mms-templates/{IMAGE_TOP}"),
+            Some(&ops),
+            json!({ "draft": draft }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("BANNED_WORD")), "{b}");
+    draft["layout"]["elements"][i]["value"] = json!("{brand} 오늘의 빵");
+    let (s, b) = t
+        .json(
+            "PUT",
+            &format!("/api/admin/v1/mms-templates/{IMAGE_TOP}"),
+            Some(&ops),
+            json!({ "draft": draft }),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+
+    // 지우면 바로 풀린다
+    let (s, _) = t
+        .call(
+            "DELETE",
+            &format!("{uri}/{}", w["id"].as_str().unwrap()),
+            Some(&ops),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 204);
+    let (s, b) = t
+        .json("PUT", &format!("/api/admin/v1/products/{SURF}/detail"), Some(&ops),
+              json!({ "gallery": [], "detailBlocks": [{ "type": "notice", "title": "최저가보장", "text": "안내" }] }))
+        .await;
+    assert_eq!(s, 200, "{b}");
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM admin_audit_logs WHERE action LIKE 'banned_word.%'")
+            .fetch_one(&t.st.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(n, 2);
+}

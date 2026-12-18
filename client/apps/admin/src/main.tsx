@@ -10,6 +10,12 @@ import { LoginPage } from "./pages/LoginPage";
 import { ProductsPage } from "./pages/ProductsPage";
 import { ProductPage } from "./pages/ProductPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
+import { BannedWordsPage } from "./pages/BannedWordsPage";
+import { CouponPage } from "./pages/CouponPage";
+import { CouponsPage } from "./pages/CouponsPage";
+import { FailedPage } from "./pages/FailedPage";
+import { OrderPage } from "./pages/OrderPage";
+import { OrdersPage } from "./pages/OrdersPage";
 import { TemplatePage } from "./pages/TemplatePage";
 
 const style = document.createElement("style");
@@ -38,6 +44,12 @@ createRoot(document.getElementById("root")!).render(
               <Route path="products/:id" element={<ProductPage />} />
               <Route path="mms-templates" element={<TemplatesPage />} />
               <Route path="mms-templates/:id" element={<TemplatePage />} />
+              <Route path="banned-words" element={<BannedWordsPage />} />
+              <Route path="orders" element={<OrdersPage />} />
+              <Route path="orders/:orderNo" element={<OrderPage />} />
+              <Route path="coupons" element={<CouponsPage />} />
+              <Route path="coupons/:id" element={<CouponPage />} />
+              <Route path="notifications" element={<FailedPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

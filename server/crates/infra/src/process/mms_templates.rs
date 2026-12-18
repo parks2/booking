@@ -253,6 +253,24 @@ fn name_taken(r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>) -> PResult<
     }
 }
 
+/// 고정 문구만 남긴다: `{brand}` 같은 값 넣기 자리는 공백으로 (금칙어 검사용)
+fn strip_vars(v: &str) -> String {
+    let mut out = String::new();
+    let mut in_var = false;
+    for c in v.chars() {
+        match (in_var, c) {
+            (false, '{') => in_var = true,
+            (true, '}') => {
+                in_var = false;
+                out.push(' ');
+            }
+            (false, _) => out.push(c),
+            (true, _) => {}
+        }
+    }
+    out
+}
+
 /// 초안 저장. 저장할 때 검사한다 (바코드 크기·겹침·캔버스 밖 → 422)
 pub async fn save_draft(
     ctx: &Ctx,
@@ -264,6 +282,17 @@ pub async fn save_draft(
     admin.require(&[Role::Ops])?;
     draft.template()?;
     let name = name.map(check_name).transpose()?;
+    // 고정 문구는 금칙어 검사 ({brand} 같은 값 넣기 자리는 빼고)
+    let fixed: Vec<String> = draft.layout["elements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["type"] == "text")
+        .filter_map(|e| e["value"].as_str())
+        .map(strip_vars)
+        .collect();
+    let refs: Vec<&str> = fixed.iter().map(String::as_str).collect();
+    super::banned_words::check_admin(ctx, &refs).await?;
     let n = name_taken(
         sqlx::query(
             "UPDATE mms_image_templates SET draft_layout = $2, name = COALESCE($3, name), updated_at = now()
@@ -621,4 +650,15 @@ pub async fn product_preview(
         sms_bytes: domain::template::sms_bytes(&sms_text),
         sms_text,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn strip_vars_keeps_fixed_text() {
+        assert_eq!(
+            super::strip_vars("{brand} 특가 {valid_until}까지"),
+            "  특가  까지"
+        );
+    }
 }

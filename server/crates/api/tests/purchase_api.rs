@@ -481,3 +481,318 @@ async fn my_orders_and_trips(pool: PgPool) {
     let (_, orders) = call(&t, "GET", "/api/v1/me/orders", Some(&friend), None, None).await;
     assert_eq!(orders.as_array().unwrap().len(), 0);
 }
+
+/// 메시지 카드 금칙어 (BR-30): 운영자가 등록한 말이 들어 있으면 주문을 받지 않는다. 어떤 말인지는 알려 주지 않는다
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn message_card_banned_words(pool: PgPool) {
+    let t = setup(pool).await;
+    let admin = infra::process::admin_auth::create_admin(
+        &t.ctx,
+        "ops@example.com",
+        infra::process::admin_auth::Role::Ops,
+    )
+    .await
+    .unwrap()
+    .user;
+    infra::process::banned_words::add(&t.ctx, &admin, "공짜 쿠폰", None)
+        .await
+        .unwrap();
+    let buyer = guest_token(&t, "010-1111-2222").await;
+    let body = |msg: &str| {
+        json!({
+            "purpose": "gift",
+            "items": [{"productId": SURF, "quantity": 1}],
+            "buyer": {"name": "김민지", "phone": "010-1111-2222"},
+            "recipients": [{"phone": "010-3333-4444"}],
+            "messageCard": {"templateCode": "thanks", "senderName": "민지", "message": msg},
+            "agreedTermIds": TERMS,
+        })
+    };
+    let (st, v) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&buyer),
+        Some("b1"),
+        Some(body("공 짜-쿠폰 받아 가세요")),
+    )
+    .await;
+    assert_eq!(st, 422, "{v}");
+    assert_eq!(v["code"], "BANNED_WORD");
+    assert!(
+        !v["detail"].as_str().unwrap_or_default().contains("공짜"),
+        "{v}"
+    );
+    let (st, v) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&buyer),
+        Some("b2"),
+        Some(body("생일 축하해")),
+    )
+    .await;
+    assert_eq!(st, 201, "{v}");
+}
+
+/// 운영 어드민 주문·쿠폰 조회와 재발송 (F-801·802): 가린 개인정보, 사유 있는 번호 보기, 같은 방식으로 재발송·하루 한도
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn admin_order_coupon_lookup_and_resend(pool: PgPool) {
+    use infra::process::admin_auth::{create_admin, Role};
+    let t = setup(pool).await;
+    let jwt = api::auth::Jwt::new(b"test-secret-test-secret-test-secret");
+    let cs = jwt.admin(
+        create_admin(&t.ctx, "cs@example.com", Role::Cs)
+            .await
+            .unwrap()
+            .user
+            .id,
+    );
+    let viewer = jwt.admin(
+        create_admin(&t.ctx, "viewer@example.com", Role::Viewer)
+            .await
+            .unwrap()
+            .user
+            .id,
+    );
+
+    // 선물 1장 결제 → 발급·발송
+    let buyer = guest_token(&t, "010-1111-2222").await;
+    let (_, gift) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&buyer),
+        Some("g1"),
+        Some(json!({
+            "purpose": "gift",
+            "items": [{"productId": SURF, "quantity": 1}],
+            "buyer": {"name": "김민지", "phone": "010-1111-2222"},
+            "recipients": [{"name": "박서준", "phone": "010-3333-4444"}],
+            "messageCard": {"templateCode": "thanks", "senderName": "민지", "message": "고마워"},
+            "agreedTermIds": TERMS,
+        })),
+    )
+    .await;
+    let order_no = gift["orderNo"].as_str().unwrap().to_string();
+    let (st, _) = call(
+        &t,
+        "POST",
+        "/api/v1/payments/toss/confirm",
+        Some(&buyer),
+        Some("gc1"),
+        Some(json!({"paymentKey": "pk_g1", "orderId": order_no, "amount": gift["total"]})),
+    )
+    .await;
+    assert_eq!(st, 200);
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+    let first_text = match t.sms.last_to("01033334444").expect("쿠폰 도착").body {
+        Msg::Alimtalk { text, .. }
+        | Msg::Sms { text }
+        | Msg::Lms { text, .. }
+        | Msg::Mms { text, .. } => text,
+    };
+
+    // 주문 검색: 받는 분 번호로도, 주문번호로도
+    for q in ["010-3333-4444", order_no.as_str()] {
+        let (st, list) = call(
+            &t,
+            "GET",
+            &format!("/api/admin/v1/orders?q={q}"),
+            Some(&viewer),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(st, 200, "{list}");
+        assert_eq!(list.as_array().unwrap().len(), 1, "{q}");
+        assert_eq!(list[0]["buyerName"], "김*지");
+        assert_eq!(list[0]["buyerPhoneMasked"], "010-****-2222");
+    }
+    let (_, d) = call(
+        &t,
+        "GET",
+        &format!("/api/admin/v1/orders/{order_no}"),
+        Some(&viewer),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(d["status"], "paid");
+    assert_eq!(d["payment"]["status"], "approved");
+    assert_eq!(d["cardSender"], "민지");
+    assert!(d.get("message").is_none());
+    let c = &d["coupons"][0];
+    assert_eq!(c["recipientName"], "박*준");
+    assert_eq!(c["status"], "active");
+    let masked = c["codeMasked"].as_str().unwrap();
+    assert!(masked.starts_with("****"), "{masked}");
+    let coupon_id = c["id"].as_str().unwrap().to_string();
+    assert!(d["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["couponId"] == coupon_id.as_str()));
+
+    // 번호 원문: 사유 필수, 보기 전용은 불가
+    let reveal = format!("/api/admin/v1/coupons/{coupon_id}/reveal-code");
+    let (st, b) = call(
+        &t,
+        "POST",
+        &reveal,
+        Some(&viewer),
+        None,
+        Some(json!({"reason": "고객 문의"})),
+    )
+    .await;
+    assert_eq!((st, b["code"].as_str()), (403, Some("FORBIDDEN")));
+    let (st, b) = call(
+        &t,
+        "POST",
+        &reveal,
+        Some(&cs),
+        None,
+        Some(json!({"reason": " "})),
+    )
+    .await;
+    assert_eq!((st, b["code"].as_str()), (422, Some("REASON_REQUIRED")));
+    let (st, code) = call(
+        &t,
+        "POST",
+        &reveal,
+        Some(&cs),
+        None,
+        Some(json!({"reason": "매장에서 번호 확인 요청"})),
+    )
+    .await;
+    assert_eq!(st, 200, "{code}");
+    let code = code["code"].as_str().unwrap().to_string();
+    assert!(code.ends_with(&masked[masked.len() - 4..]));
+    // 쿠폰번호로 검색 (하이픈 섞어도)
+    let dashed: String = code
+        .chars()
+        .enumerate()
+        .flat_map(|(i, ch)| {
+            if i > 0 && i % 4 == 0 {
+                vec!['-', ch]
+            } else {
+                vec![ch]
+            }
+        })
+        .collect();
+    let (st, found) = call(
+        &t,
+        "GET",
+        &format!("/api/admin/v1/coupons?code={dashed}"),
+        Some(&viewer),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!((st, found.as_array().unwrap().len()), (200, 1), "{found}");
+    let (st, b) = call(
+        &t,
+        "GET",
+        "/api/admin/v1/coupons",
+        Some(&viewer),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!((st, b["code"].as_str()), (422, Some("QUERY_REQUIRED")));
+
+    // 재발송: 같은 템플릿·같은 문구, 하루 3번
+    let resend = format!("/api/admin/v1/coupons/{coupon_id}/resend");
+    let before = t.sms.sent().len();
+    for i in 0..3 {
+        let (st, r) = call(
+            &t,
+            "POST",
+            &resend,
+            Some(&cs),
+            None,
+            Some(json!({"reason": "문자를 지웠다고 함"})),
+        )
+        .await;
+        assert_eq!(st, 200, "{i}: {r}");
+        assert_eq!(r["toMasked"], "010-****-4444");
+        assert_eq!(r["templateCode"], "M-01-link");
+    }
+    let (st, b) = call(
+        &t,
+        "POST",
+        &resend,
+        Some(&cs),
+        None,
+        Some(json!({"reason": "또 요청"})),
+    )
+    .await;
+    assert_eq!((st, b["code"].as_str()), (429, Some("RESEND_LIMIT")));
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+    assert_eq!(t.sms.sent().len(), before + 3);
+    let again = match t.sms.last_to("01033334444").unwrap().body {
+        Msg::Alimtalk { text, .. }
+        | Msg::Sms { text }
+        | Msg::Lms { text, .. }
+        | Msg::Mms { text, .. } => text,
+    };
+    assert_eq!(again, first_text, "같은 번호·같은 문구");
+
+    let (_, cd) = call(
+        &t,
+        "GET",
+        &format!("/api/admin/v1/coupons/{coupon_id}"),
+        Some(&viewer),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(cd["adminResendsToday"], 3);
+    assert_eq!(cd["resendCount"], 0, "셀프 재발송 횟수와 따로 센다");
+    assert!(cd["resendBlocked"].as_str().unwrap().contains("하루"));
+    assert_eq!(
+        cd["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["reason"] == "admin_resend")
+            .count(),
+        3
+    );
+    assert_eq!(cd["notifications"].as_array().unwrap().len(), 4);
+
+    // 발송 실패 목록 (지금은 없음)
+    let (st, failed) = call(
+        &t,
+        "GET",
+        "/api/admin/v1/notifications",
+        Some(&viewer),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!((st, failed.as_array().unwrap().len()), (200, 0));
+
+    // 사용한 쿠폰은 다시 보낼 수 없다
+    sqlx::query("UPDATE coupons SET status = 'used', used_at = now() WHERE id = $1::uuid")
+        .bind(&coupon_id)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let (st, b) = call(
+        &t,
+        "POST",
+        &resend,
+        Some(&cs),
+        None,
+        Some(json!({"reason": "재요청"})),
+    )
+    .await;
+    assert_eq!((st, b["code"].as_str()), (422, Some("COUPON_NOT_ACTIVE")));
+
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM admin_audit_logs WHERE action IN ('coupon.reveal_code', 'coupon.resend')")
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1 + 3);
+}
