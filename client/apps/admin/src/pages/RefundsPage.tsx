@@ -7,7 +7,8 @@ export function RefundsPage() {
   const status = params.get("status") ?? "open";
   const kind = params.get("kind") ?? "";
   const overdue = params.get("overdue") === "1";
-  const list = useAdminRefunds(status, kind, overdue);
+  const batch = params.get("batch") ?? "";
+  const list = useAdminRefunds(status, kind, overdue, batch);
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(params);
     if (v) n.set(k, v);
@@ -27,6 +28,7 @@ export function RefundsPage() {
           <option value="">모든 종류</option>
           {Object.entries(REFUND_KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
+        {batch && <button className="btn" onClick={() => set("batch", "")}>일괄 환불 묶음만 보는 중 ✕</button>}
         <label className="small"><input type="checkbox" checked={overdue} onChange={(e) => set("overdue", e.target.checked ? "1" : "")} /> 기한 임박만</label>
         <span className="muted small">계좌 환불은 승인 → 예금주 확인 → 이체 후 [지급 완료]. 10만원 이상은 승인자와 다른 사람이 지급해요.</span>
       </div>

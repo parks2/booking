@@ -223,6 +223,7 @@ fn reason(kind: &str) -> &'static str {
         "booking_failed" => "예약 실패 자동 환불",
         "booking_cancel" => "예약 취소",
         "supplier_cancel" => "공급사 사정 취소",
+        "merchant_unavailable" => "사용처 사정으로 사용 불가",
         _ => "환불",
     }
 }

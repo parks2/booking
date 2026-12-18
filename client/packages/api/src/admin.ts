@@ -116,7 +116,9 @@ export const adminKeys = {
   coupons: (phone: string, code: string) => ["admin", "coupons", phone, code] as const,
   coupon: (id: string) => ["admin", "coupon", id] as const,
   notifications: (status: string) => ["admin", "notifications", status] as const,
-  refunds: (status: string, kind: string, overdue: boolean) => ["admin", "refunds", status, kind, overdue] as const,
+  refunds: (status: string, kind: string, overdue: boolean, batch: string) => ["admin", "refunds", status, kind, overdue, batch] as const,
+  merchants: (q: string) => ["admin", "merchants", q] as const,
+  merchantRefund: (id: string) => ["admin", "merchant-refund", id] as const,
   refund: (id: string) => ["admin", "refund", id] as const,
   expiryNotice: ["admin", "settings", "expiry-notice"] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
@@ -581,14 +583,14 @@ export function blocksForSave(blocks: readonly DetailBlockView[]): DetailBlock[]
 export type AdminRefundSummary = S["AdminRefundSummary"];
 export type AdminRefundDetail = S["AdminRefundDetail"];
 
-export function useAdminRefunds(status = "open", kind = "", overdue = false) {
+export function useAdminRefunds(status = "open", kind = "", overdue = false, batch = "") {
   const { api } = useAdmin();
   return useQuery({
-    queryKey: adminKeys.refunds(status, kind, overdue),
+    queryKey: adminKeys.refunds(status, kind, overdue, batch),
     queryFn: () =>
       unwrap(
         api.GET("/api/admin/v1/refunds", {
-          params: { query: { status, kind: kind || undefined, overdue: overdue || undefined } },
+          params: { query: { status, kind: kind || undefined, overdue: overdue || undefined, batch: batch || undefined } },
         }),
       ),
   });
@@ -717,3 +719,42 @@ export const EXPIRY_STATUS_LABELS: Record<string, string> = {
   failed: "실패",
   skipped_duplicate: "중복 생략",
 };
+
+// ── 가맹점 사용 불가 일괄 환불 (BR-43a) ──
+export type MerchantSummary = S["MerchantSummary"];
+export type MerchantRefundPreview = S["MerchantRefundPreview"];
+export type RefundBatch = S["RefundBatch"];
+
+export function useAdminMerchants(q = "") {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.merchants(q),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/merchants", { params: { query: { q: q || undefined } } })),
+  });
+}
+
+export function useMerchantRefundPreview(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.merchantRefund(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/merchants/{id}/refund-all", { params: { path: { id } } })),
+  });
+}
+
+export function useMerchantRefundAll(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { reason: string; expectedCount: number }) =>
+      unwrap(api.POST("/api/admin/v1/merchants/{id}/refund-all", { params: { path: { id } }, body })),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: adminKeys.merchantRefund(id) });
+      qc.invalidateQueries({ queryKey: ["admin", "merchants"] });
+      qc.invalidateQueries({ queryKey: ["admin", "refunds"] });
+    },
+  });
+}
+
+export const MERCHANT_STATUS_LABELS: Record<string, string> = { active: "영업 중", suspended: "정지", terminated: "계약 종료" };
+
+export const PRODUCT_STATUS_LABELS: Record<string, string> = { draft: "작성 중", on_sale: "판매 중", paused: "판매 중지", ended: "판매 종료" };

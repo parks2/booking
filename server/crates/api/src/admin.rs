@@ -23,6 +23,9 @@ use infra::process::expiry_notices::{
     self as en, ExpiryNoticeOverview, ExpiryNoticeSettings, ExpiryRunSummary,
 };
 use infra::process::media::{self, Slot, Uploaded};
+use infra::process::merchant_refunds::{
+    self as mr, MerchantRefundPreview, MerchantSummary, RefundAllInput, RefundBatch,
+};
 use infra::process::mms_templates::{
     self as tpl, Draft, Preview, ProductMmsPreview, TemplateDetail, TemplateSummary, TestSent,
     VersionInfo,
@@ -598,6 +601,51 @@ pub async fn resolve_refund(
     ))
 }
 
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MerchantQuery {
+    /// 이름·사업자번호 일부
+    pub q: Option<String>,
+}
+
+/// 가맹점 목록 (사용 가능 쿠폰 수 포함)
+#[utoipa::path(operation_id = "admin_merchants", get, path = "/api/admin/v1/merchants", tag = "admin", security(("bearer" = [])),
+    params(MerchantQuery), responses((status = 200, body = Vec<MerchantSummary>)))]
+pub async fn merchants(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(q): Query<MerchantQuery>,
+) -> Result<Json<Vec<MerchantSummary>>, ApiError> {
+    Ok(Json(mr::list(&s.ctx, &a, q.q.as_deref()).await?))
+}
+
+/// 사용 불가 일괄 환불 미리보기: 상품별 대상·금액, 지난 묶음 진행 상황 (BR-43a)
+#[utoipa::path(operation_id = "admin_merchant_refund_preview", get, path = "/api/admin/v1/merchants/{id}/refund-all", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = MerchantRefundPreview), (status = 404, body = crate::error::Problem)))]
+pub async fn merchant_refund_preview(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<MerchantRefundPreview>, ApiError> {
+    Ok(Json(mr::preview(&s.ctx, &a, id).await?))
+}
+
+/// 사용 불가 일괄 환불 신청 (ops·finance): 가맹점 정지·상품 판매 중지 후 쿠폰마다 100% 환불 (BR-43a)
+#[utoipa::path(operation_id = "admin_merchant_refund_all", post, path = "/api/admin/v1/merchants/{id}/refund-all", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = RefundAllInput,
+    responses((status = 200, body = RefundBatch),
+              (status = 409, body = crate::error::Problem, description = "NOTHING_TO_REFUND · COUNT_CHANGED"),
+              (status = 422, body = crate::error::Problem, description = "REASON_REQUIRED")))]
+pub async fn merchant_refund_all(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RefundAllInput>,
+) -> Result<Json<RefundBatch>, ApiError> {
+    Ok(Json(mr::refund_all(&s.ctx, &a, id, &b).await?))
+}
+
 /// 만료 통지 설정·최근 실적·지금 실행 시 대상 수 (BR-50)
 #[utoipa::path(operation_id = "admin_expiry_notice_settings", get, path = "/api/admin/v1/settings/expiry-notice", tag = "admin", security(("bearer" = [])),
     responses((status = 200, body = ExpiryNoticeOverview)))]
@@ -841,6 +889,11 @@ pub fn routes() -> axum::Router<AppState> {
             get(expiry_notice_settings).put(update_expiry_notice_settings),
         )
         .route("/settings/expiry-notice/run", post(run_expiry_notice))
+        .route("/merchants", get(merchants))
+        .route(
+            "/merchants/{id}/refund-all",
+            get(merchant_refund_preview).post(merchant_refund_all),
+        )
         .route("/notifications", get(notifications))
         .route("/banned-words", get(banned_word_list).post(banned_word_add))
         .route("/banned-words/check", post(banned_word_check))

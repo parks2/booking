@@ -180,6 +180,7 @@ pub async fn enqueue_refund_notice(
     let template = match kind.as_str() {
         "booking_failed" => "M-13",
         "booking_cancel" => "M-14",
+        "merchant_unavailable" => "M-08-merchant",
         _ => "M-08",
     };
     let mut vars = serde_json::json!({ "refundId": refund_id });
@@ -197,6 +198,22 @@ pub async fn enqueue_refund_notice(
         &format!("{template}:{refund_id}:1"),
     )
     .await?;
+    // 사용 불가 환불(BR-43a): 선물 받은 분에게도 쓸 수 없게 됐다고 알린다 (구매자 본인이 받은 쿠폰은 제외)
+    if let (Some(coupon_id), "merchant_unavailable") = (coupon_id, kind.as_str()) {
+        insert(
+            tx,
+            "M-11-merchant",
+            Some(coupon_id),
+            order_id,
+            "SELECT r.phone_enc AS enc, r.phone_masked AS masked FROM coupons c
+               JOIN order_recipients r ON r.id = c.recipient_id JOIN orders o ON o.id = r.order_id
+             WHERE c.id = $5 AND r.phone_enc IS NOT NULL AND r.phone_hash <> o.buyer_phone_hash",
+            coupon_id,
+            serde_json::json!({}),
+            &format!("M-11-merchant:{refund_id}:1"),
+        )
+        .await?;
+    }
     Ok(())
 }
 

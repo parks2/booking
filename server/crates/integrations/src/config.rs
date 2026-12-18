@@ -198,7 +198,7 @@ impl IntegrationsBuilder {
         Integrations {
             payments: self
                 .payments
-                .unwrap_or_else(|| Arc::new(MockPayments::new())),
+                .unwrap_or_else(|| Arc::new(MockPayments::for_local())),
             messenger: self
                 .messenger
                 .unwrap_or_else(|| Arc::new(MockMessenger::new())),

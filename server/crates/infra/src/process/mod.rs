@@ -13,6 +13,7 @@ pub mod direct;
 pub mod expiry_notices;
 pub mod jobs;
 pub mod media;
+pub mod merchant_refunds;
 pub mod mine;
 pub mod mms_templates;
 pub mod notifications;

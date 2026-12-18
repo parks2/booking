@@ -169,6 +169,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 가맹점 목록 (사용 가능 쿠폰 수 포함) */
+        get: operations["admin_merchants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/merchants/{id}/refund-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사용 불가 일괄 환불 미리보기: 상품별 대상·금액, 지난 묶음 진행 상황 (BR-43a) */
+        get: operations["admin_merchant_refund_preview"];
+        put?: never;
+        /** 사용 불가 일괄 환불 신청 (ops·finance): 가맹점 정지·상품 판매 중지 후 쿠폰마다 100% 환불 (BR-43a) */
+        post: operations["admin_merchant_refund_all"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/mms-templates": {
         parameters: {
             query?: never;
@@ -1788,6 +1823,57 @@ export interface components {
             address: string;
             name: string;
         };
+        MerchantRefundPreview: {
+            batches: components["schemas"]["RefundBatch"][];
+            /**
+             * Format: int64
+             * @description 이번에 환불할 쿠폰 수와 금액 (100%)
+             */
+            couponCount: number;
+            merchant: components["schemas"]["MerchantSummary"];
+            products: components["schemas"]["MerchantRefundProduct"][];
+            /** Format: int64 */
+            totalAmount: number;
+            /**
+             * Format: int64
+             * @description 그중 벤더 취소가 먼저 필요한 쿠폰
+             */
+            vendorCoupons: number;
+        };
+        MerchantRefundProduct: {
+            /** Format: int64 */
+            activeCoupons: number;
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description 이미 환불이 진행 중이라 이번에 빠지는 쿠폰
+             */
+            refundPending: number;
+            /** @description vendor · direct */
+            source: string;
+            /** @description draft · on_sale · paused · ended */
+            status: string;
+        };
+        MerchantSummary: {
+            /**
+             * Format: int64
+             * @description 사용 가능한(active) 쿠폰 수
+             */
+            activeCoupons: number;
+            address: string;
+            businessNo: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            productCount: number;
+            /** @description active · suspended · terminated */
+            status: string;
+        };
         MessageCardIn: {
             message: string;
             senderName: string;
@@ -2069,6 +2155,44 @@ export interface components {
             refundId: string;
             /** @description requested */
             status: string;
+        };
+        RefundAllInput: {
+            /**
+             * Format: int64
+             * @description 미리보기에서 본 장수. 다르면 409 COUNT_CHANGED
+             */
+            expectedCount: number;
+            /** @description 사유 (2~200자, 감사 로그) */
+            reason: string;
+        };
+        /** @description 일괄 환불 묶음과 진행 상황 */
+        RefundBatch: {
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            completedAmount: number;
+            /** Format: int32 */
+            couponCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description 벤더 취소·카드 취소 진행 중
+             */
+            inProgress: number;
+            /** Format: int64 */
+            needsReview: number;
+            reason: string;
+            /**
+             * Format: int64
+             * @description 벤더가 사용됨으로 응답했거나 운영자가 거절
+             */
+            rejected: number;
+            requestedBy: string;
+            /** Format: int64 */
+            totalAmount: number;
         };
         RefundPreview: {
             available: boolean;
@@ -2635,6 +2759,100 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_merchants: {
+        parameters: {
+            query?: {
+                /** @description 이름·사업자번호 일부 */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantSummary"][];
+                };
+            };
+        };
+    };
+    admin_merchant_refund_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantRefundPreview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_merchant_refund_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundAllInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundBatch"];
+                };
+            };
+            /** @description NOTHING_TO_REFUND · COUNT_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description REASON_REQUIRED */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3256,6 +3474,8 @@ export interface operations {
                 kind?: string;
                 /** @description true면 기한 경보만 (BR-40) */
                 overdue?: boolean;
+                /** @description 가맹점 일괄 환불 묶음 (BR-43a) */
+                batch?: string;
             };
             header?: never;
             path?: never;

@@ -1055,3 +1055,44 @@ async fn expiry_notice_settings_toggle_and_run(pool: PgPool) {
         vec!["settings.expiry_notice", "settings.expiry_notice_run"]
     );
 }
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn merchant_refund_routes_and_roles(pool: PgPool) {
+    let t = T::new(pool).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let (s, list) = t
+        .call(
+            "GET",
+            "/api/admin/v1/merchants?q=%EC%84%9C%ED%95%91",
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 200, "{list}");
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let id = list[0]["id"].as_str().unwrap().to_string();
+    let uri = format!("/api/admin/v1/merchants/{id}/refund-all");
+    let (s, p) = t.call("GET", &uri, Some(&viewer), None, "").await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(
+        (p["couponCount"].as_i64(), p["merchant"]["status"].as_str()),
+        (Some(0), Some("active"))
+    );
+    let body = json!({ "reason": "폐업 확인", "expectedCount": 0 });
+    let (s, b) = t.json("POST", &uri, Some(&viewer), body.clone()).await;
+    assert_eq!((s, b["code"].as_str()), (403, Some("FORBIDDEN")));
+    let (s, b) = t.json("POST", &uri, Some(&ops), body).await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("NOTHING_TO_REFUND")));
+    let (s, _) = t
+        .call(
+            "GET",
+            "/api/admin/v1/merchants/01940000-0000-7000-8003-0000000000ff/refund-all",
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 404);
+}

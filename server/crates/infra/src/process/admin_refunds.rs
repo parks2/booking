@@ -160,6 +160,8 @@ pub struct RefundFilter {
     pub kind: Option<String>,
     /// true면 기한 경보만 (BR-40)
     pub overdue: Option<bool>,
+    /// 가맹점 일괄 환불 묶음 (BR-43a)
+    pub batch: Option<Uuid>,
 }
 
 pub async fn list(ctx: &Ctx, admin: &AdminUser, f: &RefundFilter) -> PResult<Vec<RefundSummary>> {
@@ -172,10 +174,12 @@ pub async fn list(ctx: &Ctx, admin: &AdminUser, f: &RefundFilter) -> PResult<Vec
     };
     let rows: Vec<Row> = sqlx::query_as(&format!(
         "{SELECT} WHERE (cardinality($1::text[]) = 0 OR r.status = ANY($1)) AND ($2::text IS NULL OR r.kind = $2)
-         ORDER BY r.due_at ASC NULLS LAST, r.created_at DESC LIMIT 300"
+           AND ($3::uuid IS NULL OR r.batch_id = $3)
+         ORDER BY r.due_at ASC NULLS LAST, r.created_at DESC, r.id LIMIT 300"
     ))
     .bind(&statuses)
     .bind(f.kind.as_deref().filter(|k| !k.is_empty()))
+    .bind(f.batch)
     .fetch_all(&ctx.pool)
     .await?;
     let now = Utc::now();

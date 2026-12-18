@@ -11,6 +11,9 @@ pub struct MockPayments {
     payments: Mutex<HashMap<String, PaymentResult>>, // order_no → 결과
     cancels: Mutex<HashMap<String, CancelResult>>,   // idempotency key → 결과
     faults: Mutex<VecDeque<Fault>>,
+    /// 로컬 실행용: api와 worker가 다른 프로세스라 승인 기록을 공유하지 못한다.
+    /// 모르는 결제 키의 취소도 받아 준다(잔액은 확인하지 않음). 테스트는 엄격한 `new()`를 쓴다
+    accept_unknown_cancel: bool,
 }
 
 /// 다음 호출에 넣을 장애
@@ -25,6 +28,14 @@ pub enum Fault {
 impl MockPayments {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// `from_env`(로컬·개발 서버)용. 다른 프로세스가 승인한 결제도 취소할 수 있다
+    pub fn for_local() -> Self {
+        MockPayments {
+            accept_unknown_cancel: true,
+            ..Self::default()
+        }
     }
 
     pub fn push_fault(&self, f: Fault) {
@@ -108,12 +119,26 @@ impl PaymentGateway for MockPayments {
             return Ok(done.clone());
         }
         let mut map = self.payments.lock().unwrap();
-        let p = map
-            .values_mut()
-            .find(|p| p.payment_key == req.payment_key)
-            .ok_or_else(|| {
-                IntegrationError::permanent(PROVIDER, "NOT_FOUND_PAYMENT", "결제 없음")
-            })?;
+        let Some(p) = map.values_mut().find(|p| p.payment_key == req.payment_key) else {
+            if self.accept_unknown_cancel && req.amount > 0 {
+                let r = CancelResult {
+                    transaction_key: format!("mock_tx_{}", req.idempotency_key),
+                    cancelled_amount: req.amount,
+                    balance_amount: 0,
+                    raw: serde_json::json!({ "mock": true, "unknownPayment": true }),
+                };
+                self.cancels
+                    .lock()
+                    .unwrap()
+                    .insert(req.idempotency_key.clone(), r.clone());
+                return Ok(r);
+            }
+            return Err(IntegrationError::permanent(
+                PROVIDER,
+                "NOT_FOUND_PAYMENT",
+                "결제 없음",
+            ));
+        };
         if req.amount <= 0 || req.amount > p.balance_amount {
             return Err(IntegrationError::permanent(
                 PROVIDER,

@@ -536,6 +536,158 @@
         ]
       }
     },
+    "/api/admin/v1/merchants": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "가맹점 목록 (사용 가능 쿠폰 수 포함)",
+        "operationId": "admin_merchants",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "이름·사업자번호 일부",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MerchantSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/merchants/{id}/refund-all": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "사용 불가 일괄 환불 미리보기: 상품별 대상·금액, 지난 묶음 진행 상황 (BR-43a)",
+        "operationId": "admin_merchant_refund_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantRefundPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "사용 불가 일괄 환불 신청 (ops·finance): 가맹점 정지·상품 판매 중지 후 쿠폰마다 100% 환불 (BR-43a)",
+        "operationId": "admin_merchant_refund_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundAllInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundBatch"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOTHING_TO_REFUND · COUNT_CHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/mms-templates": {
       "get": {
         "tags": [
@@ -1587,6 +1739,16 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "query",
+            "description": "가맹점 일괄 환불 묶음 (BR-43a)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -5765,6 +5927,130 @@
           }
         }
       },
+      "MerchantRefundPreview": {
+        "type": "object",
+        "required": [
+          "merchant",
+          "products",
+          "couponCount",
+          "totalAmount",
+          "vendorCoupons",
+          "batches"
+        ],
+        "properties": {
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundBatch"
+            }
+          },
+          "couponCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "이번에 환불할 쿠폰 수와 금액 (100%)"
+          },
+          "merchant": {
+            "$ref": "#/components/schemas/MerchantSummary"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MerchantRefundProduct"
+            }
+          },
+          "totalAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "vendorCoupons": {
+            "type": "integer",
+            "format": "int64",
+            "description": "그중 벤더 취소가 먼저 필요한 쿠폰"
+          }
+        }
+      },
+      "MerchantRefundProduct": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "source",
+          "status",
+          "activeCoupons",
+          "amount",
+          "refundPending"
+        ],
+        "properties": {
+          "activeCoupons": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "refundPending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "이미 환불이 진행 중이라 이번에 빠지는 쿠폰"
+          },
+          "source": {
+            "type": "string",
+            "description": "vendor · direct"
+          },
+          "status": {
+            "type": "string",
+            "description": "draft · on_sale · paused · ended"
+          }
+        }
+      },
+      "MerchantSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "businessNo",
+          "address",
+          "status",
+          "productCount",
+          "activeCoupons"
+        ],
+        "properties": {
+          "activeCoupons": {
+            "type": "integer",
+            "format": "int64",
+            "description": "사용 가능한(active) 쿠폰 수"
+          },
+          "address": {
+            "type": "string"
+          },
+          "businessNo": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "active · suspended · terminated"
+          }
+        }
+      },
       "MessageCardIn": {
         "type": "object",
         "required": [
@@ -6632,6 +6918,87 @@
           "status": {
             "type": "string",
             "description": "requested"
+          }
+        }
+      },
+      "RefundAllInput": {
+        "type": "object",
+        "required": [
+          "reason",
+          "expectedCount"
+        ],
+        "properties": {
+          "expectedCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "미리보기에서 본 장수. 다르면 409 COUNT_CHANGED"
+          },
+          "reason": {
+            "type": "string",
+            "description": "사유 (2~200자, 감사 로그)"
+          }
+        }
+      },
+      "RefundBatch": {
+        "type": "object",
+        "description": "일괄 환불 묶음과 진행 상황",
+        "required": [
+          "id",
+          "reason",
+          "requestedBy",
+          "createdAt",
+          "couponCount",
+          "totalAmount",
+          "completed",
+          "completedAmount",
+          "inProgress",
+          "needsReview",
+          "rejected"
+        ],
+        "properties": {
+          "completed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "couponCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "inProgress": {
+            "type": "integer",
+            "format": "int64",
+            "description": "벤더 취소·카드 취소 진행 중"
+          },
+          "needsReview": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rejected": {
+            "type": "integer",
+            "format": "int64",
+            "description": "벤더가 사용됨으로 응답했거나 운영자가 거절"
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "totalAmount": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
