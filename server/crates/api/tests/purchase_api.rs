@@ -368,3 +368,116 @@ async fn coupon_page_extend_and_withdraw(pool: PgPool) {
     let (st, _) = call(&t, "GET", &format!("/api/v1/g/{link}"), None, None, None).await;
     assert_eq!(st, 410, "취소된 쿠폰 링크");
 }
+
+/// 내 주문·내 이용권: 산 사람은 주문을, 받은 사람은 쿠폰(링크)을 본다. 선물한 쿠폰 링크는 구매자에게 주지 않는다
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn my_orders_and_trips(pool: PgPool) {
+    let t = setup(pool).await;
+    let buyer = guest_token(&t, "010-1111-2222").await;
+
+    // 인증 없이·주문 열람 토큰으로는 안 된다
+    let (st, _) = call(&t, "GET", "/api/v1/me/orders", None, None, None).await;
+    assert_eq!(st, 401);
+
+    // 나에게 1장 + 010-3333-4444에게 선물 1장
+    let pay = |order: &Value, key: &str| json!({"paymentKey": format!("pk_{key}"), "orderId": order["orderNo"], "amount": order["total"]});
+    let (_, own) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&buyer),
+        Some("m1"),
+        Some(order_body()),
+    )
+    .await;
+    let (st, paid) = call(
+        &t,
+        "POST",
+        "/api/v1/payments/toss/confirm",
+        Some(&buyer),
+        Some("mc1"),
+        Some(pay(&own, "m1")),
+    )
+    .await;
+    assert_eq!(st, 200, "{paid}");
+    let gift_body = json!({
+        "purpose": "gift",
+        "items": [{"productId": SURF, "quantity": 1}],
+        "buyer": {"name": "김민지", "phone": "010-1111-2222"},
+        "recipients": [{"phone": "010-3333-4444"}],
+        "messageCard": {"templateCode": "thanks", "senderName": "민지", "message": "고마워"},
+        "agreedTermIds": TERMS,
+    });
+    let (_, gift) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&buyer),
+        Some("m2"),
+        Some(gift_body),
+    )
+    .await;
+    let (st, _) = call(
+        &t,
+        "POST",
+        "/api/v1/payments/toss/confirm",
+        Some(&buyer),
+        Some("mc2"),
+        Some(pay(&gift, "m2")),
+    )
+    .await;
+    assert_eq!(st, 200);
+    // 결제하지 않은 주문은 기한 안이면 보인다
+    let (_, _unpaid) = call(
+        &t,
+        "POST",
+        "/api/v1/orders",
+        Some(&buyer),
+        Some("m3"),
+        Some(order_body()),
+    )
+    .await;
+    infra::process::jobs::drain(&t.ctx).await.unwrap();
+
+    let (st, orders) = call(&t, "GET", "/api/v1/me/orders", Some(&buyer), None, None).await;
+    assert_eq!(st, 200, "{orders}");
+    let list = orders.as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[1]["purpose"], "gift");
+    assert_eq!(list[1]["recipientCount"], 1);
+    assert_eq!(list[2]["status"], "paid");
+    assert_eq!(list[2]["couponCount"], 1);
+    assert!(list[2]["title"].as_str().unwrap().contains("서핑"));
+
+    let (st, opened) = call(
+        &t,
+        "GET",
+        "/api/v1/me/orders",
+        Some(paid["orderAccessToken"].as_str().unwrap()),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, 401, "{opened}");
+
+    // 구매자의 이용권: 내가 받은 쿠폰 1장만 (선물한 건 없음), 링크와 주문번호가 있다
+    let (st, trips) = call(&t, "GET", "/api/v1/me/trips", Some(&buyer), None, None).await;
+    assert_eq!(st, 200, "{trips}");
+    let coupons = trips["coupons"].as_array().unwrap();
+    assert_eq!(coupons.len(), 1, "{trips}");
+    assert_eq!(coupons[0]["status"], "active");
+    assert_eq!(coupons[0]["orderNo"], own["orderNo"]);
+    let link = coupons[0]["linkToken"].as_str().unwrap();
+    let (st, page) = call(&t, "GET", &format!("/api/v1/g/{link}"), None, None, None).await;
+    assert_eq!((st, page["status"].as_str()), (200, Some("active")));
+
+    // 받은 사람의 이용권: 선물 쿠폰, 보낸 사람 이름, 남의 주문번호는 없다
+    let friend = guest_token(&t, "010-3333-4444").await;
+    let (_, trips) = call(&t, "GET", "/api/v1/me/trips", Some(&friend), None, None).await;
+    let c = &trips["coupons"][0];
+    assert_eq!(c["senderName"], "민지");
+    assert!(c["orderNo"].is_null());
+    assert!(c["linkToken"].is_string());
+    let (_, orders) = call(&t, "GET", "/api/v1/me/orders", Some(&friend), None, None).await;
+    assert_eq!(orders.as_array().unwrap().len(), 0);
+}

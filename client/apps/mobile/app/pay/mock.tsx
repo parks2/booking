@@ -39,7 +39,7 @@ function Confirm(ret: { orderId: string; amount: number; paymentKey: string }) {
   const doneNo = state.step === "done" ? state.orderNo : null;
   useEffect(() => {
     // 결제 화면을 스택에서 빼고 결과 화면으로
-    if (doneNo) router.replace(`/orders/${doneNo}`);
+    if (doneNo) router.replace(`/orders/${doneNo}?paid=1`);
   }, [doneNo]);
   return (
     <View style={{ padding: 48, alignItems: "center", gap: 12 }}>

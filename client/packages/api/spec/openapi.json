@@ -581,6 +581,79 @@
         }
       }
     },
+    "/api/v1/me/orders": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "orders",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrderSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/trips": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "trips",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trips"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/orders": {
       "post": {
         "tags": [
@@ -1880,6 +1953,60 @@
           }
         }
       },
+      "OrderSummary": {
+        "type": "object",
+        "required": [
+          "orderNo",
+          "status",
+          "purpose",
+          "title",
+          "total",
+          "refundedTotal",
+          "couponCount",
+          "bookingCount",
+          "recipientCount",
+          "createdAt"
+        ],
+        "properties": {
+          "bookingCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "couponCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "recipientCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedTotal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "\"서핑 입문 강습 외 1건\""
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "OrderView": {
         "type": "object",
         "description": "주문 상세 (GET /orders/{orderNo})",
@@ -2542,6 +2669,142 @@
           }
         }
       },
+      "TripBooking": {
+        "type": "object",
+        "required": [
+          "bookingNo",
+          "kind",
+          "status",
+          "itemName",
+          "optionName",
+          "startAt",
+          "endAt",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bookingNo": {
+            "type": "string"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "freeCancelUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "optionName": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "TripCoupon": {
+        "type": "object",
+        "required": [
+          "couponId",
+          "status",
+          "productName",
+          "brand",
+          "validUntil",
+          "receivedAt"
+        ],
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "couponId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linkToken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "받는 분 쿠폰 페이지 `/g/{token}` 토큰. 발급 전·취소·재발급으로 막힌 링크면 없다"
+          },
+          "orderNo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "내가 산 쿠폰이면 주문번호 (청약철회는 구매자만, BR-40)"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "senderName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "선물이면 보낸 사람 이름 (메시지 카드)"
+          },
+          "status": {
+            "type": "string"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Trips": {
+        "type": "object",
+        "required": [
+          "coupons",
+          "bookings",
+          "serverTime"
+        ],
+        "properties": {
+          "bookings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripBooking"
+            }
+          },
+          "coupons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripCoupon"
+            }
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "VerifyRequest": {
         "type": "object",
         "required": [
@@ -2626,6 +2889,10 @@
     {
       "name": "coupon",
       "description": "받는 분 쿠폰 페이지·연장"
+    },
+    {
+      "name": "me",
+      "description": "휴대폰 번호로 내 주문·내 이용권"
     }
   ]
 }

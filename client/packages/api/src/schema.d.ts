@@ -212,6 +212,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["orders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["trips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders": {
         parameters: {
             query?: never;
@@ -593,6 +625,25 @@ export interface components {
             /** Format: int64 */
             unitPrice: number;
         };
+        OrderSummary: {
+            /** Format: int64 */
+            bookingCount: number;
+            /** Format: int64 */
+            couponCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            orderNo: string;
+            purpose: string;
+            /** Format: int64 */
+            recipientCount: number;
+            /** Format: int64 */
+            refundedTotal: number;
+            status: string;
+            /** @description "서핑 입문 강습 외 1건" */
+            title: string;
+            /** Format: int64 */
+            total: number;
+        };
         /** @description 주문 상세 (GET /orders/{orderNo}) */
         OrderView: {
             bookings: components["schemas"]["BookingSummary"][];
@@ -791,6 +842,45 @@ export interface components {
             amount: number;
             orderId: string;
             orderName: string;
+        };
+        TripBooking: {
+            /** Format: int64 */
+            amount: number;
+            bookingNo: string;
+            /** Format: date-time */
+            endAt: string;
+            /** Format: date-time */
+            freeCancelUntil?: string | null;
+            itemName: string;
+            kind: string;
+            optionName: string;
+            /** Format: date-time */
+            startAt: string;
+            status: string;
+        };
+        TripCoupon: {
+            brand: string;
+            /** Format: uuid */
+            couponId: string;
+            imageUrl?: string | null;
+            /** @description 받는 분 쿠폰 페이지 `/g/{token}` 토큰. 발급 전·취소·재발급으로 막힌 링크면 없다 */
+            linkToken?: string | null;
+            /** @description 내가 산 쿠폰이면 주문번호 (청약철회는 구매자만, BR-40) */
+            orderNo?: string | null;
+            productName: string;
+            /** Format: date-time */
+            receivedAt: string;
+            /** @description 선물이면 보낸 사람 이름 (메시지 카드) */
+            senderName?: string | null;
+            status: string;
+            /** Format: date */
+            validUntil: string;
+        };
+        Trips: {
+            bookings: components["schemas"]["TripBooking"][];
+            coupons: components["schemas"]["TripCoupon"][];
+            /** Format: date-time */
+            serverTime: string;
         };
         VerifyRequest: {
             code: string;
@@ -1208,6 +1298,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Home"];
+                };
+            };
+        };
+    };
+    orders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSummary"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    trips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trips"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

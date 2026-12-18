@@ -15,6 +15,11 @@ import { GiftPage } from "./pages/GiftPage";
 import { CheckoutPage } from "./pages/CheckoutPage";
 import { MockPayPage, PayFailPage, PaySuccessPage } from "./pages/PayPages";
 import { OrderDonePage } from "./pages/OrderDonePage";
+import { TripsPage } from "./pages/TripsPage";
+import { OrdersPage } from "./pages/OrdersPage";
+import { BookingPage } from "./pages/BookingPage";
+import { CouponPage } from "./pages/CouponPage";
+import { MyPage } from "./pages/MyPage";
 
 const style = document.createElement("style");
 style.textContent = cssVariables();
@@ -34,8 +39,8 @@ createRoot(document.getElementById("root")!).render(
               <Route path="products" element={<ProductListPage />} />
               <Route path="booking" element={<StaysPage />} />
               <Route path="gift" element={<ComingSoon title="쿠폰·선물" sprint="S2~S3" />} />
-              <Route path="trips" element={<ComingSoon title="내 이용권" sprint="S3" />} />
-              <Route path="my" element={<ComingSoon title="마이" sprint="S3" />} />
+              <Route path="trips" element={<TripsPage />} />
+              <Route path="my" element={<MyPage />} />
             </Route>
             <Route path="products/:id" element={<ProductPage />} />
             <Route path="gift/new/:productId" element={<GiftPage />} />
@@ -43,7 +48,10 @@ createRoot(document.getElementById("root")!).render(
             <Route path="pay/mock" element={<MockPayPage />} />
             <Route path="pay/success" element={<PaySuccessPage />} />
             <Route path="pay/fail" element={<PayFailPage />} />
+            <Route path="orders" element={<OrdersPage />} />
             <Route path="orders/:orderNo" element={<OrderDonePage />} />
+            <Route path="bookings/:bookingNo" element={<BookingPage />} />
+            <Route path="g/:token" element={<CouponPage />} />
           </Routes>
         </BrowserRouter>
       </ApiProvider>

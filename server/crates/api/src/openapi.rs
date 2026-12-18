@@ -27,10 +27,12 @@ use utoipa::OpenApi;
         crate::coupon::withdraw,
         crate::coupon::page,
         crate::coupon::extend,
+        crate::mine::orders,
+        crate::mine::trips,
     ),
     components(schemas(crate::error::Problem)),
     modifiers(&BearerAuth),
-    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"), (name = "booking", description = "숙소·렌터카 예약, 항공 연결"), (name = "coupon", description = "받는 분 쿠폰 페이지·연장"))
+    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"), (name = "booking", description = "숙소·렌터카 예약, 항공 연결"), (name = "coupon", description = "받는 분 쿠폰 페이지·연장"), (name = "me", description = "휴대폰 번호로 내 주문·내 이용권"))
 )]
 pub struct ApiDoc;
 

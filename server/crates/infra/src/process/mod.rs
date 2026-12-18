@@ -5,6 +5,7 @@ pub mod coupon_page;
 pub mod coupons;
 pub mod direct;
 pub mod jobs;
+pub mod mine;
 pub mod notifications;
 pub mod orders;
 pub mod payments;

@@ -1,6 +1,6 @@
 // 웹과 앱이 같은 데이터 훅을 쓴다 (@tanstack/react-query는 React Native에서도 동작)
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrap, type ApiClient } from "./client";
 import { orderSettled, type CreateOrderRequest } from "./checkout";
 
@@ -23,6 +23,11 @@ export const queryKeys = {
   terms: ["terms"] as const,
   order: (orderNo: string) => ["order", orderNo] as const,
   stays: (q: StayQuery) => ["stays", q] as const,
+  myOrders: ["me", "orders"] as const,
+  myTrips: ["me", "trips"] as const,
+  booking: (no: string) => ["booking", no] as const,
+  cancelPreview: (no: string) => ["booking", no, "cancel-preview"] as const,
+  coupon: (token: string) => ["coupon", token] as const,
 };
 
 export function useHome() {
@@ -61,11 +66,11 @@ export function useTerms() {
   return useQuery({ queryKey: queryKeys.terms, queryFn: () => unwrap(api.GET("/api/v1/terms/current")) });
 }
 
-/** 인증번호 보내기 (purpose=purchase) */
-export function useSendOtp() {
+/** 인증번호 보내기. purchase(주문서) · order_lookup(내 주문·내 이용권) */
+export function useSendOtp(purpose: "purchase" | "order_lookup" = "purchase") {
   const api = useApi();
   return useMutation({
-    mutationFn: (phone: string) => unwrap(api.POST("/api/v1/auth/otp", { body: { phone, purpose: "purchase" } })),
+    mutationFn: (phone: string) => unwrap(api.POST("/api/v1/auth/otp", { body: { phone, purpose } })),
   });
 }
 
@@ -137,5 +142,115 @@ export function useQuote() {
   return useMutation({
     mutationFn: (v: { offerId: string; checkIn: string; checkOut: string; adults: number; expectedAmount: number }) =>
       unwrap(api.POST("/api/v1/booking-quotes", { body: v })),
+  });
+}
+
+// ---------- 내 주문·내 이용권·발급 후 ----------
+
+const noRetry4xx = (count: number, err: unknown) => {
+  const st = (err as { status?: number }).status ?? 0;
+  return !(st >= 400 && st < 500) && count < 2;
+};
+
+export function useMyOrders(token: string | null | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.myOrders,
+    enabled: !!token,
+    staleTime: 0,
+    retry: noRetry4xx,
+    queryFn: () => unwrap(api.GET("/api/v1/me/orders", { headers: bearer(token ?? "") })),
+  });
+}
+
+export function useMyTrips(token: string | null | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.myTrips,
+    enabled: !!token,
+    staleTime: 0,
+    retry: noRetry4xx,
+    queryFn: () => unwrap(api.GET("/api/v1/me/trips", { headers: bearer(token ?? "") })),
+  });
+}
+
+export function useBooking(bookingNo: string, token: string | null | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.booking(bookingNo),
+    enabled: !!token && !!bookingNo,
+    staleTime: 0,
+    retry: noRetry4xx,
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/bookings/{bookingNo}", { params: { path: { bookingNo } }, headers: bearer(token ?? "") })),
+    // 확정·취소가 진행 중이면 계속 읽는다
+    refetchInterval: (q) =>
+      q.state.data && ["confirming", "awaiting_approval", "cancelling"].includes(q.state.data.displayStatus) ? 3000 : false,
+  });
+}
+
+export function useCancelPreview(bookingNo: string, token: string | null | undefined, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.cancelPreview(bookingNo),
+    enabled: enabled && !!token,
+    staleTime: 0,
+    retry: noRetry4xx,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/bookings/{bookingNo}/cancel-preview", { params: { path: { bookingNo } }, headers: bearer(token ?? "") }),
+      ),
+  });
+}
+
+export function useCancelBooking() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { bookingNo: string; token: string; idempotencyKey: string }) =>
+      unwrap(
+        api.POST("/api/v1/bookings/{bookingNo}/cancel", {
+          params: { path: { bookingNo: v.bookingNo }, header: { "Idempotency-Key": v.idempotencyKey } },
+          headers: bearer(v.token),
+        }),
+      ),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+/** 7일 청약철회 (BR-40). 번호 인증한 구매자만 */
+export function useWithdrawCoupon() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { orderNo: string; couponId: string; token: string; idempotencyKey: string }) =>
+      unwrap(
+        api.POST("/api/v1/orders/{orderNo}/coupons/{couponId}/withdraw", {
+          params: { path: { orderNo: v.orderNo, couponId: v.couponId }, header: { "Idempotency-Key": v.idempotencyKey } },
+          headers: bearer(v.token),
+        }),
+      ),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+/** 받는 분 쿠폰 페이지 (링크 토큰만으로) */
+export function useCouponPage(token: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.coupon(token),
+    enabled: !!token,
+    staleTime: 0,
+    retry: noRetry4xx,
+    queryFn: () => unwrap(api.GET("/api/v1/g/{token}", { params: { path: { token } } })),
+  });
+}
+
+export function useExtendCoupon() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (token: string) => unwrap(api.POST("/api/v1/g/{token}/extend", { params: { path: { token } } })),
+    onSuccess: (_d, token) => qc.invalidateQueries({ queryKey: queryKeys.coupon(token) }),
   });
 }

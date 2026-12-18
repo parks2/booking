@@ -28,7 +28,9 @@ export default function RootLayout() {
           <Stack.Screen name="gift/[productId]" options={{ title: "선물하기" }} />
           <Stack.Screen name="checkout" options={{ title: "주문서" }} />
           <Stack.Screen name="pay/mock" options={{ title: "테스트 결제", presentation: "modal" }} />
-          <Stack.Screen name="orders/[orderNo]" options={{ title: "주문 완료" }} />
+          <Stack.Screen name="orders/[orderNo]" options={{ title: "주문 상세" }} />
+          <Stack.Screen name="orders/index" options={{ title: "주문 조회" }} />
+          <Stack.Screen name="bookings/[bookingNo]" options={{ title: "예약 상세" }} />
         </Stack>
       </ApiProvider>
     </QueryClientProvider>

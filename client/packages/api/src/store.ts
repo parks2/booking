@@ -57,6 +57,8 @@ export function checkoutStore(session: KV, durable: KV = session) {
       return g;
     },
     saveGuest: (g: GuestSession) => session.set("checkout.guest", JSON.stringify(g)),
+    /** 다른 번호로 보기·공용 기기에서 나가기 */
+    clearGuest: () => session.remove("checkout.guest"),
 
     /** 결제 기한이 지난 시도는 버린다 (같은 키로 다시 보내면 만료된 주문이 돌아온다) */
     attempt: (): OrderAttempt | null => {

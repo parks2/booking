@@ -1,10 +1,17 @@
-import { Link, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   bookingPending,
   bookingStatusLabel,
+  couponStatusLabel,
   deliveryLabel,
+  errorMessage,
+  newIdempotencyKey,
+  orderStatusLabel,
   periodText,
   useOrder,
+  useWithdrawCoupon,
+  withdrawable,
   won,
   type OrderView,
 } from "@yeogi/api";
@@ -15,10 +22,17 @@ import { ErrorState, Loading } from "../components/States";
 const tone = (status: string) =>
   status === "confirmed" || status === "delivered" ? "done" : status === "failed" || status === "expired" ? "fail" : "warn";
 
-/** 결제 후: 확정 대기 예약이 있으면 ConfirmWait, 없으면 Complete. 2초마다 다시 읽어 바뀌는 대로 보여 준다 */
+/**
+ * 주문 화면. 결제 직후(?paid=1)에는 확정 대기(ConfirmWait)·완료(Complete), 주문 조회에서 오면 주문 상세.
+ * 2초마다 다시 읽어 바뀌는 대로 보여 준다
+ */
 export function OrderDonePage() {
   const { orderNo = "" } = useParams();
-  const token = store.orderToken(orderNo) ?? store.guest()?.token ?? null;
+  const [q] = useSearchParams();
+  const justPaid = q.get("paid") === "1";
+  const guest = store.guest()?.token ?? null;
+  // 번호 인증 토큰이 있으면 그걸로 (청약철회는 구매자 인증이 있어야 한다)
+  const token = guest ?? store.orderToken(orderNo);
   const order = useOrder(orderNo, token);
 
   if (!token) {
@@ -38,12 +52,12 @@ export function OrderDonePage() {
   if (order.isPending) return <Loading />;
   if (order.isError) return <ErrorState onRetry={() => order.refetch()} />;
   const o = order.data;
-  const waiting = o.paymentStatus === "confirming" || o.bookings.some((b) => bookingPending(b.status));
+  const waiting = justPaid && (o.paymentStatus === "confirming" || o.bookings.some((b) => bookingPending(b.status)));
 
   return (
     <div className="screen flow">
-      <Bar title={waiting ? "예약 확정 중" : "주문 완료"} back={false} />
-      {waiting ? <ConfirmWait o={o} /> : <Complete o={o} />}
+      <Bar title={waiting ? "예약 확정 중" : justPaid ? "주문 완료" : "주문 상세"} back={!justPaid} />
+      {waiting ? <ConfirmWait o={o} /> : <Complete o={o} justPaid={justPaid} guest={guest} />}
       <footer className="buy">
         <Link className="btn ghost" to="/">
           홈으로
@@ -102,16 +116,22 @@ function ConfirmWait({ o }: { o: OrderView }) {
   );
 }
 
-function Complete({ o }: { o: OrderView }) {
-  const failed = o.status === "failed";
+function Complete({ o, justPaid, guest }: { o: OrderView; justPaid: boolean; guest: string | null }) {
+  const failed = o.status === "failed" || o.status === "payment_failed";
   const coupon = o.items.find((i) => i.productId);
   const refunded = o.refunds.filter((r) => r.kind === "booking_failed");
+  const withdraw = useWithdrawCoupon();
+  const [keys] = useState(() => new Map<string, string>());
+  const [withdrawn, setWithdrawn] = useState<string | null>(null);
+  const keyFor = (id: string) => keys.get(id) ?? (keys.set(id, newIdempotencyKey()), keys.get(id)!);
   return (
     <>
       <section className="hero-msg" aria-live="polite">
-        <h1>{failed ? "주문을 완료하지 못했어요" : "결제가 완료됐어요"}</h1>
+        {!justPaid && <span className="badge">{orderStatusLabel(o.status)}</span>}
+        <h1>{failed ? "주문을 완료하지 못했어요" : justPaid ? "결제가 완료됐어요" : o.purpose === "gift" ? "선물 주문" : "주문 상세"}</h1>
         <p className="muted">
           주문번호 {o.orderNo} · {won(o.total)}
+          {o.refundedTotal > 0 && ` · 환불 ${won(o.refundedTotal)}`}
         </p>
       </section>
       <div className="box">
@@ -125,6 +145,11 @@ function Complete({ o }: { o: OrderView }) {
               {b.itemName} · {b.optionName}
             </strong>
             <span className="muted small">{periodText(b.startAt, b.endAt)}</span>
+            {guest && (
+              <Link className="link" to={`/bookings/${b.bookingNo}`}>
+                예약 상세·취소
+              </Link>
+            )}
           </div>
         ))}
         {o.recipients.map((r, i) => (
@@ -136,19 +161,39 @@ function Complete({ o }: { o: OrderView }) {
             <strong>{coupon?.productName}</strong>
             <span className="muted small">
               {r.recipientMasked}로 {r.delivery === "delivered" ? "문자를 보냈어요" : r.delivery === "failed" ? "문자를 보내지 못했어요" : "문자 보내는 중"}
+              {r.couponStatus && r.couponStatus !== "active" && ` · ${couponStatusLabel(r.couponStatus)}`}
             </span>
+            {!justPaid && guest && r.couponId && withdrawable(r.couponStatus) && (
+              <button
+                className="link"
+                disabled={withdraw.isPending}
+                onClick={async () => {
+                  if (!confirm("이 쿠폰 구매를 취소할까요? 받은 날부터 7일 안, 쓰지 않은 쿠폰만 전액 환불돼요.")) return;
+                  const res = await withdraw
+                    .mutateAsync({ orderNo: o.orderNo, couponId: r.couponId!, token: guest, idempotencyKey: keyFor(r.couponId!) })
+                    .catch(() => null);
+                  if (res) setWithdrawn(`구매 취소를 접수했어요. ${won(res.refundAmount)}을 환불해 드려요.`);
+                }}
+              >
+                구매 취소 (7일 안 전액 환불)
+              </button>
+            )}
           </div>
         ))}
       </div>
+      {withdrawn && <div className="note" role="status">{withdrawn}</div>}
+      {withdraw.isError && <p className="err pad" role="alert">{errorMessage(withdraw.error)}</p>}
       {refunded.length > 0 && (
         <div className="note">
           <strong>확정되지 않은 예약은 전액 취소했어요.</strong> {won(refunded.reduce((s, r) => s + r.refundAmount, 0))}이 결제 수단으로 돌아가요 (카드사에
           따라 3~5영업일).
         </div>
       )}
+      {justPaid && (
       <div className="note">
         확정 문자와 쿠폰은 카카오 알림톡으로, 안 되면 문자로 보내드려요. 가입하지 않아도 '휴대폰 번호로 주문 조회'에서 언제든 다시 볼 수 있어요.
       </div>
+      )}
     </>
   );
 }

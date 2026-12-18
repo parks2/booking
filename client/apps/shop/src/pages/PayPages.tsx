@@ -47,7 +47,7 @@ export function PaySuccessPage() {
   const doneNo = state.step === "done" ? state.orderNo : null;
   useEffect(() => {
     // 기록을 남기지 않고 넘어간다: 뒤로 가기로 승인 화면에 돌아오지 않게
-    if (doneNo) nav(`/orders/${doneNo}`, { replace: true });
+    if (doneNo) nav(`/orders/${doneNo}?paid=1`, { replace: true });
   }, [doneNo, nav]);
   return (
     <div className="screen">

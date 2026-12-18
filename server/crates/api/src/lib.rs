@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod commerce;
 pub mod coupon;
 pub mod error;
+pub mod mine;
 pub mod openapi;
 
 use axum::{
@@ -97,7 +98,9 @@ pub fn router(state: AppState, config: &Config) -> Router {
             post(coupon::withdraw),
         )
         .route("/g/{token}", get(coupon::page))
-        .route("/g/{token}/extend", post(coupon::extend));
+        .route("/g/{token}/extend", post(coupon::extend))
+        .route("/me/orders", get(mine::orders))
+        .route("/me/trips", get(mine::trips));
 
     Router::new()
         .route("/healthz", get(healthz))
