@@ -10,6 +10,7 @@ pub mod bookings;
 pub mod coupon_page;
 pub mod coupons;
 pub mod direct;
+pub mod expiry_notices;
 pub mod jobs;
 pub mod media;
 pub mod mine;

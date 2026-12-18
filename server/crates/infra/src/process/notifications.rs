@@ -21,6 +21,7 @@ pub fn arrival_template(purpose: &str, delivery_mode: &str) -> String {
     format!("{m}-{mode}")
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert(
     tx: &mut Transaction<'_, Postgres>,
     template: &str,
@@ -31,10 +32,29 @@ async fn insert(
     vars: serde_json::Value,
     dedupe_key: &str,
 ) -> PResult<Option<Uuid>> {
+    insert_at(
+        tx, template, coupon_id, order_id, phone_sql, phone_arg, vars, dedupe_key, None,
+    )
+    .await
+}
+
+/// `not_before`가 있으면 그 시각까지 발송을 미룬다 (08~21시 창, BR-31)
+#[allow(clippy::too_many_arguments)]
+async fn insert_at(
+    tx: &mut Transaction<'_, Postgres>,
+    template: &str,
+    coupon_id: Option<Uuid>,
+    order_id: Uuid,
+    phone_sql: &str,
+    phone_arg: Uuid,
+    vars: serde_json::Value,
+    dedupe_key: &str,
+    not_before: Option<chrono::DateTime<chrono::Utc>>,
+) -> PResult<Option<Uuid>> {
     let id = Uuid::now_v7();
     let sql = format!(
-        "INSERT INTO notifications (id, template_code, coupon_id, order_id, to_phone_enc, to_phone_masked, variables, dedupe_key, status)
-         SELECT $1, $2, $3, $4, src.enc, src.masked, $6, $7, 'queued' FROM ({phone_sql}) src
+        "INSERT INTO notifications (id, template_code, coupon_id, order_id, to_phone_enc, to_phone_masked, variables, dedupe_key, status, not_before)
+         SELECT $1, $2, $3, $4, src.enc, src.masked, $6, $7, 'queued', $8 FROM ({phone_sql}) src
          ON CONFLICT (dedupe_key) DO NOTHING"
     );
     let n = sqlx::query(&sql)
@@ -45,17 +65,25 @@ async fn insert(
         .bind(phone_arg)
         .bind(vars)
         .bind(dedupe_key)
+        .bind(not_before)
         .execute(&mut **tx)
         .await?
         .rows_affected();
     if n == 1 {
-        outbox::enqueue(
+        let job = outbox::enqueue(
             &mut **tx,
             Topic::NotificationSend,
             id,
             serde_json::json!({ "notificationId": id }),
         )
         .await?;
+        if let Some(t) = not_before {
+            sqlx::query("UPDATE outbox SET next_run_at = $2 WHERE id = $1")
+                .bind(job)
+                .bind(t)
+                .execute(&mut **tx)
+                .await?;
+        }
     }
     Ok((n == 1).then_some(id))
 }
@@ -170,6 +198,59 @@ pub async fn enqueue_refund_notice(
     )
     .await?;
     Ok(())
+}
+
+/// 만료 통지 → 받는 분 (쿠폰 단위, M-04·05·06). 링크는 발송 방식과 관계없이 쿠폰 페이지 (BR-25f)
+pub async fn enqueue_expiry_recipient(
+    tx: &mut Transaction<'_, Postgres>,
+    coupon_id: Uuid,
+    template: &str,
+    dedupe_key: &str,
+    not_before: Option<chrono::DateTime<chrono::Utc>>,
+) -> PResult<Option<Uuid>> {
+    let (order_id,): (Uuid,) = sqlx::query_as(
+        "SELECT oi.order_id FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id WHERE c.id = $1",
+    )
+    .bind(coupon_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    insert_at(
+        tx,
+        template,
+        Some(coupon_id),
+        order_id,
+        "SELECT r.phone_enc AS enc, r.phone_masked AS masked FROM coupons c JOIN order_recipients r ON r.id = c.recipient_id
+         WHERE c.id = $5 AND r.phone_enc IS NOT NULL",
+        coupon_id,
+        serde_json::json!({}),
+        dedupe_key,
+        not_before,
+    )
+    .await
+}
+
+/// 만료 통지 → 선물한 구매자 (주문 단위로 묶음, M-04-b·05-b·06-b). 변수에는 만료일·장수만
+pub async fn enqueue_expiry_buyer(
+    tx: &mut Transaction<'_, Postgres>,
+    order_id: Uuid,
+    template: &str,
+    valid_until: chrono::NaiveDate,
+    unused: i64,
+    dedupe_key: &str,
+    not_before: Option<chrono::DateTime<chrono::Utc>>,
+) -> PResult<Option<Uuid>> {
+    insert_at(
+        tx,
+        template,
+        None,
+        order_id,
+        "SELECT buyer_phone_enc AS enc, buyer_phone_masked AS masked FROM orders WHERE id = $5 AND buyer_phone_enc IS NOT NULL",
+        order_id,
+        serde_json::json!({ "validUntil": valid_until.to_string(), "unused": unused }),
+        dedupe_key,
+        not_before,
+    )
+    .await
 }
 
 /// 계좌 환불 안내 → 구매자 (M-08-bank 지급 완료, M-08-account 계좌 다시 입력, M-08-reject 거절). `tag`로 회차를 나눈다
@@ -289,6 +370,15 @@ async fn build_vars(ctx: &Ctx, n: &NotificationRow) -> PResult<HashMap<&'static 
         }
         v.insert("until", valid_until.format("%m.%d").to_string());
         v.insert("until_full", valid_until.format("%Y.%m.%d").to_string());
+        let left = (valid_until - domain::time::kst_date(chrono::Utc::now())).num_days();
+        v.insert(
+            "d_day",
+            if left <= 0 {
+                "오늘까지".into()
+            } else {
+                format!("{left}일 남음")
+            },
+        );
         v.insert("short_name", short_name);
         v.insert("place", place);
         v.insert(
@@ -299,6 +389,18 @@ async fn build_vars(ctx: &Ctx, n: &NotificationRow) -> PResult<HashMap<&'static 
                 ctx.crypto.link_token(coupon_id, token_version)
             ),
         );
+    }
+    if let Some(until) = n
+        .variables
+        .get("validUntil")
+        .and_then(|x| x.as_str())
+        .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+    {
+        v.entry("until_full")
+            .or_insert_with(|| until.format("%Y.%m.%d").to_string());
+    }
+    if let Some(unused) = n.variables.get("unused").and_then(|x| x.as_i64()) {
+        v.insert("unused", unused.to_string());
     }
     if let Some(refund_id) = n
         .variables

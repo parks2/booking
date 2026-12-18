@@ -1003,3 +1003,55 @@ async fn banned_words_register_and_apply(pool: PgPool) {
             .unwrap();
     assert_eq!(n, 2);
 }
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn expiry_notice_settings_toggle_and_run(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+    let uri = "/api/admin/v1/settings/expiry-notice";
+
+    let (s, o) = t.call("GET", uri, Some(&viewer), None, "").await;
+    assert_eq!(s, 200, "{o}");
+    assert_eq!(o["settings"]["enabled"], true);
+    assert_eq!(o["settings"]["rounds"]["d7"], true);
+    assert!(o["updatedBy"].is_null());
+
+    let off = json!({ "enabled": false, "recipient": true, "buyer": false,
+                      "rounds": { "d30": false, "d7": true, "d1": true } });
+    let (s, b) = t.json("PUT", uri, Some(&viewer), off.clone()).await;
+    assert_eq!((s, b["code"].as_str()), (403, Some("FORBIDDEN")));
+    let (s, b) = t
+        .json("POST", &format!("{uri}/run"), Some(&viewer), Value::Null)
+        .await;
+    assert_eq!((s, b["code"].as_str()), (403, Some("FORBIDDEN")));
+
+    let (s, o) = t.json("PUT", uri, Some(&ops), off.clone()).await;
+    assert_eq!(s, 200, "{o}");
+    assert_eq!(o["settings"], off);
+    assert_eq!(o["updatedBy"], "ops@example.com");
+    assert_eq!(o["dueNow"], json!({ "recipient": 0, "buyer": 0 }));
+    let (s, b) = t
+        .json("PUT", uri, Some(&ops), json!({ "enabled": true }))
+        .await;
+    assert_eq!(s, 422, "형식이 틀리면 거절: {b}");
+
+    let (s, r) = t
+        .json("POST", &format!("{uri}/run"), Some(&ops), Value::Null)
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["enabled"], false);
+    let (_, o) = t.call("GET", uri, Some(&viewer), None, "").await;
+    assert_eq!(o["lastRun"]["trigger"], "admin");
+
+    let (actions,): (Vec<String>,) = sqlx::query_as(
+        "SELECT array_agg(action ORDER BY created_at) FROM admin_audit_logs WHERE target_type = 'app_settings'",
+    )
+    .fetch_one(&t.st.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        vec!["settings.expiry_notice", "settings.expiry_notice_run"]
+    );
+}

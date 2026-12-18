@@ -19,6 +19,9 @@ use infra::process::admin_refunds::{
     self as rf, RefundAccount, RefundDetail, RefundFilter, RefundSummary, ResolveAction,
 };
 use infra::process::banned_words::{self, BannedWord};
+use infra::process::expiry_notices::{
+    self as en, ExpiryNoticeOverview, ExpiryNoticeSettings, ExpiryRunSummary,
+};
 use infra::process::media::{self, Slot, Uploaded};
 use infra::process::mms_templates::{
     self as tpl, Draft, Preview, ProductMmsPreview, TemplateDetail, TemplateSummary, TestSent,
@@ -595,6 +598,38 @@ pub async fn resolve_refund(
     ))
 }
 
+/// 만료 통지 설정·최근 실적·지금 실행 시 대상 수 (BR-50)
+#[utoipa::path(operation_id = "admin_expiry_notice_settings", get, path = "/api/admin/v1/settings/expiry-notice", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = ExpiryNoticeOverview)))]
+pub async fn expiry_notice_settings(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<ExpiryNoticeOverview>, ApiError> {
+    Ok(Json(en::overview(&s.ctx, &a).await?))
+}
+
+/// 만료 통지 켜기·끄기, 대상·회차 (ops, 감사 로그)
+#[utoipa::path(operation_id = "admin_update_expiry_notice_settings", put, path = "/api/admin/v1/settings/expiry-notice", tag = "admin", security(("bearer" = [])),
+    request_body = ExpiryNoticeSettings,
+    responses((status = 200, body = ExpiryNoticeOverview), (status = 403, body = crate::error::Problem)))]
+pub async fn update_expiry_notice_settings(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Json(b): Json<ExpiryNoticeSettings>,
+) -> Result<Json<ExpiryNoticeOverview>, ApiError> {
+    Ok(Json(en::update(&s.ctx, &a, b).await?))
+}
+
+/// 만료 통지 배치를 지금 실행 (ops). 꺼져 있으면 결과만 반영하고 새로 보내지 않는다
+#[utoipa::path(operation_id = "admin_run_expiry_notice", post, path = "/api/admin/v1/settings/expiry-notice/run", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = ExpiryRunSummary), (status = 403, body = crate::error::Problem)))]
+pub async fn run_expiry_notice(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<ExpiryRunSummary>, ApiError> {
+    Ok(Json(en::run_now(&s.ctx, &a).await?))
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct NotificationParams {
@@ -801,6 +836,11 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/refunds/{id}/paid", post(mark_refund_paid))
         .route("/refunds/{id}/reject", post(reject_refund))
         .route("/refunds/{id}/resolve", post(resolve_refund))
+        .route(
+            "/settings/expiry-notice",
+            get(expiry_notice_settings).put(update_expiry_notice_settings),
+        )
+        .route("/settings/expiry-notice/run", post(run_expiry_notice))
         .route("/notifications", get(notifications))
         .route("/banned-words", get(banned_word_list).post(banned_word_add))
         .route("/banned-words/check", post(banned_word_check))

@@ -1,7 +1,9 @@
 //! outbox 소비자 + 스케줄러 (03-architecture §2). 처리 함수는 `infra::process`에 있다.
 use anyhow::Context;
 use chrono::Timelike;
-use infra::process::{bookings, coupon_page, jobs, notifications, payments, Settings};
+use infra::process::{
+    bookings, coupon_page, expiry_notices, jobs, notifications, payments, Settings,
+};
 use infra::{crypto::Crypto, outbox, Ctx};
 use integrations::Integrations;
 use sqlx::PgPool;
@@ -43,6 +45,7 @@ const LOCK_BOOKINGS_COMPLETE: i64 = 0x0b0c_0005;
 const LOCK_BOOKINGS_RECONCILE: i64 = 0x0b0c_0006;
 const LOCK_NOTIFICATIONS_SYNC: i64 = 0x0b0c_0007;
 const LOCK_COUPONS_EXPIRE: i64 = 0x0b0c_0008;
+const LOCK_EXPIRY_NOTICE: i64 = 0x0b0c_0009;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -75,6 +78,8 @@ async fn main() -> anyhow::Result<()> {
     let mut poll = tokio::time::interval(Duration::from_millis(500));
     let mut every_minute = tokio::time::interval(Duration::from_secs(60));
     let mut last_reconcile: Option<chrono::NaiveDate> = None;
+    // 만료 통지: 10:00 KST 본 실행, 15:00 KST 재시도 (BR-50). (날짜, 슬롯)
+    let mut last_expiry_notice: Option<(chrono::NaiveDate, u8)> = None;
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
@@ -121,6 +126,21 @@ async fn main() -> anyhow::Result<()> {
                         tracing::info!(n, "supplier reconcile");
                         Ok(())
                     }).await;
+                }
+                let slot = match now.hour() {
+                    10..=14 => Some(1),
+                    15..=20 => Some(2),
+                    _ => None,
+                };
+                if let Some(slot) = slot {
+                    if last_expiry_notice != Some((now.date_naive(), slot)) {
+                        last_expiry_notice = Some((now.date_naive(), slot));
+                        with_lock(&pool, LOCK_EXPIRY_NOTICE, "coupons.expiry_notice", || async {
+                            let r = expiry_notices::run(&ctx, chrono::Utc::now(), "schedule").await?;
+                            tracing::info!(?r, "expiry notices");
+                            Ok(())
+                        }).await;
+                    }
                 }
             }
             _ = poll.tick() => {

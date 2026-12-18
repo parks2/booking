@@ -118,6 +118,7 @@ export const adminKeys = {
   notifications: (status: string) => ["admin", "notifications", status] as const,
   refunds: (status: string, kind: string, overdue: boolean) => ["admin", "refunds", status, kind, overdue] as const,
   refund: (id: string) => ["admin", "refund", id] as const,
+  expiryNotice: ["admin", "settings", "expiry-notice"] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
   versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
 };
@@ -673,4 +674,46 @@ export const HOLDER_CHECK_LABELS: Record<string, string> = {
   verified: "확인됨",
   mismatch: "예금주 다름",
   not_found: "없는 계좌",
+};
+
+// ── 만료 통지 설정 (BR-50) ──
+export type ExpiryNoticeSettings = S["ExpiryNoticeSettings"];
+export type ExpiryNoticeOverview = S["ExpiryNoticeOverview"];
+export type ExpiryRunSummary = S["ExpiryRunSummary"];
+
+export function useExpiryNoticeSettings() {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.expiryNotice,
+    queryFn: () => unwrap(api.GET("/api/admin/v1/settings/expiry-notice")),
+  });
+}
+
+export function useSaveExpiryNoticeSettings() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExpiryNoticeSettings) => unwrap(api.PUT("/api/admin/v1/settings/expiry-notice", { body })),
+    onSuccess: (o) => qc.setQueryData(adminKeys.expiryNotice, o),
+  });
+}
+
+export function useRunExpiryNotice() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/admin/v1/settings/expiry-notice/run")),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.expiryNotice }),
+  });
+}
+
+/** 회차 번호 → 이름 */
+export const EXPIRY_ROUND_LABELS: Record<number, string> = { 1: "30일 전", 2: "7일 전", 3: "1일 전" };
+
+export const EXPIRY_STATUS_LABELS: Record<string, string> = {
+  pending: "대기",
+  sent: "발송",
+  delivered: "도달",
+  failed: "실패",
+  skipped_duplicate: "중복 생략",
 };

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RefundPage } from "./pages/RefundPage";
 import { RefundsPage } from "./pages/RefundsPage";
+import { ExpiryNoticePage } from "./pages/ExpiryNoticePage";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AdminProvider, createAdminClient, sessionTokenStore, setAssetBase } from "@yeogi/api";
@@ -54,6 +55,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="notifications" element={<FailedPage />} />
               <Route path="refunds" element={<RefundsPage />} />
               <Route path="refunds/:id" element={<RefundPage />} />
+              <Route path="expiry-notice" element={<ExpiryNoticePage />} />
             </Route>
           </Routes>
         </BrowserRouter>

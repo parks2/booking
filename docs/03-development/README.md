@@ -118,7 +118,8 @@ pnpm dev:admin                             # 운영 어드민 http://localhost:5
 | outbox 토픽 7개 처리기 모두 연결 (coupon.issue · notification.send · payment.cancel · vendor.cancel · vendor.extend · booking.create · supplier.cancel) | ✅ | |
 | MMS 바코드 렌더러 `mms_render` | ✅ | 아래 「바코드 렌더러」 |
 | 만료 후 환불(BR-42): 미리보기(≤5만원 90%·>5만원 95%, 원 미만 버림) → 구매자 번호 OTP → 계좌·수집 동의로 신청(신청 때 벤더 상태 조회) → 예금주 확인 → 승인(벤더 재조회) → 이체 후 지급 완료(10만원↑ 승인자≠지급자) → 원장 `bank_refund`·주문·쿠폰 `refunded`, 계좌 원문 파기 | ✅ | 예금주 조회는 `integrations::bank::AccountVerifier` trait + mock(`ACCOUNT_VERIFY_PROVIDER=mock`, 끝자리 0000 불일치·9999 없는 계좌·5555 장애). 실제 업체는 계약 후 어댑터만 추가. 비율·지급 기한은 ⚖️ 확인 |
-| 탈퇴·양수인 환불(BR-43), 만료 통지(BR-50) | ⬜ | 선물 받은 분 신청은 지금 403 `FEATURE_DISABLED` |
+| 만료 통지(BR-50): 30·7·1일 전 받는 분(쿠폰 단위, 쿠폰 링크) M-04~06·선물 구매자(주문 단위, 미사용 장수) M-04-b~06-b, 범위 조회로 마지막 밀린 회차 따라잡기, 본인에게 선물한 주문은 구매자 통지 `skipped_duplicate`, 도달 결과 연결·실패 재발송(최대 3번), 08~21시 창(`not_before`) | ✅ | worker 10:00·15:00 KST. 어드민 「만료 통지」에서 전체·대상·회차 켜기/끄기, 지금 실행, 최근 7일 실적 (`app_settings`, 마이그레이션 0005). 통지 시점은 ⚖️ 확인 |
+| 탈퇴·양수인 환불(BR-43) | ⬜ | 선물 받은 분 신청은 지금 403 `FEATURE_DISABLED` |
 | 솔라피 도달 웹훅·토스 웹훅 수신 | ⬜ | 지금은 조회 동기화·결제 복구 스케줄로 대신. 스테이징에서 원문 형식 확인 후 |
 | 주문서·결제 화면 (웹·앱) | ⬜ | C — 다음 작업 |
 

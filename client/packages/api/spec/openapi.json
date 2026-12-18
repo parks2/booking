@@ -1970,6 +1970,112 @@
         ]
       }
     },
+    "/api/admin/v1/settings/expiry-notice": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "만료 통지 설정·최근 실적·지금 실행 시 대상 수 (BR-50)",
+        "operationId": "admin_expiry_notice_settings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpiryNoticeOverview"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "만료 통지 켜기·끄기, 대상·회차 (ops, 감사 로그)",
+        "operationId": "admin_update_expiry_notice_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpiryNoticeSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpiryNoticeOverview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settings/expiry-notice/run": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "만료 통지 배치를 지금 실행 (ops). 꺼져 있으면 결과만 반영하고 새로 보내지 않는다",
+        "operationId": "admin_run_expiry_notice",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpiryRunSummary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/otp": {
       "post": {
         "tags": [
@@ -5303,6 +5409,214 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "ExpiryDue": {
+        "type": "object",
+        "description": "지금 실행하면 새로 만들 통지 수 (현재 설정 기준)",
+        "required": [
+          "recipient",
+          "buyer"
+        ],
+        "properties": {
+          "buyer": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recipient": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ExpiryLastRun": {
+        "type": "object",
+        "required": [
+          "at",
+          "trigger",
+          "summary"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ExpiryRunSummary"
+          },
+          "trigger": {
+            "type": "string",
+            "description": "schedule · admin"
+          }
+        }
+      },
+      "ExpiryNoticeOverview": {
+        "type": "object",
+        "required": [
+          "settings",
+          "dueNow",
+          "stats"
+        ],
+        "properties": {
+          "dueNow": {
+            "$ref": "#/components/schemas/ExpiryDue"
+          },
+          "lastRun": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExpiryLastRun"
+              }
+            ]
+          },
+          "quietUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "08~21시 밖이면 다음 발송 가능 시각 (BR-31)"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ExpiryNoticeSettings"
+          },
+          "stats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpiryNoticeStat"
+            }
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ExpiryNoticeSettings": {
+        "type": "object",
+        "description": "만료 통지 설정. `enabled`가 꺼지면 대상·회차와 관계없이 보내지 않는다",
+        "required": [
+          "enabled",
+          "recipient",
+          "buyer",
+          "rounds"
+        ],
+        "properties": {
+          "buyer": {
+            "type": "boolean",
+            "description": "선물한 구매자에게 (주문 단위)"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "recipient": {
+            "type": "boolean",
+            "description": "받는 분에게 (쿠폰 단위)"
+          },
+          "rounds": {
+            "$ref": "#/components/schemas/ExpiryRoundsSetting"
+          }
+        }
+      },
+      "ExpiryNoticeStat": {
+        "type": "object",
+        "description": "회차·대상·상태별 건수 (최근 7일)",
+        "required": [
+          "audience",
+          "seq",
+          "status",
+          "count"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string",
+            "description": "recipient · buyer"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1(30일 전) · 2(7일 전) · 3(1일 전)"
+          },
+          "status": {
+            "type": "string",
+            "description": "pending · sent · delivered · failed · skipped_duplicate"
+          }
+        }
+      },
+      "ExpiryRoundsSetting": {
+        "type": "object",
+        "required": [
+          "d30",
+          "d7",
+          "d1"
+        ],
+        "properties": {
+          "d1": {
+            "type": "boolean",
+            "description": "1일 전 (M-06)"
+          },
+          "d30": {
+            "type": "boolean",
+            "description": "30일 전 (M-04)"
+          },
+          "d7": {
+            "type": "boolean",
+            "description": "7일 전 (M-05)"
+          }
+        }
+      },
+      "ExpiryRunSummary": {
+        "type": "object",
+        "description": "배치 한 번의 결과",
+        "required": [
+          "enabled",
+          "recipientSent",
+          "buyerSent",
+          "skippedDuplicate",
+          "retried",
+          "synced"
+        ],
+        "properties": {
+          "buyerSent": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "설정이 꺼져 있어 새 통지를 만들지 않았으면 false"
+          },
+          "recipientSent": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "retried": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "skippedDuplicate": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "synced": {
+            "type": "integer",
+            "format": "int64",
+            "description": "도달·실패 결과를 반영한 회차 수"
           }
         }
       },

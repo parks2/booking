@@ -106,6 +106,27 @@ pub fn add_business_days(
     t
 }
 
+/// 만료 통지 회차 (BR-50 ⚖️): (회차, 만료 며칠 전)
+pub const EXPIRY_ROUNDS: [(i16, i64); 3] = [(1, 30), (2, 7), (3, 1)];
+
+/// 오늘 보낼 회차: 켜진 회차 중 `만료일 - 일수 ≤ 오늘`인 가장 늦은 회차 (밀린 회차는 마지막 것만 따라잡는다).
+/// 만료일이 지났으면 None. `enabled`는 EXPIRY_ROUNDS 순서
+pub fn due_expiry_round(
+    valid_until: chrono::NaiveDate,
+    today: chrono::NaiveDate,
+    enabled: [bool; 3],
+) -> Option<i16> {
+    if valid_until < today {
+        return None;
+    }
+    EXPIRY_ROUNDS
+        .iter()
+        .zip(enabled)
+        .filter(|((_, days), on)| *on && valid_until - chrono::Duration::days(*days) <= today)
+        .map(|((seq, _), _)| *seq)
+        .max()
+}
+
 #[cfg(test)]
 mod rule_tests {
     use super::*;
@@ -173,5 +194,70 @@ mod tests {
         assert!(!Issuing.can_transition_to(Used));
         assert!(!Used.can_transition_to(Refunded));
         assert!(RefundPending.can_transition_to(Refunded));
+    }
+}
+
+#[cfg(test)]
+mod expiry_round_tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn d(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn picks_latest_due_round() {
+        let all = [true; 3];
+        let until = d("2027-01-31");
+        assert_eq!(
+            due_expiry_round(until, d("2026-12-31"), all),
+            None,
+            "31일 전"
+        );
+        assert_eq!(
+            due_expiry_round(until, d("2027-01-01"), all),
+            Some(1),
+            "30일 전"
+        );
+        assert_eq!(due_expiry_round(until, d("2027-01-20"), all), Some(1));
+        assert_eq!(
+            due_expiry_round(until, d("2027-01-24"), all),
+            Some(2),
+            "7일 전"
+        );
+        assert_eq!(
+            due_expiry_round(until, d("2027-01-30"), all),
+            Some(3),
+            "1일 전"
+        );
+        assert_eq!(
+            due_expiry_round(until, d("2027-01-31"), all),
+            Some(3),
+            "당일도 1일 전 회차로 따라잡기"
+        );
+        assert_eq!(
+            due_expiry_round(until, d("2027-02-01"), all),
+            None,
+            "지났으면 없음"
+        );
+    }
+
+    #[test]
+    fn respects_disabled_rounds() {
+        let until = d("2027-01-31");
+        assert_eq!(
+            due_expiry_round(until, d("2027-01-05"), [false, true, true]),
+            None
+        );
+        assert_eq!(
+            due_expiry_round(until, d("2027-01-25"), [false, true, true]),
+            Some(2)
+        );
+        assert_eq!(
+            due_expiry_round(until, d("2027-01-30"), [true, true, false]),
+            Some(2)
+        );
+        assert_eq!(due_expiry_round(until, d("2027-01-30"), [false; 3]), None);
     }
 }

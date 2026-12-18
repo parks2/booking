@@ -79,7 +79,7 @@ flowchart TB
 | 스케줄 | `suppliers.reconcile` | 매일 04:30 | 30일 안의 확정 예약을 공급사에 조회해 공급사 쪽 취소·변경 감지(S12) |
 | 스케줄 | `refunds.sla_alert` | 매시 | 철회 접수 후 2영업일이 지난 미완료 환불을 운영자 큐에 경보 |
 | 스케줄 | `notifications.reconcile` | 5분 | 접수 후 10분이 지나도 결과가 없는 메시지를 발송사에 조회 |
-| 스케줄 | `coupons.expiry_notice` | 매일 10:00 KST (+ 15:00 재시도) | 범위 조회로 밀린 회차까지 `expiry_notices`에 적재. 받는 분은 쿠폰 단위, 구매자는 주문 단위, `phone_hash` 중복 제거, 08~21시만 |
+| 스케줄 | `coupons.expiry_notice` | 매일 10:00 KST (+ 15:00 재시도) | 범위 조회로 밀린 회차까지 `expiry_notices`에 적재(마지막 회차만). 받는 분은 쿠폰 단위, 구매자는 선물 주문 단위, `phone_hash` 중복 제거, 실패는 최대 3번, 08~21시만. **`app_settings.expiry_notice`(어드민 설정)로 전체·대상·회차를 끈다** |
 | 스케줄 | `coupons.expire` | 매일 00:05 KST | 만료일이 지난 `active` 쿠폰을 `expired`로 변경 |
 | 스케줄 | `vendor.sync_catalog` | 매일 04:00 | 벤더 상품, 가격, 판매 중지 동기화 |
 | 스케줄 | `vendor.sync_coupon_status` | 매일 03:00 + 요청 시 | `active`, `expired`, `refund_pending` 벤더 쿠폰 동기화. 쿠폰 페이지에서 5분 TTL이 지나면 비동기 갱신(BR-47) |

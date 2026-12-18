@@ -598,6 +598,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/settings/expiry-notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 만료 통지 설정·최근 실적·지금 실행 시 대상 수 (BR-50) */
+        get: operations["admin_expiry_notice_settings"];
+        /** 만료 통지 켜기·끄기, 대상·회차 (ops, 감사 로그) */
+        put: operations["admin_update_expiry_notice_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settings/expiry-notice/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 만료 통지 배치를 지금 실행 (ops). 꺼져 있으면 결과만 반영하고 새로 보내지 않는다 */
+        post: operations["admin_run_expiry_notice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/otp": {
         parameters: {
             query?: never;
@@ -1635,6 +1670,83 @@ export interface components {
             birthYear: number;
             name: string;
             phone?: string | null;
+        };
+        /** @description 지금 실행하면 새로 만들 통지 수 (현재 설정 기준) */
+        ExpiryDue: {
+            /** Format: int64 */
+            buyer: number;
+            /** Format: int64 */
+            recipient: number;
+        };
+        ExpiryLastRun: {
+            /** Format: date-time */
+            at: string;
+            summary: components["schemas"]["ExpiryRunSummary"];
+            /** @description schedule · admin */
+            trigger: string;
+        };
+        ExpiryNoticeOverview: {
+            dueNow: components["schemas"]["ExpiryDue"];
+            lastRun?: null | components["schemas"]["ExpiryLastRun"];
+            /**
+             * Format: date-time
+             * @description 08~21시 밖이면 다음 발송 가능 시각 (BR-31)
+             */
+            quietUntil?: string | null;
+            settings: components["schemas"]["ExpiryNoticeSettings"];
+            stats: components["schemas"]["ExpiryNoticeStat"][];
+            /** Format: date-time */
+            updatedAt?: string | null;
+            updatedBy?: string | null;
+        };
+        /** @description 만료 통지 설정. `enabled`가 꺼지면 대상·회차와 관계없이 보내지 않는다 */
+        ExpiryNoticeSettings: {
+            /** @description 선물한 구매자에게 (주문 단위) */
+            buyer: boolean;
+            enabled: boolean;
+            /** @description 받는 분에게 (쿠폰 단위) */
+            recipient: boolean;
+            rounds: components["schemas"]["ExpiryRoundsSetting"];
+        };
+        /** @description 회차·대상·상태별 건수 (최근 7일) */
+        ExpiryNoticeStat: {
+            /** @description recipient · buyer */
+            audience: string;
+            /** Format: int64 */
+            count: number;
+            /**
+             * Format: int32
+             * @description 1(30일 전) · 2(7일 전) · 3(1일 전)
+             */
+            seq: number;
+            /** @description pending · sent · delivered · failed · skipped_duplicate */
+            status: string;
+        };
+        ExpiryRoundsSetting: {
+            /** @description 1일 전 (M-06) */
+            d1: boolean;
+            /** @description 30일 전 (M-04) */
+            d30: boolean;
+            /** @description 7일 전 (M-05) */
+            d7: boolean;
+        };
+        /** @description 배치 한 번의 결과 */
+        ExpiryRunSummary: {
+            /** Format: int64 */
+            buyerSent: number;
+            /** @description 설정이 꺼져 있어 새 통지를 만들지 않았으면 false */
+            enabled: boolean;
+            /** Format: int64 */
+            recipientSent: number;
+            /** Format: int64 */
+            retried: number;
+            /** Format: int64 */
+            skippedDuplicate: number;
+            /**
+             * Format: int64
+             * @description 도달·실패 결과를 반영한 회차 수
+             */
+            synced: number;
         };
         ExtensionAccepted: {
             /** Format: uuid */
@@ -3373,6 +3485,83 @@ export interface operations {
             };
             /** @description 업체 장애 */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_expiry_notice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryNoticeOverview"];
+                };
+            };
+        };
+    };
+    admin_update_expiry_notice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpiryNoticeSettings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryNoticeOverview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_run_expiry_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryRunSummary"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
