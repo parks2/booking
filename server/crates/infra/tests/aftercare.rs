@@ -367,3 +367,132 @@ async fn r02_link_tokens_and_br51_expiry(pool: PgPool) {
     assert!(p.code.is_none(), "만료된 쿠폰은 번호를 보여 주지 않는다");
     assert!(!p.actions[0].enabled);
 }
+
+const BAKERY: &str = "01940000-0000-7000-8004-000000000006"; // 벤더, 바코드 MMS (mms_image)
+
+async fn last_body(t: &T) -> Body {
+    t.sms.last_to("01011112222").unwrap().body
+}
+
+async fn coupon_code(t: &T, id: Uuid) -> String {
+    let (enc,): (Vec<u8>,) = sqlx::query_as("SELECT code_enc FROM coupons WHERE id = $1")
+        .bind(id)
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    t.ctx.crypto.decrypt_str(&enc).unwrap()
+}
+
+/// D8 mms_image·F-812: 게시된 생성기 템플릿으로 바코드 JPG를 만들어 MMS로 보낸다. 못 만들면 쿠폰번호 단문 (BR-25)
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn f812_barcode_mms_and_fallbacks(pool: PgPool) {
+    use integrations::ErrorKind;
+    let t = setup(pool).await;
+
+    // 1) 정상: 이미지 MMS
+    let (_, id) = buy(&t, BAKERY).await;
+    let code = coupon_code(&t, id).await;
+    let Body::Mms { image_id, text, .. } = last_body(&t).await else {
+        panic!("MMS가 아님: {:?}", last_body(&t).await)
+    };
+    assert!(text.contains(&domain::code::format_coupon_code(&code)));
+    let jpg = t.sms.image(&image_id).expect("업로드된 이미지");
+    assert_eq!(&jpg[..3], &[0xFF, 0xD8, 0xFF], "JPEG");
+    assert!(jpg.len() <= mms_render::MAX_JPG_BYTES);
+    let (ch,): (Option<String>,) =
+        sqlx::query_as("SELECT channel_used FROM notifications WHERE coupon_id = $1")
+            .bind(id)
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(ch.as_deref(), Some("mms"));
+    // 쿠폰 페이지도 같은 번호로 바코드를 그린다 (벤더 기본 CODE128)
+    let (ver,): (i16,) = sqlx::query_as("SELECT token_version FROM coupons WHERE id = $1")
+        .bind(id)
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    let page = coupon_page::page(&t.ctx, &t.ctx.crypto.link_token(id, ver))
+        .await
+        .unwrap();
+    let bc = page.barcode.expect("바코드");
+    assert_eq!((bc.format, bc.value.as_str()), ("CODE128", code.as_str()));
+    sqlx::query("UPDATE vendors SET barcode_format = 'qr'")
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let page = coupon_page::page(&t.ctx, &t.ctx.crypto.link_token(id, ver))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.barcode.unwrap().format,
+        "CODE128",
+        "바코드 MMS 쿠폰은 문자 이미지와 같은 템플릿 형식"
+    );
+    let (_, cafe) = buy(&t, CAFE).await; // link 방식 → 벤더 설정
+    let (ver2,): (i16,) = sqlx::query_as("SELECT token_version FROM coupons WHERE id = $1")
+        .bind(cafe)
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    let page = coupon_page::page(&t.ctx, &t.ctx.crypto.link_token(cafe, ver2))
+        .await
+        .unwrap();
+    assert_eq!(page.barcode.unwrap().format, "QR");
+    sqlx::query("UPDATE vendors SET barcode_format = 'code128'")
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+
+    // 2) 업로드 일시 장애 → 재시도에서 MMS
+    t.sms
+        .push_upload_fault(ErrorKind::Retryable, "UPLOAD_TIMEOUT");
+    let before = t.sms.sent().len();
+    let (_, id) = buy(&t, BAKERY).await;
+    assert_eq!(t.sms.sent().len(), before, "업로드 실패면 보내지 않는다");
+    let (nid, st): (Uuid, String) =
+        sqlx::query_as("SELECT id, status FROM notifications WHERE coupon_id = $1")
+            .bind(id)
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(st, "sending");
+    notifications::send(&t.ctx, nid).await.unwrap();
+    assert!(matches!(last_body(&t).await, Body::Mms { .. }));
+
+    // 3) 업로드 거절(영구) → 쿠폰번호 단문
+    t.sms
+        .push_upload_fault(ErrorKind::Permanent, "IMAGE_REJECTED");
+    let (_, id) = buy(&t, BAKERY).await;
+    let code = coupon_code(&t, id).await;
+    let Body::Sms { text } = last_body(&t).await else {
+        panic!("SMS 대체가 아님")
+    };
+    assert!(text.contains(&code), "{text}");
+
+    // 4) 바코드 칸이 너무 작은 템플릿 → 합성 실패 → 쿠폰번호 단문
+    let mut layout = mms_render::preset_json("image_top").unwrap();
+    for e in layout["elements"].as_array_mut().unwrap() {
+        if e["type"] == "barcode" {
+            e["w"] = 120.into();
+        }
+    }
+    let tid = Uuid::now_v7();
+    let op = Uuid::now_v7();
+    sqlx::query("INSERT INTO mms_image_templates (id, name, status, draft_layout, published_version, created_by) VALUES ($1, '깨진 템플릿', 'published', $2, 1, $3)")
+        .bind(tid).bind(&layout).bind(op).execute(&t.ctx.pool).await.unwrap();
+    sqlx::query("INSERT INTO mms_image_template_versions (template_id, version, preset, canvas_w, canvas_h, layout, preview_checked_by, published_by) VALUES ($1, 1, 'image_top', 640, 960, $2, $3, $3)")
+        .bind(tid).bind(&layout).bind(op).execute(&t.ctx.pool).await.unwrap();
+    sqlx::query("UPDATE products SET mms_template_id = $1 WHERE id = $2::uuid")
+        .bind(tid)
+        .bind(BAKERY)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let (_, id) = buy(&t, BAKERY).await;
+    let code = coupon_code(&t, id).await;
+    let Body::Sms { text } = last_body(&t).await else {
+        panic!("SMS 대체가 아님")
+    };
+    assert!(text.contains(&code), "{text}");
+}

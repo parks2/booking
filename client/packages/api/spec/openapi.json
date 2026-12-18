@@ -1164,6 +1164,23 @@
   },
   "components": {
     "schemas": {
+      "Barcode": {
+        "type": "object",
+        "description": "매장 스캐너용 바코드. 화면에서 그린다 (05-api §2.4). 형식: 바코드 MMS 쿠폰은 문자 이미지와 같게 템플릿 게시본,\n그 밖은 벤더 설정(`vendors.barcode_format`, O-13), 직접 발행은 CODE128",
+        "required": [
+          "format",
+          "value"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "CODE128 · QR"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "BookingSummary": {
         "type": "object",
         "required": [
@@ -1521,6 +1538,17 @@
             "items": {
               "$ref": "#/components/schemas/CouponAction"
             }
+          },
+          "barcode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Barcode",
+                "description": "`code`와 같이 사용할 수 있을 때만"
+              }
+            ]
           },
           "brand": {
             "type": "string"

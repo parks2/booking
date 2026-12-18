@@ -392,6 +392,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description 매장 스캐너용 바코드. 화면에서 그린다 (05-api §2.4). 형식: 바코드 MMS 쿠폰은 문자 이미지와 같게 템플릿 게시본,
+         *     그 밖은 벤더 설정(`vendors.barcode_format`, O-13), 직접 발행은 CODE128
+         */
+        Barcode: {
+            /** @description CODE128 · QR */
+            format: string;
+            value: string;
+        };
         BookingSummary: {
             /** Format: int64 */
             amount: number;
@@ -493,6 +502,7 @@ export interface components {
         };
         CouponPage: {
             actions: components["schemas"]["CouponAction"][];
+            barcode?: null | components["schemas"]["Barcode"];
             brand: string;
             cardMessage?: string | null;
             /** @description 사용할 수 있을 때만 (active) */

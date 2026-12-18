@@ -46,7 +46,26 @@ FROM d, (VALUES
 ) AS v(id, source, vendor_id, goods, merchant_id, kind, cat, region, brand, name, summary, descr, list_price, sale_price, valid_days, stock, img, mode)
 ON CONFLICT (id) DO NOTHING;
 
--- mms_image 상품은 생성기 템플릿이 있어야 해서(BR-25b) 시드에는 넣지 않았다.
+-- 바코드 이미지 생성기 템플릿 (F-812). 레이아웃 = `cargo run -p mms_render --example preset_json -- image_top`
+-- 운영자 uuid 는 개발용 고정값 (admin_users 시드 없음)
+INSERT INTO mms_image_templates (id, name, status, draft_layout, published_version, created_by) VALUES
+  ('01940000-0000-7000-800a-000000000001', '기본 · 이미지 위', 'published', '{"background":"#FFFFFF","elements":[{"h":400,"type":"product_image","w":640,"x":0,"y":0},{"color":"#5C5852","h":36,"minSize":18,"size":24,"type":"text","value":"{brand}","w":560,"x":40,"y":420},{"bold":true,"h":52,"minSize":24,"size":34,"type":"text","value":"{display_name}","w":560,"x":40,"y":458},{"h":190,"type":"barcode","w":560,"x":40,"y":526},{"h":56,"size":40,"type":"coupon_code","w":560,"x":40,"y":724},{"align":"center","h":36,"minSize":18,"size":24,"type":"text","value":"유효기간 ~{valid_until}","w":560,"x":40,"y":786},{"align":"center","color":"#5C5852","h":34,"minSize":16,"size":22,"type":"text","value":"{usage_place}","w":560,"x":40,"y":824},{"align":"center","color":"#5C5852","h":34,"minSize":16,"size":22,"type":"text","value":"매장 직원에게 이 화면을 보여 주세요","w":560,"x":40,"y":866},{"color":"#0E7C66","h":40,"type":"rect","w":640,"x":0,"y":920},{"h":32,"type":"logo","w":300,"x":40,"y":924}]}', 1, '01940000-0000-7000-80ff-000000000001')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO mms_image_template_versions (template_id, version, preset, canvas_w, canvas_h, barcode_format, layout, preview_checked_by, published_by) VALUES
+  ('01940000-0000-7000-800a-000000000001', 1, 'image_top', 640, 960, 'code128', '{"background":"#FFFFFF","elements":[{"h":400,"type":"product_image","w":640,"x":0,"y":0},{"color":"#5C5852","h":36,"minSize":18,"size":24,"type":"text","value":"{brand}","w":560,"x":40,"y":420},{"bold":true,"h":52,"minSize":24,"size":34,"type":"text","value":"{display_name}","w":560,"x":40,"y":458},{"h":190,"type":"barcode","w":560,"x":40,"y":526},{"h":56,"size":40,"type":"coupon_code","w":560,"x":40,"y":724},{"align":"center","h":36,"minSize":18,"size":24,"type":"text","value":"유효기간 ~{valid_until}","w":560,"x":40,"y":786},{"align":"center","color":"#5C5852","h":34,"minSize":16,"size":22,"type":"text","value":"{usage_place}","w":560,"x":40,"y":824},{"align":"center","color":"#5C5852","h":34,"minSize":16,"size":22,"type":"text","value":"매장 직원에게 이 화면을 보여 주세요","w":560,"x":40,"y":866},{"color":"#0E7C66","h":40,"type":"rect","w":640,"x":0,"y":920},{"h":32,"type":"logo","w":300,"x":40,"y":924}]}',
+   '01940000-0000-7000-80ff-000000000001', '01940000-0000-7000-80ff-000000000001')
+ON CONFLICT DO NOTHING;
+
+-- 바코드 MMS 상품 (D8 mms_image): 생성기 템플릿이 있어야 한다 (BR-25b)
+INSERT INTO products (id, source, vendor_id, vendor_goods_code, kind, category_id, region_id, brand, name, summary, description,
+                      usage_guide, notices, refund_policy, list_price, sale_price, valid_days, status, image_url, disclosure,
+                      detail_reviewed_at, delivery_tested_at, max_per_order, delivery_mode, mms_template_id, mms_display_name, mms_usage_place)
+SELECT '01940000-0000-7000-8004-000000000006', 'vendor', '01940000-0000-7000-8002-000000000001', 'MOCK-BAKERY-01', 'exchange',
+       '01940000-0000-7000-8000-000000000002', NULL, '골목 베이커리', '식빵 1개 + 라떼 1잔', '아침 빵 한 봉지', '전국 매장 사용',
+       '바코드 문자를 매장 직원에게 보여주세요.', '일부 매장 제외', '7일 이내 전액 환불', 9500, 8900, 90, 'on_sale', 'sample://bakery',
+       p.disclosure, now(), now(), 10, 'mms_image', '01940000-0000-7000-800a-000000000001', '골목 베이커리 식빵+라떼', '전국 골목 베이커리 매장'
+FROM products p WHERE p.id = '01940000-0000-7000-8004-000000000003'
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO curations (id, code, title, sort_order) VALUES
   ('01940000-0000-7000-8005-000000000001', 'weekend',   '이번 주말 떠나기 좋은 곳', 1),
@@ -58,7 +77,8 @@ INSERT INTO curation_items (curation_id, product_id, sort_order) VALUES
   ('01940000-0000-7000-8005-000000000001', '01940000-0000-7000-8004-000000000002', 2),
   ('01940000-0000-7000-8005-000000000002', '01940000-0000-7000-8004-000000000003', 1),
   ('01940000-0000-7000-8005-000000000002', '01940000-0000-7000-8004-000000000004', 2),
-  ('01940000-0000-7000-8005-000000000002', '01940000-0000-7000-8004-000000000005', 3)
+  ('01940000-0000-7000-8005-000000000002', '01940000-0000-7000-8004-000000000005', 3),
+  ('01940000-0000-7000-8005-000000000002', '01940000-0000-7000-8004-000000000006', 4)
 ON CONFLICT DO NOTHING;
 
 -- 약관 (개발용 원문 주소·해시). 운영 약관은 법률 검토 후 어드민에서 등록한다

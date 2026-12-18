@@ -1,0 +1,18 @@
+[package]
+name = "mms_render"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "MMS 쿠폰 이미지 합성 (바코드·쿠폰번호·상품 이미지·문구 → JPG). 어드민 미리보기와 worker 발송이 같은 코드를 쓴다 (F-812)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+ab_glyph = "0.2"
+barcoders = "2"
+qrcode = { version = "0.15", default-features = false }
+
+[dev-dependencies]
+rxing = "0.9"

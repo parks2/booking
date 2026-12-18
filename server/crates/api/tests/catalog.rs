@@ -67,7 +67,7 @@ async fn product_list_filters_and_paginates(pool: PgPool) {
         ),
     )
     .await;
-    assert_eq!(p3["items"].as_array().unwrap().len(), 1);
+    assert_eq!(p3["items"].as_array().unwrap().len(), 2); // 시드 6개
     assert!(p3["nextCursor"].is_null());
 
     let (_, leisure) = get(&pool, "/api/v1/products?category=leisure").await;

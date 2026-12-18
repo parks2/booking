@@ -8,6 +8,8 @@ publish.workspace = true
 utoipa.workspace = true
 domain.workspace = true
 integrations.workspace = true
+mms_render.workspace = true
+tokio.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 sqlx.workspace = true
@@ -24,4 +26,3 @@ base64.workspace = true
 hex.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true

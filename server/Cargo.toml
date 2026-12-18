@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/domain", "crates/integrations", "crates/infra", "crates/api", "crates/worker"]
+members = ["crates/domain", "crates/integrations", "crates/mms_render", "crates/infra", "crates/api", "crates/worker"]
 
 [workspace.package]
 edition = "2021"
@@ -11,6 +11,7 @@ publish = false
 domain = { path = "crates/domain" }
 infra = { path = "crates/infra" }
 integrations = { path = "crates/integrations" }
+mms_render = { path = "crates/mms_render" }
 anyhow = "1"
 thiserror = "2"
 axum = "0.8"

@@ -1,10 +1,11 @@
 import { useParams } from "react-router-dom";
 import { couponActionLabel, couponStatusLabel, errorMessage, groupCode, useCouponPage, useExtendCoupon, validText } from "@yeogi/api";
+import { Barcode } from "../components/Barcode";
 import { Loading } from "../components/States";
 
 /**
  * 받는 분 쿠폰 페이지 `/g/{token}` — 문자 링크로 들어온다. 가입·인증 없이 링크 토큰만으로 (R-02).
- * 바코드 이미지는 mms_render(바코드 렌더러) 연결 때 코드 위에 붙인다.
+ * 바코드는 서버가 준 형식·값으로 화면에서 그린다 (MMS 이미지와 같은 번호, 05-api §2.4).
  */
 export function CouponPage() {
   const { token = "" } = useParams();
@@ -46,7 +47,8 @@ export function CouponPage() {
       <section className="box" aria-label="쿠폰 번호">
         {active && c.code ? (
           <>
-            <p className="muted small">매장에서 이 번호를 보여 주세요</p>
+            <p className="muted small">매장에서 이 화면을 보여 주세요{c.barcode ? " · 화면을 밝게 하면 잘 읽혀요" : ""}</p>
+            {c.barcode && <Barcode format={c.barcode.format} value={c.barcode.value} />}
             <p className="code" aria-label="쿠폰 번호">
               {c.codeFormatted ?? groupCode(c.code)}
             </p>

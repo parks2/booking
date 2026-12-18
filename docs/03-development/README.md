@@ -9,6 +9,7 @@
 server/                      Cargo workspace
   crates/domain/             업무 규칙(BR)·상태 머신·금액 계산. I/O 없음, 단위 테스트
   crates/integrations/       외부 연동 어댑터 (결제·문자·쿠폰 벤더·예약 공급사). trait + mock + 실제 구현 + 계약 테스트
+  crates/mms_render/         바코드 MMS 이미지 합성 (F-812). I/O 없음, Noto Sans KR 한글 서브셋 내장(OFL)
   crates/infra/              DB(sqlx)·업무 처리(process)·암호화·멱등키·outbox
   crates/api/                axum 라우터 (bin: api). `api openapi`로 스펙 출력
   crates/worker/             outbox 소비자 + 스케줄러 (bin: worker)
@@ -105,12 +106,12 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 쿠폰 발급: 벤더(tr_id BR-21)·직접 코드(Luhn 12자리 BR-23), 실패 시 자동 환불 | ✅ | 원장 합계 0 확인 |
 | 문자 발송: 채널별 문구(BR-25·25a, SMS 90바이트 맞춤), 응답 유실 시 조회 후 재발송(BR-28) | ✅ | |
 | API: `/auth/otp`, `/auth/otp/verify`, `/terms/current`, `/orders`, `/orders/{orderNo}`, `/payments/toss/confirm` | ✅ | 통합 테스트 |
-| MMS 바코드 렌더러 `mms_render` | ⬜ | 그 전까지 mms_image는 SMS 대체 문구로 보낸다 |
+| MMS 바코드 렌더러 `mms_render` | ✅ | 아래 「바코드 렌더러」 |
 | 7일 청약철회(BR-40): 벤더 취소 성공 → PG 부분취소, "이미 사용됨"이면 거절·쿠폰 used, 3영업일 기한 기록 | ✅ | 공휴일 달력은 아직 없음(주말만 제외) ⚖️ |
 | 받는 분 쿠폰 페이지 `/g/{token}`(링크 재발급 410), 연장(BR-41, 벤더 성공 후 반영·5년 상한) | ✅ | 셀프 재발송·직원 PIN 사용은 이후 |
 | 만료 배치(BR-51), 도달 결과 조회 동기화(청약철회 기산일 R-22) | ✅ | worker 1분 주기 |
 | outbox 토픽 7개 처리기 모두 연결 (coupon.issue · notification.send · payment.cancel · vendor.cancel · vendor.extend · booking.create · supplier.cancel) | ✅ | |
-| MMS 바코드 렌더러 `mms_render` | ⬜ | 그 전까지 mms_image는 SMS 대체 문구로 보낸다 |
+| MMS 바코드 렌더러 `mms_render` | ✅ | 아래 「바코드 렌더러」 |
 | 만료 후 환불(BR-42: 계좌·예금주 확인·승인자≠지급자), 탈퇴·양수인 환불(BR-43), 만료 통지(BR-50) | ⬜ | 예금주 조회 업체·법률 확인 후 |
 | 솔라피 도달 웹훅·토스 웹훅 수신 | ⬜ | 지금은 조회 동기화·결제 복구 스케줄로 대신. 스테이징에서 원문 형식 확인 후 |
 | 주문서·결제 화면 (웹·앱) | ⬜ | C — 다음 작업 |
@@ -163,10 +164,27 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | 주문 상세: 예약 상세로 이동, 쿠폰 7일 청약철회(BR-40, 구매자 인증만) | 기존 API | ✅ | ✅ | |
 | 내 이용권: 받은 쿠폰 + 예약자·투숙객인 예약, 사용 가능 / 지난 내역 | `GET /me/trips` ✅ | ✅ | ✅ | 선물한 쿠폰의 링크는 구매자에게 주지 않는다 (받는 분 것, R-02) |
 | 예약 상세·취소: 환불 미리보기 → 취소(멱등키) → 진행 중이면 다시 읽기 | 기존 API | ✅ | ✅ | |
-| 받는 분 쿠폰 페이지 `/g/{token}`: 코드·유효기간 D-day·카드 메시지·연장 | 기존 API | ✅ | 웹으로 연다 | 바코드 이미지는 `mms_render` 연결 때 |
+| 받는 분 쿠폰 페이지 `/g/{token}`: 바코드·코드·유효기간 D-day·카드 메시지·연장 | 기존 API | ✅ | 웹으로 연다 | |
 | 마이 탭: 주문 조회·내 이용권 메뉴 | — | ✅ | ✅ | 회원(카카오 로그인)은 다음 구간 |
 
 테스트: api `my_orders_and_trips`(인증 없음·주문 열람 토큰 401, 미결제 노출 규칙, 선물 받는 분만 링크, 남의 주문번호 비노출) · `@yeogi/api` 20. 브라우저로 웹(구매 → 내 이용권 → 주문 조회 → 쿠폰 구매 취소 → 예약 취소, 다른 기기에서 받는 분이 번호 인증 → 쿠폰 페이지)과 앱(Expo 웹 타깃으로 구매 → 내 이용권 → 주문 조회 → 예약 취소)을 실제 서버에 붙여 확인.
+
+### S2 — 바코드 렌더러 (F-812, BR-25e·25g) 🚧
+
+| 항목 | 상태 | 메모 |
+|---|---|---|
+| `mms_render`: 템플릿(캔버스·바코드 형식·레이아웃 JSON) + 값 → JPG. 바코드 CODE128(짝수 자리 숫자는 C 세트)·QR, 상품 이미지 cover 맞춤, 글자 줄이기 → 말줄임, 200KB 넘으면 품질을 낮춤 | ✅ | 프리셋 3종 `image_top`·`brand_color`·`image_full` (640×960) |
+| 저장 시 검사: 바코드·쿠폰번호 칸 필수, 캔버스 밖, 막대 2px·QR 칸 4px 미만, 여백 포함 겹침 → `BARCODE_TOO_SMALL`·`ELEMENT_OVERLAP` 등 | ✅ | 관리자 화면(F-812 API)에서 그대로 쓴다 |
+| 발송 연결: `notification.send`에서 mms 템플릿이면 상품(없으면 벤더 기본) 템플릿의 **게시 버전**으로 합성 → 발송사 업로드 → MMS. 합성 이미지는 저장하지 않는다 | ✅ | 합성·업로드 거절이면 쿠폰번호 단문(SMS)으로 대체, 업로드 일시 장애는 outbox 재시도 |
+| 쿠폰 페이지 `barcode {format, value}`: 바코드 MMS 쿠폰은 템플릿 형식, 그 밖은 `vendors.barcode_format`, 직접 발행은 CODE128 → 웹이 SVG로 그림 (`@yeogi/api` `code128Modules`·`qrModules`) | ✅ | 문자 이미지와 화면 바코드가 같은 값·형식 |
+| 시드: 게시된 템플릿 「기본 · 이미지 위」 + 바코드 MMS 상품 「골목 베이커리」 | ✅ | |
+| 상품 이미지 합성 (`products.mms_image_key`) | ⬜ | 객체 저장소 붙을 때. 지금은 브랜드 이름 자리 표시 |
+| 관리자 생성기 화면·API (`/mms-templates` 미리보기·테스트 발송·게시) | ⬜ | 운영 어드민 구간 |
+| MMS 도달 실패 시 SMS 재적재 (`…:sms` dedupe) | ⬜ | 솔라피 도달 웹훅과 같이 |
+
+개발 도구: `cargo run -p mms_render --example preview -- <폴더> [코드]`(프리셋 × 형식 6장), `--example preset_json -- image_top`(레이아웃 JSON), `--example scan -- <이미지>`(바코드 읽기). 로컬 worker에 `MOCK_MMS_DIR=<폴더>`를 주면 mock 발송기가 업로드된 JPG를 저장한다.
+
+테스트: `mms_render` 5 (프리셋 3 × CODE128·QR × 코드 3개를 합성 후 rxing으로 다시 읽기, cover 맞춤, 검사, 말줄임, 도우미) · infra `f812_barcode_mms_and_fallbacks` (MMS·이미지 업로드, 페이지 바코드 형식, 업로드 일시 장애 재시도, 업로드 거절·깨진 템플릿 → SMS) · `@yeogi/api` 25. 브라우저로 바코드 상품 구매 → worker가 보낸 MMS 이미지와 쿠폰 페이지 화면(CODE128·QR)을 각각 스캔해 같은 쿠폰번호가 나오는 것을 확인.
 
 ### 다음 구간 (기획서 §11과 같은 구간, 앱 작업 추가)
 

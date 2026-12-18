@@ -20,6 +20,10 @@ pub struct MockMessenger {
     faults: Mutex<VecDeque<(ErrorKind, &'static str, bool)>>,
     /// 도달 결과 (request_id → 결과). 없으면 접수 상태
     results: Mutex<HashMap<String, LookupResult>>,
+    /// 업로드된 MMS 이미지 (이미지 ID, JPG)
+    images: Mutex<Vec<(String, Vec<u8>)>>,
+    /// 다음 `upload_mms_image`에 장애
+    upload_faults: Mutex<VecDeque<(ErrorKind, &'static str)>>,
 }
 
 impl MockMessenger {
@@ -55,6 +59,21 @@ impl MockMessenger {
         if let Some(m) = self.last_to(to) {
             self.results.lock().unwrap().insert(m.request_id, result);
         }
+    }
+
+    /// 다음 MMS 이미지 업로드에 장애
+    pub fn push_upload_fault(&self, kind: ErrorKind, code: &'static str) {
+        self.upload_faults.lock().unwrap().push_back((kind, code));
+    }
+
+    /// 업로드된 MMS 이미지 JPG
+    pub fn image(&self, image_id: &str) -> Option<Vec<u8>> {
+        self.images
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(id, _)| id == image_id)
+            .map(|(_, jpg)| jpg.clone())
     }
 
     pub fn sent(&self) -> Vec<SentMessage> {
@@ -153,6 +172,28 @@ impl Messenger for MockMessenger {
     }
 
     async fn upload_mms_image(&self, jpg: &[u8]) -> Result<String> {
-        Ok(format!("mockimg_{}", jpg.len()))
+        if let Some((kind, code)) = self.upload_faults.lock().unwrap().pop_front() {
+            return Err(IntegrationError::new(
+                kind,
+                PROVIDER,
+                code,
+                "모의 업로드 장애",
+            ));
+        }
+        let id = {
+            let mut images = self.images.lock().unwrap();
+            let id = format!("mockimg_{}_{}", images.len() + 1, jpg.len());
+            images.push((id.clone(), jpg.to_vec()));
+            id
+        };
+        // 로컬에서 합성 결과를 눈으로 보려면 MOCK_MMS_DIR 에 저장한다 (운영 발송기는 저장하지 않는다, BR-25e)
+        if let Ok(dir) = std::env::var("MOCK_MMS_DIR") {
+            let path = std::path::Path::new(&dir).join(format!("{id}.jpg"));
+            match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, jpg)) {
+                Ok(()) => tracing::info!(path = %path.display(), "[mock] MMS 이미지 저장"),
+                Err(e) => tracing::warn!(error = %e, "[mock] MMS 이미지 저장 실패"),
+            }
+        }
+        Ok(id)
     }
 }

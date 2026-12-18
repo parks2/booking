@@ -336,13 +336,121 @@ fn compose(ctx: &Ctx, n: &NotificationRow, vars: &HashMap<&'static str, String>)
             }),
             text,
         },
-        // 바코드 이미지 렌더러(mms_render, F-812)가 붙기 전까지는 대체 문자(쿠폰번호)로 보낸다 (BR-25 대체 경로)
-        "mms" => {
-            tracing::warn!(template = %n.template_code, "MMS 렌더러 미구현 → SMS 대체 발송");
-            Body::Sms { text: fallback }
-        }
+        // 이미지 ID는 발송 직전에 채운다 (`with_mms_image`)
+        "mms" => Body::Mms {
+            subject,
+            text,
+            image_id: String::new(),
+        },
         _ if sms_bytes(&text) <= SMS_MAX_BYTES => Body::Sms { text },
         _ => Body::Lms { subject, text },
+    })
+}
+
+#[derive(sqlx::FromRow)]
+struct MmsTemplateRow {
+    canvas_w: i32,
+    canvas_h: i32,
+    barcode_format: String,
+    layout: serde_json::Value,
+    brand: String,
+}
+
+/// 바코드 이미지 MMS (F-812, BR-25e·25g): 게시된 생성기 템플릿 + 쿠폰번호 → JPG → 발송사 업로드 → 이미지 ID.
+/// 합성 이미지는 저장하지 않고 발송할 때마다 만든다. 템플릿·코드 문제(영구 실패)면 `None` → 대체 문자.
+/// 업로드가 일시 장애면 오류를 돌려 outbox 재시도에 맡긴다.
+async fn mms_image(
+    ctx: &Ctx,
+    n: &NotificationRow,
+    vars: &HashMap<&'static str, String>,
+) -> PResult<Option<String>> {
+    let Some(coupon_id) = n.coupon_id else {
+        tracing::warn!(template = %n.template_code, "MMS 이미지: 쿠폰 없는 알림");
+        return Ok(None);
+    };
+    let row: Option<MmsTemplateRow> = sqlx::query_as(
+        "SELECT v.canvas_w, v.canvas_h, v.barcode_format, v.layout, p.brand
+         FROM coupons c JOIN products p ON p.id = c.product_id
+         LEFT JOIN vendors vd ON vd.id = p.vendor_id
+         JOIN mms_image_templates t ON t.id = COALESCE(p.mms_template_id, vd.default_mms_template_id)
+         JOIN mms_image_template_versions v ON v.template_id = t.id AND v.version = t.published_version
+         WHERE c.id = $1",
+    )
+    .bind(coupon_id)
+    .fetch_optional(&ctx.pool)
+    .await?;
+    let Some(row) = row else {
+        tracing::warn!(coupon = %coupon_id, "MMS 이미지: 게시된 생성기 템플릿 없음 → 대체 문자");
+        return Ok(None);
+    };
+    let Some(code) = vars.get("code").cloned() else {
+        tracing::warn!(coupon = %coupon_id, "MMS 이미지: 쿠폰번호 없음 → 대체 문자");
+        return Ok(None);
+    };
+    let get = |k: &str| vars.get(k).cloned().unwrap_or_default();
+    let mvars = mms_render::Vars {
+        brand: row.brand,
+        display_name: get("short_name"),
+        coupon_code: code,
+        valid_until: get("until_full"),
+        usage_place: get("place"),
+        service_name: get("service"),
+    };
+    let template = mms_render::BarcodeFormat::parse(&row.barcode_format)
+        .ok_or_else(|| {
+            mms_render::RenderError::Layout(format!("바코드 형식: {}", row.barcode_format))
+        })
+        .and_then(|barcode_format| {
+            Ok(mms_render::Template {
+                canvas_w: u32::try_from(row.canvas_w).unwrap_or(0),
+                canvas_h: u32::try_from(row.canvas_h).unwrap_or(0),
+                barcode_format,
+                layout: mms_render::Layout::from_json(&row.layout)?,
+            })
+        });
+    // 합성은 CPU 작업 → 블로킹 스레드. 상품 이미지(mms_image_key)는 객체 저장소가 붙으면 넘긴다 (지금은 자리 표시)
+    let rendered = match template {
+        Ok(t) => tokio::task::spawn_blocking(move || mms_render::render(&t, &mvars, None))
+            .await
+            .map_err(|e| ProcessError::Other(e.into()))?,
+        Err(e) => Err(e),
+    };
+    let jpg = match rendered {
+        Ok(r) => r.jpg,
+        Err(e) => {
+            tracing::error!(coupon = %coupon_id, code = e.code(), error = %e, "MMS 이미지 합성 실패 → 대체 문자");
+            return Ok(None);
+        }
+    };
+    match ctx.ext.messenger.upload_mms_image(&jpg).await {
+        Ok(id) => Ok(Some(id)),
+        Err(e) if e.is_permanent() => {
+            tracing::error!(coupon = %coupon_id, code = %e.code, error = %e, "MMS 이미지 업로드 거절 → 대체 문자");
+            Ok(None)
+        }
+        Err(e) => Err(ProcessError::External(e)),
+    }
+}
+
+/// `compose`가 만든 MMS 본문에 이미지 ID를 채운다. 이미지를 못 만들면 쿠폰번호 단문으로 대체 (D8 mms_image → SMS)
+async fn with_mms_image(
+    ctx: &Ctx,
+    n: &NotificationRow,
+    vars: &HashMap<&'static str, String>,
+    body: Body,
+) -> PResult<Body> {
+    let Body::Mms { subject, text, .. } = body else {
+        return Ok(body);
+    };
+    Ok(match mms_image(ctx, n, vars).await? {
+        Some(image_id) => Body::Mms {
+            subject,
+            text,
+            image_id,
+        },
+        None => Body::Sms {
+            text: fit_sms(&n.fallback_body, vars, "short_name"),
+        },
     })
 }
 
@@ -453,7 +561,14 @@ pub async fn send(ctx: &Ctx, notification_id: Uuid) -> PResult<()> {
         .crypto
         .decrypt_str(enc)
         .map_err(|e| ProcessError::Other(e.into()))?;
-    let body = match build_vars(ctx, &n).await.and_then(|v| compose(ctx, &n, &v)) {
+    let composed = match build_vars(ctx, &n).await {
+        Ok(v) => match compose(ctx, &n, &v) {
+            Ok(b) => with_mms_image(ctx, &n, &v, b).await,
+            Err(e) => Err(e),
+        },
+        Err(e) => Err(e),
+    };
+    let body = match composed {
         Ok(b) => b,
         Err(ProcessError::External(e)) if e.is_permanent() => {
             mark(ctx, notification_id, "failed", None, None, Some(&e.code)).await?;

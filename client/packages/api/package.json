@@ -10,7 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "openapi-fetch": "0.17.0"
+    "openapi-fetch": "0.17.0",
+    "qrcode-generator": "^2.0.4"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5",

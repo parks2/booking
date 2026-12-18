@@ -17,6 +17,15 @@ pub struct CouponAction {
     pub disabled_reason: Option<String>,
 }
 
+/// 매장 스캐너용 바코드. 화면에서 그린다 (05-api §2.4). 형식: 바코드 MMS 쿠폰은 문자 이미지와 같게 템플릿 게시본,
+/// 그 밖은 벤더 설정(`vendors.barcode_format`, O-13), 직접 발행은 CODE128
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Barcode {
+    /// CODE128 · QR
+    pub format: &'static str,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CouponPage {
@@ -29,6 +38,8 @@ pub struct CouponPage {
     /// 사용할 수 있을 때만 (active)
     pub code: Option<String>,
     pub code_formatted: Option<String>,
+    /// `code`와 같이 사용할 수 있을 때만
+    pub barcode: Option<Barcode>,
     pub valid_until: NaiveDate,
     pub delivery_mode: String,
     pub sender_name: Option<String>,
@@ -55,6 +66,7 @@ struct PageRow {
     sender_name: Option<String>,
     card_message: Option<String>,
     pending: bool,
+    barcode_format: String,
 }
 
 /// 토큰 → 쿠폰 ID. 서명이 틀리면 404, 재발급으로 무효가 된 링크는 410 (R-02)
@@ -67,8 +79,12 @@ async fn resolve(ctx: &Ctx, token: &str) -> PResult<PageRow> {
         "SELECT c.id, c.status, c.token_version, c.code_enc, c.valid_until, c.issued_at, c.delivery_mode,
                 oi.product_name, p.brand, COALESCE(p.mms_usage_place, m.name, p.brand) AS usage_place, p.usage_guide,
                 mc.sender_name, mc.message AS card_message,
-                EXISTS (SELECT 1 FROM coupon_extensions e WHERE e.coupon_id = c.id AND e.status = 'pending_vendor') AS pending
+                EXISTS (SELECT 1 FROM coupon_extensions e WHERE e.coupon_id = c.id AND e.status = 'pending_vendor') AS pending,
+                COALESCE(CASE WHEN c.delivery_mode = 'mms_image' THEN tv.barcode_format END, vd.barcode_format, 'code128') AS barcode_format
          FROM coupons c JOIN order_items oi ON oi.id = c.order_item_id JOIN products p ON p.id = c.product_id
+         LEFT JOIN vendors vd ON vd.id = p.vendor_id
+         LEFT JOIN mms_image_templates t ON t.id = COALESCE(p.mms_template_id, vd.default_mms_template_id)
+         LEFT JOIN mms_image_template_versions tv ON tv.template_id = t.id AND tv.version = t.published_version
          LEFT JOIN merchants m ON m.id = p.merchant_id LEFT JOIN message_cards mc ON mc.order_id = oi.order_id
          WHERE c.id = $1",
     )
@@ -127,6 +143,14 @@ pub async fn page(ctx: &Ctx, token: &str) -> PResult<CouponPage> {
         usage_place: r.usage_place.clone(),
         usage_guide: r.usage_guide.clone(),
         code_formatted: code.as_deref().map(domain::code::format_coupon_code),
+        barcode: code.as_ref().map(|c| Barcode {
+            format: if r.barcode_format == "qr" {
+                "QR"
+            } else {
+                "CODE128"
+            },
+            value: c.clone(),
+        }),
         code,
         valid_until: r.valid_until,
         delivery_mode: r.delivery_mode.clone(),
