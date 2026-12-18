@@ -49,6 +49,8 @@ pub struct CouponPage {
     pub actions: Vec<CouponAction>,
     /// 셀프 재발송 남은 횟수 (BR-29)
     pub resend_remaining: ResendRemaining,
+    /// 최근 환불 (청약철회·만료 후 환불). 없으면 null
+    pub refund: Option<super::bank_refunds::CouponRefundView>,
     pub server_time: DateTime<Utc>,
 }
 
@@ -63,30 +65,30 @@ pub struct ResendRemaining {
 }
 
 #[derive(sqlx::FromRow)]
-struct PageRow {
-    id: Uuid,
-    status: String,
-    token_version: i16,
-    token_revoked_reason: Option<String>,
-    resend_count: i32,
-    resent_today: i64,
-    phone_kept: bool,
-    code_enc: Option<Vec<u8>>,
-    valid_until: NaiveDate,
-    issued_at: Option<DateTime<Utc>>,
-    delivery_mode: String,
-    product_name: String,
-    brand: String,
-    usage_place: String,
-    usage_guide: String,
-    sender_name: Option<String>,
-    card_message: Option<String>,
-    pending: bool,
-    barcode_format: String,
+pub(super) struct PageRow {
+    pub(super) id: Uuid,
+    pub(super) status: String,
+    pub(super) token_version: i16,
+    pub(super) token_revoked_reason: Option<String>,
+    pub(super) resend_count: i32,
+    pub(super) resent_today: i64,
+    pub(super) phone_kept: bool,
+    pub(super) code_enc: Option<Vec<u8>>,
+    pub(super) valid_until: NaiveDate,
+    pub(super) issued_at: Option<DateTime<Utc>>,
+    pub(super) delivery_mode: String,
+    pub(super) product_name: String,
+    pub(super) brand: String,
+    pub(super) usage_place: String,
+    pub(super) usage_guide: String,
+    pub(super) sender_name: Option<String>,
+    pub(super) card_message: Option<String>,
+    pub(super) pending: bool,
+    pub(super) barcode_format: String,
 }
 
 /// 토큰 → 쿠폰 ID. 서명이 틀리면 404, 지난 version이나 취소된 쿠폰은 410 `LINK_GONE` + 사유 (R-02, BR-24)
-async fn resolve(ctx: &Ctx, token: &str) -> PResult<PageRow> {
+pub(super) async fn resolve(ctx: &Ctx, token: &str) -> PResult<PageRow> {
     let (coupon_id, version) = ctx
         .crypto
         .parse_link_token(token)
@@ -129,7 +131,8 @@ async fn resolve(ctx: &Ctx, token: &str) -> PResult<PageRow> {
     }
     if matches!(
         row.status.as_str(),
-        "cancelled" | "refunded" | "issue_failed"
+        // 계좌 환불이 끝난 쿠폰(refunded)은 환불 결과를 보여 주려고 열어 둔다
+        "cancelled" | "issue_failed"
     ) {
         return Err(ProcessError::LinkGone(
             "cancelled",
@@ -204,6 +207,8 @@ pub async fn page(ctx: &Ctx, token: &str) -> PResult<CouponPage> {
     };
     let ext = extend_check(&r);
     let resend = resend_check(&r);
+    let refund = super::bank_refunds::refund_check(&r.status);
+    let latest = super::bank_refunds::latest_refund(ctx, r.id).await?;
     Ok(CouponPage {
         coupon_id: r.id,
         status: r.status.clone(),
@@ -238,7 +243,13 @@ pub async fn page(ctx: &Ctx, token: &str) -> PResult<CouponPage> {
                 enabled: ext.is_ok(),
                 disabled_reason: ext.err(),
             },
+            CouponAction {
+                action: "refund",
+                enabled: refund.is_ok(),
+                disabled_reason: refund.err(),
+            },
         ],
+        refund: latest,
         resend_remaining: remaining(&r),
         server_time: Utc::now(),
     })

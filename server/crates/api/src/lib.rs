@@ -11,7 +11,7 @@ pub mod mine;
 pub mod openapi;
 
 use axum::{
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use http::{header, HeaderValue, Method};
@@ -102,6 +102,10 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/g/{token}", get(coupon::page))
         .route("/g/{token}/extend", post(coupon::extend))
         .route("/g/{token}/resend", post(coupon::resend))
+        .route("/g/{token}/refund-preview", get(coupon::refund_preview))
+        .route("/g/{token}/refund-requests", post(coupon::refund_request))
+        .route("/g/{token}/refund-account", put(coupon::refund_account))
+        .route("/banks", get(coupon::banks))
         .route("/me/orders", get(mine::orders))
         .route("/me/trips", get(mine::trips));
 

@@ -1,4 +1,5 @@
 //! 모든 어댑터 구현이 같은 계약을 지키는지 (호환성 테스트)
+use integrations::bank::MockAccountVerifier;
 use integrations::contract;
 use integrations::messaging::MockMessenger;
 use integrations::payment::{MockPayments, PaymentGateway, TossPayments};
@@ -26,6 +27,9 @@ async fn mocks_satisfy_contracts() {
     contract::payment_not_found(&pg).await;
     contract::messenger(&MockMessenger::new(), "01012345678").await;
     contract::coupon_vendor(&MockVendor::new(), "G1").await;
+    let acc = MockAccountVerifier::new();
+    acc.set_holder("004", "12345678901", "김여기");
+    contract::account_verifier(&acc, "004", "12345678901", "김여기").await;
     for (kind, instant) in [(SupplierKind::Stay, true), (SupplierKind::Car, false)] {
         let s = MockSupplier::new(
             kind,

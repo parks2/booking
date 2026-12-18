@@ -9,6 +9,9 @@ use axum::{
     response::Response,
     Json,
 };
+use infra::process::bank_refunds::{
+    self, AccountInput, Bank, RefundAccepted, RefundPreview, RefundRequestInput,
+};
 use infra::process::coupon_page::{self, CouponPage, ExtensionAccepted, SelfResent};
 use infra::process::refunds::{self, WithdrawAccepted};
 use uuid::Uuid;
@@ -82,4 +85,74 @@ pub async fn resend(
         StatusCode::ACCEPTED,
         Json(coupon_page::resend(&s.ctx, &token).await?),
     ))
+}
+
+/// 만료 후 환불 미리보기 (BR-42): ≤5만원 90%, >5만원 95%, 원 미만 버림
+#[utoipa::path(get, path = "/api/v1/g/{token}/refund-preview", tag = "coupon",
+    params(("token" = String, Path)),
+    responses((status = 200, body = RefundPreview), (status = 410, body = crate::error::Problem, description = "LINK_GONE")))]
+pub async fn refund_preview(
+    State(s): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Json<RefundPreview>, ApiError> {
+    Ok(Json(bank_refunds::preview(&s.ctx, &token).await?))
+}
+
+/// 만료 후 환불 신청 (BR-42). 구매자 번호로 OTP 인증한 guest 토큰 · Idempotency-Key
+#[utoipa::path(post, path = "/api/v1/g/{token}/refund-requests", tag = "coupon",
+    params(("token" = String, Path), ("Idempotency-Key" = String, Header)),
+    request_body = RefundRequestInput, security(("bearer" = [])),
+    responses((status = 202, body = RefundAccepted),
+              (status = 400, body = crate::error::Problem, description = "TERMS_REQUIRED"),
+              (status = 403, body = crate::error::Problem, description = "NOT_REQUESTER · FEATURE_DISABLED (선물 받은 분, BR-43)"),
+              (status = 409, body = crate::error::Problem, description = "NOT_REFUNDABLE · ALREADY_USED · REFUND_IN_PROGRESS"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_BANK · INVALID_ACCOUNT · INVALID_HOLDER")))]
+pub async fn refund_request(
+    State(s): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(token): Path<String>,
+    Json(body): Json<RefundRequestInput>,
+) -> Response {
+    // 멱등 응답 저장에는 계좌 원문을 넣지 않는다 (요청 지문만)
+    let raw = serde_json::json!({ "token": token, "bank": body.account.bank_code,
+        "account": hex::encode(s.ctx.crypto.hash(&body.account.account_no)), "holder": body.account.account_holder });
+    let st = s.clone();
+    let p = principal.clone();
+    idempotent(
+        &s,
+        "coupons.refund_request",
+        &principal,
+        &headers,
+        &raw,
+        || async move {
+            let hash = p.phone_hash()?.to_vec();
+            let acc = bank_refunds::request(&st.ctx, &token, &hash, &body).await?;
+            Ok((StatusCode::ACCEPTED, serde_json::to_value(acc).unwrap()))
+        },
+    )
+    .await
+}
+
+/// 예금주 확인이 안 된 환불 계좌 바꾸기 → 다시 확인
+#[utoipa::path(put, path = "/api/v1/g/{token}/refund-account", tag = "coupon",
+    params(("token" = String, Path)), request_body = AccountInput, security(("bearer" = [])),
+    responses((status = 200, body = RefundAccepted),
+              (status = 409, body = crate::error::Problem, description = "ACCOUNT_LOCKED")))]
+pub async fn refund_account(
+    State(s): State<AppState>,
+    principal: Principal,
+    Path(token): Path<String>,
+    Json(body): Json<AccountInput>,
+) -> Result<Json<RefundAccepted>, ApiError> {
+    let hash = principal.phone_hash()?.to_vec();
+    Ok(Json(
+        bank_refunds::update_account(&s.ctx, &token, &hash, &body).await?,
+    ))
+}
+
+/// 환불 계좌 은행 목록
+#[utoipa::path(get, path = "/api/v1/banks", tag = "coupon", responses((status = 200, body = Vec<Bank>)))]
+pub async fn banks() -> Json<Vec<Bank>> {
+    Json(bank_refunds::banks())
 }

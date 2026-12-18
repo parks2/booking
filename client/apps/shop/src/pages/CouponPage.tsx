@@ -1,5 +1,5 @@
-import { useParams } from "react-router-dom";
-import { couponActionLabel, couponStatusLabel, errorMessage, groupCode, useCouponPage, useExtendCoupon, useSelfResendCoupon, validText } from "@yeogi/api";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { couponActionLabel, couponStatusLabel, errorMessage, groupCode, refundNeedsAccount, refundStatusText, useCouponPage, useExtendCoupon, useSelfResendCoupon, validText, won } from "@yeogi/api";
 import { Barcode } from "../components/Barcode";
 import { Loading } from "../components/States";
 
@@ -12,6 +12,7 @@ export function CouponPage() {
   const page = useCouponPage(token);
   const extend = useExtendCoupon();
   const resend = useSelfResendCoupon();
+  const justRefunded = !!(useLocation().state as { refunded?: boolean } | null)?.refunded;
 
   if (page.isPending) return <Loading />;
   if (page.isError) {
@@ -65,6 +66,21 @@ export function CouponPage() {
         <dd>{c.usageGuide}</dd>
       </dl>
       {c.extensionPending && <div className="note">유효기간 연장을 처리하고 있어요.</div>}
+      {c.refund && (
+        <section className={`note${c.refund.status === "rejected" ? " warn" : ""}`} aria-label="환불" aria-live={justRefunded ? "polite" : undefined}>
+          <strong>{refundStatusText(c.refund)}</strong>
+          <p className="small" style={{ margin: "4px 0 0" }}>
+            {won(c.refund.refundAmount)}
+            {c.refund.accountMasked ? ` · 계좌 ${c.refund.accountMasked}` : ""}
+            {c.refund.rejectReason ? ` · 사유: ${c.refund.rejectReason}` : ""}
+          </p>
+          {refundNeedsAccount(c.refund) && (
+            <Link className="btn ghost wide" style={{ marginTop: 8 }} to={`/g/${token}/refund`}>
+              계좌 다시 입력
+            </Link>
+          )}
+        </section>
+      )}
       {extend.isSuccess && <div className="note" role="status">유효기간을 {extend.data.newValidUntil.replaceAll("-", ".")}까지로 연장{extend.data.status === "applied" ? "했어요" : " 신청했어요"}.</div>}
       {extend.isError && <p className="err pad" role="alert">{errorMessage(extend.error)}</p>}
       {resend.isSuccess && (
@@ -73,7 +89,7 @@ export function CouponPage() {
         </div>
       )}
       {resend.isError && <p className="err pad" role="alert">{errorMessage(resend.error)}</p>}
-      {c.actions.length > 0 && (
+      {c.actions.length > 0 && c.status !== "refunded" && (
         <section className="box" aria-label="쿠폰 관리">
           {c.actions.map((a) =>
             a.type === "resend" ? (
@@ -87,6 +103,15 @@ export function CouponPage() {
                     : `오늘 ${c.resendRemaining.today}번 더 받을 수 있어요 (남은 횟수 ${c.resendRemaining.total}번)`}
                 </p>
               </div>
+            ) : a.type === "refund" ? (
+              a.enabled ? (
+                <div key={a.type}>
+                  <Link className="btn ghost wide" to={`/g/${token}/refund`}>
+                    {couponActionLabel(a.type)}
+                  </Link>
+                  <p className="muted small">유효기간이 지난 쿠폰은 결제 금액의 90~95%를 계좌로 돌려받을 수 있어요</p>
+                </div>
+              ) : null
             ) : a.type === "extend" ? (
               <div key={a.type}>
                 <button className="btn ghost wide" disabled={!a.enabled || extend.isPending} onClick={() => extend.mutate(token)}>

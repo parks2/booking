@@ -18,6 +18,7 @@ export function Shell() {
         <NavLink to="/orders">주문</NavLink>
         <NavLink to="/coupons">쿠폰</NavLink>
         <NavLink to="/notifications">발송</NavLink>
+        <NavLink to="/refunds">환불</NavLink>
         <NavLink to="/products">상품</NavLink>
         <NavLink to="/mms-templates">바코드 이미지 생성기</NavLink>
         <NavLink to="/banned-words">금칙어</NavLink>

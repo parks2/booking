@@ -25,6 +25,8 @@ const REASON: Record<string, string> = {
   admin_resend: "운영자 재발송",
   self_resend: "받는 분 다시 받기",
   link_reissued: "링크 재발급",
+  after_expiry_requested: "만료 후 환불 신청",
+  refund_rejected: "환불 거절",
 };
 
 /** 쿠폰 상세: 상태 이력·발송 이력, 번호 보기(사유), 운영자 재발송(사유, 하루 3번), 링크 재발급(사유) */

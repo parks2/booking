@@ -31,10 +31,11 @@ export function couponStatusLabel(status: string): string {
     case "expired":
       return "기간 만료";
     case "refund_pending":
-      return "취소 처리 중";
+      return "환불 처리 중";
     case "cancelled":
-    case "refunded":
       return "취소됨";
+    case "refunded":
+      return "환불됨";
     default:
       return "발급 실패";
   }
@@ -95,4 +96,19 @@ export function couponActionLabel(type: string): string {
 /** "1234-5678-9012" 처럼 읽기 쉽게 (서버 codeFormatted가 없을 때) */
 export function groupCode(code: string): string {
   return code.replace(/(.{4})(?=.)/g, "$1-");
+}
+
+/** 쿠폰 페이지 환불 진행 문구 (고객용) */
+export function refundStatusText(r: { kind: string; status: string; holderCheck?: string | null }): string {
+  if (r.status === "completed") return r.kind === "after_expiry" ? "환불금을 보냈어요" : "환불을 마쳤어요";
+  if (r.status === "rejected") return "환불 신청을 처리하지 못했어요";
+  if (r.holderCheck === "mismatch") return "예금주가 계좌와 달라요. 계좌를 다시 입력해 주세요";
+  if (r.holderCheck === "not_found") return "계좌를 찾을 수 없어요. 계좌를 다시 입력해 주세요";
+  if (r.status === "approved") return "환불이 승인됐어요. 곧 입금돼요";
+  return "환불 신청을 받았어요. 확인하고 있어요";
+}
+
+/** 예금주 확인이 안 돼 계좌를 다시 받아야 하는지 */
+export function refundNeedsAccount(r: { status: string; holderCheck?: string | null }): boolean {
+  return (r.status === "requested" || r.status === "approved") && (r.holderCheck === "mismatch" || r.holderCheck === "not_found");
 }

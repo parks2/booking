@@ -15,6 +15,9 @@ use infra::process::admin_orders::{
     OrderSummary, Resent, RevealedCode,
 };
 use infra::process::admin_products::{self, AdminProduct};
+use infra::process::admin_refunds::{
+    self as rf, RefundAccount, RefundDetail, RefundFilter, RefundSummary, ResolveAction,
+};
 use infra::process::banned_words::{self, BannedWord};
 use infra::process::media::{self, Slot, Uploaded};
 use infra::process::mms_templates::{
@@ -488,6 +491,110 @@ pub async fn reissue_coupon_link(
     ))
 }
 
+/// 환불 목록 — 기본은 진행 중, 청약철회 기한 경보가 위로 (BR-40·42)
+#[utoipa::path(operation_id = "admin_refunds", get, path = "/api/admin/v1/refunds", tag = "admin", security(("bearer" = [])),
+    params(RefundFilter), responses((status = 200, body = Vec<RefundSummary>)))]
+pub async fn refunds(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(f): Query<RefundFilter>,
+) -> Result<Json<Vec<RefundSummary>>, ApiError> {
+    Ok(Json(rf::list(&s.ctx, &a, &f).await?))
+}
+
+#[utoipa::path(operation_id = "admin_refund", get, path = "/api/admin/v1/refunds/{id}", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = RefundDetail), (status = 404, body = crate::error::Problem)))]
+pub async fn refund(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<RefundDetail>, ApiError> {
+    Ok(Json(rf::detail(&s.ctx, &a, id).await?))
+}
+
+/// 계좌 환불 승인: 벤더 상태를 다시 조회한다 (사용됐으면 409 ALREADY_USED, 환불은 거절로 닫힘)
+#[utoipa::path(operation_id = "admin_approve_refund", post, path = "/api/admin/v1/refunds/{id}/approve", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = RefundDetail), (status = 409, body = crate::error::Problem, description = "REFUND_STATE · ALREADY_USED")))]
+pub async fn approve_refund(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<RefundDetail>, ApiError> {
+    Ok(Json(rf::approve(&s.ctx, &a, id).await?))
+}
+
+/// 예금주 다시 확인
+#[utoipa::path(operation_id = "admin_verify_refund_holder", post, path = "/api/admin/v1/refunds/{id}/verify-holder", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = RefundDetail), (status = 503, body = crate::error::Problem, description = "업체 장애")))]
+pub async fn verify_refund_holder(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<RefundDetail>, ApiError> {
+    Ok(Json(rf::verify_holder(&s.ctx, &a, id).await?))
+}
+
+/// 이체할 계좌 원문 (지급 담당, 사유 필수, 감사 로그)
+#[utoipa::path(operation_id = "admin_reveal_refund_account", post, path = "/api/admin/v1/refunds/{id}/reveal-account", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = ReasonRequest,
+    responses((status = 200, body = RefundAccount), (status = 409, body = crate::error::Problem, description = "REFUND_STATE")))]
+pub async fn reveal_refund_account(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReasonRequest>,
+) -> Result<Json<RefundAccount>, ApiError> {
+    Ok(Json(rf::reveal_account(&s.ctx, &a, id, &b.reason).await?))
+}
+
+/// 지급 완료 (은행 이체 후). 10만원 이상은 승인자와 다른 운영자만
+#[utoipa::path(operation_id = "admin_mark_refund_paid", post, path = "/api/admin/v1/refunds/{id}/paid", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = RefundDetail),
+              (status = 409, body = crate::error::Problem, description = "REFUND_STATE · HOLDER_NOT_VERIFIED · DUAL_CONTROL")))]
+pub async fn mark_refund_paid(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<RefundDetail>, ApiError> {
+    Ok(Json(rf::mark_paid(&s.ctx, &a, id).await?))
+}
+
+/// 거절 (사유는 구매자에게 문자로 간다)
+#[utoipa::path(operation_id = "admin_reject_refund", post, path = "/api/admin/v1/refunds/{id}/reject", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = ReasonRequest,
+    responses((status = 200, body = RefundDetail), (status = 409, body = crate::error::Problem, description = "REFUND_STATE")))]
+pub async fn reject_refund(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReasonRequest>,
+) -> Result<Json<RefundDetail>, ApiError> {
+    Ok(Json(rf::reject(&s.ctx, &a, id, &b.reason).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ResolveRequest {
+    pub action: ResolveAction,
+    pub reason: String,
+}
+
+/// 확인 필요(needs_review) 판단: 다시 시도 · 벤더 취소 확인함
+#[utoipa::path(operation_id = "admin_resolve_refund", post, path = "/api/admin/v1/refunds/{id}/resolve", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = ResolveRequest,
+    responses((status = 200, body = RefundDetail), (status = 409, body = crate::error::Problem, description = "REFUND_STATE")))]
+pub async fn resolve_refund(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ResolveRequest>,
+) -> Result<Json<RefundDetail>, ApiError> {
+    Ok(Json(
+        rf::resolve(&s.ctx, &a, id, b.action, &b.reason).await?,
+    ))
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct NotificationParams {
@@ -686,6 +793,14 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/coupons/{id}/reveal-code", post(reveal_coupon_code))
         .route("/coupons/{id}/resend", post(resend_coupon))
         .route("/coupons/{id}/reissue-link", post(reissue_coupon_link))
+        .route("/refunds", get(refunds))
+        .route("/refunds/{id}", get(refund))
+        .route("/refunds/{id}/approve", post(approve_refund))
+        .route("/refunds/{id}/verify-holder", post(verify_refund_holder))
+        .route("/refunds/{id}/reveal-account", post(reveal_refund_account))
+        .route("/refunds/{id}/paid", post(mark_refund_paid))
+        .route("/refunds/{id}/reject", post(reject_refund))
+        .route("/refunds/{id}/resolve", post(resolve_refund))
         .route("/notifications", get(notifications))
         .route("/banned-words", get(banned_word_list).post(banned_word_add))
         .route("/banned-words/check", post(banned_word_check))

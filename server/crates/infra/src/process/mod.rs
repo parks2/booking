@@ -2,7 +2,9 @@
 pub mod admin_auth;
 pub mod admin_orders;
 pub mod admin_products;
+pub mod admin_refunds;
 pub mod auth;
+pub mod bank_refunds;
 pub mod banned_words;
 pub mod bookings;
 pub mod coupon_page;

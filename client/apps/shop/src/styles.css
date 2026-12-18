@@ -76,10 +76,10 @@ button { font: inherit; cursor: pointer; }
 .badge.done { color: var(--color-primary-ink); background: var(--color-primary-soft); }
 .badge.fail { color: var(--color-danger); background: var(--color-danger-soft); }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-ink-muted); }
-.field input, .field textarea, .input { height: 48px; border-radius: var(--radius-input); border: 1px solid var(--color-line-strong); padding: 0 14px;
+.field input, .field textarea, .field select, .input { height: 48px; border-radius: var(--radius-input); border: 1px solid var(--color-line-strong); padding: 0 14px;
   font: inherit; font-size: 16px; color: var(--color-ink); background: var(--color-surface); width: 100%; }
 .field textarea { height: auto; min-height: 88px; padding: 12px 14px; resize: vertical; }
-.field input:focus, .field textarea:focus, .input:focus { outline: 2px solid var(--color-primary); outline-offset: -1px; }
+.field input:focus, .field textarea:focus, .field select:focus, .input:focus { outline: 2px solid var(--color-primary); outline-offset: -1px; }
 .inline { display: flex; gap: 8px; align-items: stretch; }
 .inline > input { flex: 1; min-width: 0; }
 .ok { color: var(--color-primary-ink); font-size: 13px; font-weight: 600; margin: 0; }

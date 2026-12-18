@@ -88,7 +88,8 @@ INSERT INTO terms (id, kind, version, required, body_url, body_sha256, effective
   ('01940000-0000-7000-8006-000000000003', 'refund',  'dev-1', true,  '/terms/refund-dev-1',   'dev', '2026-01-01'),
   ('01940000-0000-7000-8006-000000000004', 'marketing', 'dev-1', false, '/terms/marketing-dev-1', 'dev', '2026-01-01'),
   ('01940000-0000-7000-8006-000000000005', 'travel_terms', 'dev-1', true, '/terms/travel-dev-1', 'dev', '2026-01-01'),
-  ('01940000-0000-7000-8006-000000000006', 'privacy_third_party', 'dev-1', true, '/terms/privacy-third-party-dev-1', 'dev', '2026-01-01')
+  ('01940000-0000-7000-8006-000000000006', 'privacy_third_party', 'dev-1', true, '/terms/privacy-third-party-dev-1', 'dev', '2026-01-01'),
+  ('01940000-0000-7000-8006-000000000007', 'privacy_recipient_refund', 'dev-1', true, '/terms/privacy-refund-account-dev-1', 'dev', '2026-01-01')
 ON CONFLICT (id) DO NOTHING;
 
 -- 예약 공급사 (07-booking.md). mock_stay·mock_car는 integrations의 mock 어댑터, direct_sokcho는 직접 계약 숙소 (08-partner-admin.md)
@@ -140,6 +141,12 @@ INSERT INTO message_templates (code, version, channel, kakao_template_id, body, 
    E'[{service}] {product} 선물을 {count}명에게 보냈어요.\n주문번호 {order_no}', '', now()),
   ('M-08', 1, 'sms', NULL,
    E'[{service}] {product} {amount} 환불이 완료됐어요. 카드사에 따라 영업일 3~5일 걸려요.\n주문번호 {order_no}', '', now()),
+  ('M-08-bank', 1, 'sms', NULL,
+   E'[{service}] {product} 환불금 {amount}을 {bank} 계좌({account})로 보냈어요.\n주문번호 {order_no}', '', now()),
+  ('M-08-account', 1, 'sms', NULL,
+   E'[{service}] 환불 계좌의 예금주를 확인하지 못했어요. 아래 주소에서 계좌를 다시 입력해 주세요.\n{link}', '', now()),
+  ('M-08-reject', 1, 'sms', NULL,
+   E'[{service}] {product} 환불 신청을 처리하지 못했어요.\n사유: {reason}\n주문번호 {order_no}', '', now()),
   ('M-12', 1, 'sms', NULL,
    E'[{service}] 예약이 확정됐어요.\n{item} {option}\n{period}\n예약번호 {booking_no}', '', now()),
   ('M-13', 1, 'sms', NULL,

@@ -4,7 +4,8 @@ use infra::crypto::Crypto;
 use infra::process::auth::{self, Purpose as OtpPurpose};
 use infra::process::orders::{self, CouponItemInput, CreateOrder};
 use infra::process::{
-    coupon_page, coupons, jobs, notifications, payments, refunds, ProcessError, Settings,
+    bank_refunds, coupon_page, coupons, jobs, notifications, payments, refunds, ProcessError,
+    Settings,
 };
 use infra::Ctx;
 use integrations::messaging::{Body, LookupResult, MockMessenger};
@@ -299,7 +300,12 @@ async fn br41_extension_via_coupon_page(pool: PgPool) {
     assert!(page.code.is_some());
     let before = page.valid_until;
     let preview = page.extend_preview.unwrap();
-    assert!(page.actions.iter().all(|a| a.enabled));
+    assert!(page
+        .actions
+        .iter()
+        .filter(|a| a.action != "refund")
+        .all(|a| a.enabled));
+    assert!(!page.actions[2].enabled, "만료 전에는 환불 신청 불가");
 
     let acc = coupon_page::request_extension(&t.ctx, &token)
         .await
@@ -625,4 +631,144 @@ async fn br29_self_resend_total_limit(pool: PgPool) {
         code(coupon_page::page(&t.ctx, &token).await.unwrap_err()),
         "cancelled"
     );
+}
+
+async fn tr_id(t: &T, id: Uuid) -> String {
+    let (tr,): (String,) = sqlx::query_as("SELECT vendor_tr_id FROM coupons WHERE id = $1")
+        .bind(id)
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    tr
+}
+
+fn account() -> bank_refunds::RefundRequestInput {
+    bank_refunds::RefundRequestInput {
+        account: bank_refunds::AccountInput {
+            bank_code: "004".into(),
+            account_no: "123456789012".into(),
+            account_holder: "김민지".into(),
+        },
+        agreed_term_ids: vec![Uuid::parse_str("01940000-0000-7000-8006-000000000007").unwrap()],
+    }
+}
+
+/// BR-42: 신청할 때와 승인할 때 모두 벤더 상태를 조회해 사용된 쿠폰은 거절
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br42_vendor_used_blocks_request_and_approval(pool: PgPool) {
+    use infra::process::admin_auth::{create_admin, Role};
+    use infra::process::admin_refunds;
+    let t = setup(pool).await;
+    let ops = create_admin(&t.ctx, "ops@example.com", Role::Ops)
+        .await
+        .unwrap()
+        .user;
+
+    // 신청 때: 사용됨 → 409, 쿠폰 used
+    let (_, a) = buy(&t, CAFE).await;
+    sqlx::query("UPDATE coupons SET status = 'expired' WHERE id = $1")
+        .bind(a)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    t.vendor.mark_used(&tr_id(&t, a).await);
+    let token = t.ctx.crypto.link_token(a, 1);
+    let e = bank_refunds::request(&t.ctx, &token, &t.hash, &account())
+        .await
+        .unwrap_err();
+    assert_eq!(code(e), "ALREADY_USED");
+    assert_eq!(coupon_status(&t, a).await, "used");
+
+    // 승인 때: 신청 뒤 사용됨 → 409, 환불은 거절로 닫히고 쿠폰 used
+    let (_, b) = buy(&t, CAFE).await;
+    sqlx::query("UPDATE coupons SET status = 'expired' WHERE id = $1")
+        .bind(b)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let token = t.ctx.crypto.link_token(b, 1);
+    let acc = bank_refunds::request(&t.ctx, &token, &t.hash, &account())
+        .await
+        .unwrap();
+    assert_eq!(acc.refund_amount, 13_050, "14,500원의 90%");
+    assert_eq!(acc.holder_verification, "verified");
+    t.vendor.mark_used(&tr_id(&t, b).await);
+    let e = admin_refunds::approve(&t.ctx, &ops, acc.refund_id)
+        .await
+        .unwrap_err();
+    assert_eq!(code(e), "ALREADY_USED");
+    let d = admin_refunds::detail(&t.ctx, &ops, acc.refund_id)
+        .await
+        .unwrap();
+    assert_eq!(d.summary.status, "rejected");
+    assert_eq!(coupon_status(&t, b).await, "used");
+}
+
+/// BR-40 확인 필요: 벤더 취소가 기술적으로 실패한 청약철회 → 벤더 관리 화면에서 취소 확인 → 카드 취소로 마무리
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br40_needs_review_resolution(pool: PgPool) {
+    use infra::process::admin_auth::{create_admin, Role};
+    use infra::process::admin_refunds::{self, RefundFilter, ResolveAction};
+    let t = setup(pool).await;
+    let ops = create_admin(&t.ctx, "ops@example.com", Role::Ops)
+        .await
+        .unwrap()
+        .user;
+    let viewer = create_admin(&t.ctx, "v@example.com", Role::Viewer)
+        .await
+        .unwrap()
+        .user;
+    let (order_no, id) = buy(&t, CAFE).await;
+    let acc = refunds::withdraw(&t.ctx, &order_no, id, &t.hash)
+        .await
+        .unwrap();
+    refunds::on_vendor_cancel_dead(&t.ctx, acc.refund_id, "timeout")
+        .await
+        .unwrap();
+    // 기한 경보: 3영업일 기한이 1영업일 안으로
+    sqlx::query("UPDATE refunds SET due_at = now() + interval '2 hours' WHERE id = $1")
+        .bind(acc.refund_id)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let alerts = admin_refunds::list(
+        &t.ctx,
+        &viewer,
+        &RefundFilter {
+            overdue: Some(true),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].status, "needs_review");
+    assert!(
+        admin_refunds::resolve(&t.ctx, &viewer, acc.refund_id, ResolveAction::Retry, "다시")
+            .await
+            .is_err(),
+        "보기 전용은 판단할 수 없다"
+    );
+    let d = admin_refunds::resolve(
+        &t.ctx,
+        &ops,
+        acc.refund_id,
+        ResolveAction::VendorCancelled,
+        "벤더 관리 화면에서 취소 확인",
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.summary.status, "approved");
+    assert_eq!(d.summary.vendor_cancel, "succeeded");
+    jobs::drain(&t.ctx).await.unwrap();
+    let d = admin_refunds::detail(&t.ctx, &ops, acc.refund_id)
+        .await
+        .unwrap();
+    assert_eq!(d.summary.status, "completed");
+    assert_eq!(coupon_status(&t, id).await, "cancelled");
+    assert_eq!(d.logs[0].action, "refund.resolve");
+    let e = admin_refunds::resolve(&t.ctx, &ops, acc.refund_id, ResolveAction::Retry, "또 시도")
+        .await
+        .unwrap_err();
+    assert_eq!(code(e), "REFUND_STATE");
 }

@@ -505,7 +505,7 @@ pub async fn coupon_detail(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<Co
     })
 }
 
-fn check_reason(reason: &str) -> PResult<String> {
+pub(super) fn check_reason(reason: &str) -> PResult<String> {
     let r = reason.trim();
     if r.chars().count() < 2 || r.chars().count() > 200 {
         return Err(ProcessError::rule(

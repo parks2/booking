@@ -79,6 +79,8 @@ export function termLabel(kind: string): string {
       return "숙소·렌터카에 이용자 이름·연락처 제공";
     case "marketing":
       return "혜택 알림 받기";
+    case "privacy_recipient_refund":
+      return "환불 계좌 정보 수집·이용";
     default:
       return kind;
   }

@@ -1554,6 +1554,422 @@
         ]
       }
     },
+    "/api/admin/v1/refunds": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "환불 목록 — 기본은 진행 중, 청약철회 기한 경보가 위로 (BR-40·42)",
+        "operationId": "admin_refunds",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "open(기본, 진행 중 전체) · all · requested · approved · needs_review · completed · rejected …",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "withdrawal_7d · after_expiry …",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "in": "query",
+            "description": "true면 기한 경보만 (BR-40)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminRefundSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/refunds/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_refund",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/refunds/{id}/approve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "계좌 환불 승인: 벤더 상태를 다시 조회한다 (사용됐으면 409 ALREADY_USED, 환불은 거절로 닫힘)",
+        "operationId": "admin_approve_refund",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REFUND_STATE · ALREADY_USED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/refunds/{id}/paid": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "지급 완료 (은행 이체 후). 10만원 이상은 승인자와 다른 운영자만",
+        "operationId": "admin_mark_refund_paid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REFUND_STATE · HOLDER_NOT_VERIFIED · DUAL_CONTROL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/refunds/{id}/reject": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "거절 (사유는 구매자에게 문자로 간다)",
+        "operationId": "admin_reject_refund",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REFUND_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/refunds/{id}/resolve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "확인 필요(needs_review) 판단: 다시 시도 · 벤더 취소 확인함",
+        "operationId": "admin_resolve_refund",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REFUND_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/refunds/{id}/reveal-account": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "이체할 계좌 원문 (지급 담당, 사유 필수, 감사 로그)",
+        "operationId": "admin_reveal_refund_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundAccount"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REFUND_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/refunds/{id}/verify-holder": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "예금주 다시 확인",
+        "operationId": "admin_verify_refund_holder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "업체 장애",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/otp": {
       "post": {
         "tags": [
@@ -1637,6 +2053,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/banks": {
+      "get": {
+        "tags": [
+          "coupon"
+        ],
+        "summary": "환불 계좌 은행 목록",
+        "operationId": "banks",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Bank"
+                  }
                 }
               }
             }
@@ -2104,6 +2544,197 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/g/{token}/refund-account": {
+      "put": {
+        "tags": [
+          "coupon"
+        ],
+        "summary": "예금주 확인이 안 된 환불 계좌 바꾸기 → 다시 확인",
+        "operationId": "refund_account",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundAccepted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ACCOUNT_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/g/{token}/refund-preview": {
+      "get": {
+        "tags": [
+          "coupon"
+        ],
+        "summary": "만료 후 환불 미리보기 (BR-42): ≤5만원 90%, >5만원 95%, 원 미만 버림",
+        "operationId": "refund_preview",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundPreview"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "LINK_GONE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/g/{token}/refund-requests": {
+      "post": {
+        "tags": [
+          "coupon"
+        ],
+        "summary": "만료 후 환불 신청 (BR-42). 구매자 번호로 OTP 인증한 guest 토큰 · Idempotency-Key",
+        "operationId": "refund_request",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundRequestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "TERMS_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_REQUESTER · FEATURE_DISABLED (선물 받은 분, BR-43)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_REFUNDABLE · ALREADY_USED · REFUND_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_BANK · INVALID_ACCOUNT · INVALID_HOLDER",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/g/{token}/resend": {
@@ -2770,6 +3401,27 @@
   },
   "components": {
     "schemas": {
+      "AccountInput": {
+        "type": "object",
+        "required": [
+          "bankCode",
+          "accountNo",
+          "accountHolder"
+        ],
+        "properties": {
+          "accountHolder": {
+            "type": "string"
+          },
+          "accountNo": {
+            "type": "string",
+            "description": "하이픈은 있어도 된다"
+          },
+          "bankCode": {
+            "type": "string",
+            "description": "은행 코드 3자리 (`GET /banks`)"
+          }
+        }
+      },
       "AdminCouponDetail": {
         "allOf": [
           {
@@ -3317,6 +3969,225 @@
           }
         }
       },
+      "AdminRefundAccount": {
+        "type": "object",
+        "required": [
+          "bankCode",
+          "bankName",
+          "accountNo",
+          "accountHolder",
+          "refundAmount"
+        ],
+        "properties": {
+          "accountHolder": {
+            "type": "string"
+          },
+          "accountNo": {
+            "type": "string"
+          },
+          "bankCode": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminRefundDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdminRefundSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "logs"
+            ],
+            "properties": {
+              "logs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminRefundLog"
+                },
+                "description": "운영자 처리 기록 (감사 로그)"
+              }
+            }
+          }
+        ]
+      },
+      "AdminRefundLog": {
+        "type": "object",
+        "required": [
+          "action",
+          "adminEmail",
+          "createdAt"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "adminEmail": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detail": {}
+        }
+      },
+      "AdminRefundSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "method",
+          "status",
+          "vendorCancel",
+          "orderNo",
+          "productName",
+          "baseAmount",
+          "refundRateBps",
+          "refundAmount",
+          "overdue",
+          "dualControl",
+          "createdAt"
+        ],
+        "properties": {
+          "accountHolder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "가린 예금주"
+          },
+          "accountMasked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approvedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bankName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "baseAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "couponId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "couponStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dualControl": {
+            "type": "boolean",
+            "description": "지급 완료는 승인자와 다른 운영자만 (10만원 이상 계좌 환불)"
+          },
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "holderCheck": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "pending · verified · mismatch · not_found (계좌 환불만)"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "withdrawal_7d · after_expiry · issue_failed · booking_cancel …"
+          },
+          "method": {
+            "type": "string",
+            "description": "pg_cancel · bank_transfer"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "청약철회 기한이 1영업일 안으로 다가왔거나 지났는데 끝나지 않음 (BR-40)"
+          },
+          "paidBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productName": {
+            "type": "string"
+          },
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundRateBps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rejectReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "requested · vendor_cancelling · approved · processing · completed · rejected · needs_review"
+          },
+          "vendorCancel": {
+            "type": "string",
+            "description": "not_required · pending · succeeded · failed_used · failed_error"
+          }
+        }
+      },
       "AdminResent": {
         "type": "object",
         "required": [
@@ -3367,6 +4238,21 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "Bank": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -3873,6 +4759,17 @@
           "productName": {
             "type": "string"
           },
+          "refund": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CouponRefundView",
+                "description": "최근 환불 (청약철회·만료 후 환불). 없으면 null"
+              }
+            ]
+          },
           "resendRemaining": {
             "$ref": "#/components/schemas/ResendRemaining",
             "description": "셀프 재발송 남은 횟수 (BR-29)"
@@ -3899,6 +4796,71 @@
           "validUntil": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "CouponRefundView": {
+        "type": "object",
+        "description": "쿠폰 페이지에 보여 줄 최근 환불 (철회·만료 후 환불)",
+        "required": [
+          "refundId",
+          "kind",
+          "status",
+          "refundAmount",
+          "createdAt"
+        ],
+        "properties": {
+          "accountMasked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bankCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "holderCheck": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "계좌 환불만: pending · verified · mismatch · not_found"
+          },
+          "kind": {
+            "type": "string",
+            "description": "withdrawal_7d · after_expiry …"
+          },
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rejectReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "requested · vendor_cancelling · approved · processing · completed · rejected · needs_review"
           }
         }
       },
@@ -5327,6 +6289,134 @@
           }
         }
       },
+      "RefundAccepted": {
+        "type": "object",
+        "required": [
+          "refundId",
+          "refundAmount",
+          "status",
+          "holderVerification",
+          "expectedPaidBy"
+        ],
+        "properties": {
+          "expectedPaidBy": {
+            "type": "string",
+            "format": "date"
+          },
+          "holderVerification": {
+            "type": "string",
+            "description": "pending · verified · mismatch · not_found"
+          },
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "requested"
+          }
+        }
+      },
+      "RefundPreview": {
+        "type": "object",
+        "required": [
+          "kind",
+          "baseAmount",
+          "refundRateBps",
+          "refundAmount",
+          "expectedPaidBy",
+          "available",
+          "terms"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "baseAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "disabledReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expectedPaidBy": {
+            "type": "string",
+            "format": "date"
+          },
+          "kind": {
+            "type": "string",
+            "description": "after_expiry"
+          },
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundRateBps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundTerm"
+            },
+            "description": "신청할 때 동의받을 약관"
+          }
+        }
+      },
+      "RefundRequestInput": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AccountInput"
+          },
+          {
+            "type": "object",
+            "required": [
+              "agreedTermIds"
+            ],
+            "properties": {
+              "agreedTermIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "RefundTerm": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "bodyUrl"
+        ],
+        "properties": {
+          "bodyUrl": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
       "RefundView": {
         "type": "object",
         "required": [
@@ -5408,6 +6498,28 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ResolveAction": {
+        "type": "string",
+        "enum": [
+          "retry",
+          "vendor_cancelled"
+        ]
+      },
+      "ResolveRequest": {
+        "type": "object",
+        "required": [
+          "action",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ResolveAction"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },

@@ -7,6 +7,7 @@
 //! - 상태를 바꾸는 호출은 모두 우리 쪽 멱등키를 받는다. 같은 키로 다시 불러도 결과가 한 번만 생겨야 한다.
 //! - 각 어댑터는 [`AdapterInfo`]로 업체 이름과 API 버전을 밝힌다. 업체 API 버전이 바뀌면 새 버전 어댑터를 나란히 두고 설정으로 옮긴다.
 //! - `contract` 모듈의 계약 테스트를 모든 구현이 통과해야 한다 (mock과 실제 HTTP 클라이언트 모두).
+pub mod bank;
 pub mod config;
 pub mod contract;
 pub mod error;

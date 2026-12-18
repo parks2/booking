@@ -463,6 +463,141 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 환불 목록 — 기본은 진행 중, 청약철회 기한 경보가 위로 (BR-40·42) */
+        get: operations["admin_refunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/refunds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_refund"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/refunds/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 계좌 환불 승인: 벤더 상태를 다시 조회한다 (사용됐으면 409 ALREADY_USED, 환불은 거절로 닫힘) */
+        post: operations["admin_approve_refund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/refunds/{id}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 지급 완료 (은행 이체 후). 10만원 이상은 승인자와 다른 운영자만 */
+        post: operations["admin_mark_refund_paid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/refunds/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 거절 (사유는 구매자에게 문자로 간다) */
+        post: operations["admin_reject_refund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/refunds/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 확인 필요(needs_review) 판단: 다시 시도 · 벤더 취소 확인함 */
+        post: operations["admin_resolve_refund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/refunds/{id}/reveal-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 이체할 계좌 원문 (지급 담당, 사유 필수, 감사 로그) */
+        post: operations["admin_reveal_refund_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/refunds/{id}/verify-holder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 예금주 다시 확인 */
+        post: operations["admin_verify_refund_holder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/otp": {
         parameters: {
             query?: never;
@@ -489,6 +624,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["verify_otp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 환불 계좌 은행 목록 */
+        get: operations["banks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -649,6 +801,57 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["extend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/g/{token}/refund-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 예금주 확인이 안 된 환불 계좌 바꾸기 → 다시 확인 */
+        put: operations["refund_account"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/g/{token}/refund-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 만료 후 환불 미리보기 (BR-42): ≤5만원 90%, >5만원 95%, 원 미만 버림 */
+        get: operations["refund_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/g/{token}/refund-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 만료 후 환불 신청 (BR-42). 구매자 번호로 OTP 인증한 guest 토큰 · Idempotency-Key */
+        post: operations["refund_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -868,6 +1071,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountInput: {
+            accountHolder: string;
+            /** @description 하이픈은 있어도 된다 */
+            accountNo: string;
+            /** @description 은행 코드 3자리 (`GET /banks`) */
+            bankCode: string;
+        };
         AdminCouponDetail: components["schemas"]["AdminCouponSummary"] & {
             events: components["schemas"]["AdminCouponEventView"][];
             notifications: components["schemas"]["AdminNotificationView"][];
@@ -1036,6 +1246,69 @@ export interface components {
             /** @description draft · on_sale · paused · ended … */
             status: string;
         };
+        AdminRefundAccount: {
+            accountHolder: string;
+            accountNo: string;
+            bankCode: string;
+            bankName: string;
+            /** Format: int64 */
+            refundAmount: number;
+        };
+        AdminRefundDetail: components["schemas"]["AdminRefundSummary"] & {
+            /** @description 운영자 처리 기록 (감사 로그) */
+            logs: components["schemas"]["AdminRefundLog"][];
+        };
+        AdminRefundLog: {
+            action: string;
+            adminEmail: string;
+            /** Format: date-time */
+            createdAt: string;
+            detail?: unknown;
+        };
+        AdminRefundSummary: {
+            /** @description 가린 예금주 */
+            accountHolder?: string | null;
+            accountMasked?: string | null;
+            /** Format: date-time */
+            approvedAt?: string | null;
+            approvedBy?: string | null;
+            bankName?: string | null;
+            /** Format: int64 */
+            baseAmount: number;
+            /** Format: date-time */
+            completedAt?: string | null;
+            /** Format: uuid */
+            couponId?: string | null;
+            couponStatus?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description 지급 완료는 승인자와 다른 운영자만 (10만원 이상 계좌 환불) */
+            dualControl: boolean;
+            /** Format: date-time */
+            dueAt?: string | null;
+            /** @description pending · verified · mismatch · not_found (계좌 환불만) */
+            holderCheck?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description withdrawal_7d · after_expiry · issue_failed · booking_cancel … */
+            kind: string;
+            /** @description pg_cancel · bank_transfer */
+            method: string;
+            orderNo: string;
+            /** @description 청약철회 기한이 1영업일 안으로 다가왔거나 지났는데 끝나지 않음 (BR-40) */
+            overdue: boolean;
+            paidBy?: string | null;
+            productName: string;
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: int32 */
+            refundRateBps: number;
+            rejectReason?: string | null;
+            /** @description requested · vendor_cancelling · approved · processing · completed · rejected · needs_review */
+            status: string;
+            /** @description not_required · pending · succeeded · failed_used · failed_error */
+            vendorCancel: string;
+        };
         AdminResent: {
             /** Format: uuid */
             notificationId: string;
@@ -1052,6 +1325,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             role: components["schemas"]["Role"];
+        };
+        Bank: {
+            code: string;
+            name: string;
         };
         BannedCheck: {
             /** @description 걸린 금칙어 (없으면 null) */
@@ -1199,6 +1476,7 @@ export interface components {
             extendPreview?: string | null;
             extensionPending: boolean;
             productName: string;
+            refund?: null | components["schemas"]["CouponRefundView"];
             /** @description 셀프 재발송 남은 횟수 (BR-29) */
             resendRemaining: components["schemas"]["ResendRemaining"];
             senderName?: string | null;
@@ -1209,6 +1487,26 @@ export interface components {
             usagePlace: string;
             /** Format: date */
             validUntil: string;
+        };
+        /** @description 쿠폰 페이지에 보여 줄 최근 환불 (철회·만료 후 환불) */
+        CouponRefundView: {
+            accountMasked?: string | null;
+            bankCode?: string | null;
+            /** Format: date-time */
+            completedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description 계좌 환불만: pending · verified · mismatch · not_found */
+            holderCheck?: string | null;
+            /** @description withdrawal_7d · after_expiry … */
+            kind: string;
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: uuid */
+            refundId: string;
+            rejectReason?: string | null;
+            /** @description requested · vendor_cancelling · approved · processing · completed · rejected · needs_review */
+            status: string;
         };
         CreateOrderRequest: {
             agreedTermIds: string[];
@@ -1648,6 +1946,44 @@ export interface components {
             delivery: string;
             recipientMasked: string;
         };
+        RefundAccepted: {
+            /** Format: date */
+            expectedPaidBy: string;
+            /** @description pending · verified · mismatch · not_found */
+            holderVerification: string;
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: uuid */
+            refundId: string;
+            /** @description requested */
+            status: string;
+        };
+        RefundPreview: {
+            available: boolean;
+            /** Format: int64 */
+            baseAmount: number;
+            disabledReason?: string | null;
+            /** Format: date */
+            expectedPaidBy: string;
+            /** @description after_expiry */
+            kind: string;
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: int32 */
+            refundRateBps: number;
+            /** @description 신청할 때 동의받을 약관 */
+            terms: components["schemas"]["RefundTerm"][];
+        };
+        RefundRequestInput: components["schemas"]["AccountInput"] & {
+            agreedTermIds: string[];
+        };
+        RefundTerm: {
+            bodyUrl: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            version: string;
+        };
         RefundView: {
             /** Format: uuid */
             bookingId?: string | null;
@@ -1675,6 +2011,12 @@ export interface components {
             today: number;
             /** Format: int64 */
             total: number;
+        };
+        /** @enum {string} */
+        ResolveAction: "retry" | "vendor_cancelled";
+        ResolveRequest: {
+            action: components["schemas"]["ResolveAction"];
+            reason: string;
         };
         /** @enum {string} */
         Role: "super" | "ops" | "cs" | "finance" | "viewer";
@@ -2793,6 +3135,253 @@ export interface operations {
             };
         };
     };
+    admin_refunds: {
+        parameters: {
+            query?: {
+                /** @description open(기본, 진행 중 전체) · all · requested · approved · needs_review · completed · rejected … */
+                status?: string;
+                /** @description withdrawal_7d · after_expiry … */
+                kind?: string;
+                /** @description true면 기한 경보만 (BR-40) */
+                overdue?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundSummary"][];
+                };
+            };
+        };
+    };
+    admin_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_approve_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundDetail"];
+                };
+            };
+            /** @description REFUND_STATE · ALREADY_USED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_mark_refund_paid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundDetail"];
+                };
+            };
+            /** @description REFUND_STATE · HOLDER_NOT_VERIFIED · DUAL_CONTROL */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_reject_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundDetail"];
+                };
+            };
+            /** @description REFUND_STATE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_resolve_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundDetail"];
+                };
+            };
+            /** @description REFUND_STATE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_reveal_refund_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundAccount"];
+                };
+            };
+            /** @description REFUND_STATE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_verify_refund_holder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundDetail"];
+                };
+            };
+            /** @description 업체 장애 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     send_otp: {
         parameters: {
             query?: never;
@@ -2859,6 +3448,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    banks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bank"][];
                 };
             };
         };
@@ -3157,6 +3765,133 @@ export interface operations {
             };
             /** @description NOT_EXTENDABLE */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refund_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundAccepted"];
+                };
+            };
+            /** @description ACCOUNT_LOCKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refund_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundPreview"];
+                };
+            };
+            /** @description LINK_GONE */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refund_request: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundRequestInput"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundAccepted"];
+                };
+            };
+            /** @description TERMS_REQUIRED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description NOT_REQUESTER · FEATURE_DISABLED (선물 받은 분, BR-43) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description NOT_REFUNDABLE · ALREADY_USED · REFUND_IN_PROGRESS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_BANK · INVALID_ACCOUNT · INVALID_HOLDER */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -67,7 +67,7 @@ export function useTerms() {
 }
 
 /** 인증번호 보내기. purchase(주문서) · order_lookup(내 주문·내 이용권) */
-export function useSendOtp(purpose: "purchase" | "order_lookup" = "purchase") {
+export function useSendOtp(purpose: "purchase" | "order_lookup" | "refund" = "purchase") {
   const api = useApi();
   return useMutation({
     mutationFn: (phone: string) => unwrap(api.POST("/api/v1/auth/otp", { body: { phone, purpose } })),
@@ -253,6 +253,53 @@ export function useSelfResendCoupon() {
   return useMutation({
     mutationFn: (token: string) => unwrap(api.POST("/api/v1/g/{token}/resend", { params: { path: { token } } })),
     onSuccess: (_d, token) => qc.invalidateQueries({ queryKey: queryKeys.coupon(token) }),
+  });
+}
+
+/** 만료 후 환불 미리보기 (BR-42) */
+export function useRefundPreview(token: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...queryKeys.coupon(token), "refund-preview"],
+    enabled: !!token,
+    retry: noRetry4xx,
+    queryFn: () => unwrap(api.GET("/api/v1/g/{token}/refund-preview", { params: { path: { token } } })),
+  });
+}
+
+/** 환불 계좌 은행 목록 */
+export function useBanks() {
+  const api = useApi();
+  return useQuery({ queryKey: ["banks"], staleTime: Infinity, queryFn: () => unwrap(api.GET("/api/v1/banks")) });
+}
+
+export type RefundAccountInput = { bankCode: string; accountNo: string; accountHolder: string };
+
+/** 만료 후 환불 신청: 구매자 번호로 인증한 guest 토큰, 멱등키 */
+export function useRequestRefund(token: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { body: RefundAccountInput & { agreedTermIds: string[] }; guestToken: string; idempotencyKey: string }) =>
+      unwrap(
+        api.POST("/api/v1/g/{token}/refund-requests", {
+          params: { path: { token }, header: { "Idempotency-Key": v.idempotencyKey } },
+          body: v.body,
+          headers: bearer(v.guestToken),
+        }),
+      ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.coupon(token) }),
+  });
+}
+
+/** 예금주 확인이 안 된 환불 계좌 바꾸기 */
+export function useUpdateRefundAccount(token: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { body: RefundAccountInput; guestToken: string }) =>
+      unwrap(api.PUT("/api/v1/g/{token}/refund-account", { params: { path: { token } }, body: v.body, headers: bearer(v.guestToken) })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.coupon(token) }),
   });
 }
 

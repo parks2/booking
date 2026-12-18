@@ -172,6 +172,32 @@ pub async fn enqueue_refund_notice(
     Ok(())
 }
 
+/// 계좌 환불 안내 → 구매자 (M-08-bank 지급 완료, M-08-account 계좌 다시 입력, M-08-reject 거절). `tag`로 회차를 나눈다
+pub async fn enqueue_refund_message(
+    tx: &mut Transaction<'_, Postgres>,
+    refund_id: Uuid,
+    template: &str,
+    tag: &str,
+) -> PResult<()> {
+    let (order_id, coupon_id): (Uuid, Option<Uuid>) =
+        sqlx::query_as("SELECT order_id, coupon_id FROM refunds WHERE id = $1")
+            .bind(refund_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    insert(
+        tx,
+        template,
+        coupon_id,
+        order_id,
+        "SELECT buyer_phone_enc AS enc, buyer_phone_masked AS masked FROM orders WHERE id = $5",
+        order_id,
+        serde_json::json!({ "refundId": refund_id }),
+        &format!("{template}:{refund_id}:{tag}"),
+    )
+    .await?;
+    Ok(())
+}
+
 /// 예약 안내 → 구매자 (M-12 확정, M-16 공급사 사정 취소). 변수에는 예약 ID만 남긴다
 pub async fn enqueue_booking_notice(
     tx: &mut Transaction<'_, Postgres>,
@@ -280,11 +306,26 @@ async fn build_vars(ctx: &Ctx, n: &NotificationRow) -> PResult<HashMap<&'static 
         .and_then(|x| x.as_str())
         .and_then(|s| Uuid::parse_str(s).ok())
     {
-        let (amount,): (i64,) = sqlx::query_as("SELECT refund_amount FROM refunds WHERE id = $1")
+        let (amount, bank, account, reason): (i64, Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as(
+                "SELECT refund_amount, bank_code, account_masked, reject_reason FROM refunds WHERE id = $1",
+            )
             .bind(refund_id)
             .fetch_one(&ctx.pool)
             .await?;
         v.insert("amount", format!("{}원", group_digits(amount)));
+        if let Some(b) = bank {
+            v.insert(
+                "bank",
+                domain::bank::bank_name(&b).unwrap_or("은행").to_string(),
+            );
+        }
+        if let Some(a) = account {
+            v.insert("account", a);
+        }
+        if let Some(r) = reason {
+            v.insert("reason", r);
+        }
     }
     if let Some(booking_id) = n
         .variables

@@ -19,6 +19,7 @@ import { TripsPage } from "./pages/TripsPage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { BookingPage } from "./pages/BookingPage";
 import { CouponPage } from "./pages/CouponPage";
+import { RefundPage } from "./pages/RefundPage";
 import { MyPage } from "./pages/MyPage";
 
 const style = document.createElement("style");
@@ -53,6 +54,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="orders/:orderNo" element={<OrderDonePage />} />
             <Route path="bookings/:bookingNo" element={<BookingPage />} />
             <Route path="g/:token" element={<CouponPage />} />
+            <Route path="g/:token/refund" element={<RefundPage />} />
           </Routes>
         </BrowserRouter>
       </ApiProvider>

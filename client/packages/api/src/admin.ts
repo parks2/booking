@@ -116,6 +116,8 @@ export const adminKeys = {
   coupons: (phone: string, code: string) => ["admin", "coupons", phone, code] as const,
   coupon: (id: string) => ["admin", "coupon", id] as const,
   notifications: (status: string) => ["admin", "notifications", status] as const,
+  refunds: (status: string, kind: string, overdue: boolean) => ["admin", "refunds", status, kind, overdue] as const,
+  refund: (id: string) => ["admin", "refund", id] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
   versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
 };
@@ -572,3 +574,103 @@ export function blocksForSave(blocks: readonly DetailBlockView[]): DetailBlock[]
   });
 }
 
+
+// ---------- 환불 (BR-40·42) ----------
+
+export type AdminRefundSummary = S["AdminRefundSummary"];
+export type AdminRefundDetail = S["AdminRefundDetail"];
+
+export function useAdminRefunds(status = "open", kind = "", overdue = false) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.refunds(status, kind, overdue),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/admin/v1/refunds", {
+          params: { query: { status, kind: kind || undefined, overdue: overdue || undefined } },
+        }),
+      ),
+  });
+}
+
+export function useAdminRefund(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.refund(id),
+    enabled: !!id,
+    queryFn: () => unwrap(api.GET("/api/admin/v1/refunds/{id}", { params: { path: { id } } })),
+  });
+}
+
+/** 승인·예금주 확인·지급 완료·거절·확인 필요 판단. 성공하면 상세를 응답으로 바꾼다 */
+export function useRefundAction(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  const path = { params: { path: { id } } };
+  return useMutation({
+    mutationFn: (
+      a:
+        | { type: "approve" | "verify-holder" | "paid" }
+        | { type: "reject"; reason: string }
+        | { type: "resolve"; action: "retry" | "vendor_cancelled"; reason: string },
+    ) => {
+      switch (a.type) {
+        case "approve":
+          return unwrap(api.POST("/api/admin/v1/refunds/{id}/approve", path));
+        case "verify-holder":
+          return unwrap(api.POST("/api/admin/v1/refunds/{id}/verify-holder", path));
+        case "paid":
+          return unwrap(api.POST("/api/admin/v1/refunds/{id}/paid", path));
+        case "reject":
+          return unwrap(api.POST("/api/admin/v1/refunds/{id}/reject", { ...path, body: { reason: a.reason } }));
+        case "resolve":
+          return unwrap(api.POST("/api/admin/v1/refunds/{id}/resolve", { ...path, body: { action: a.action, reason: a.reason } }));
+      }
+    },
+    onSuccess: (d) => {
+      qc.setQueryData(adminKeys.refund(id), d);
+      qc.invalidateQueries({ queryKey: ["admin", "refunds"] });
+      qc.invalidateQueries({ queryKey: ["admin", "coupon"] });
+      qc.invalidateQueries({ queryKey: ["admin", "order"] });
+    },
+  });
+}
+
+/** 이체할 계좌 원문 (지급 담당, 사유) */
+export function useRevealRefundAccount(id: string) {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: (reason: string) =>
+      unwrap(api.POST("/api/admin/v1/refunds/{id}/reveal-account", { params: { path: { id } }, body: { reason } })),
+  });
+}
+
+export const REFUND_STATUS_LABELS: Record<string, string> = {
+  requested: "접수",
+  vendor_cancelling: "벤더 취소 중",
+  approved: "승인",
+  processing: "카드 취소 중",
+  needs_review: "확인 필요",
+  completed: "완료",
+  rejected: "거절",
+};
+
+export const REFUND_KIND_LABELS: Record<string, string> = {
+  withdrawal_7d: "7일 청약철회",
+  after_expiry: "만료 후 환불",
+  issue_failed: "발급 실패",
+  booking_cancel: "예약 취소",
+  booking_failed: "예약 실패",
+  supplier_cancel: "공급사 취소",
+  merchant_unavailable: "사용 불가",
+  withdrawal_member: "탈퇴 회원",
+  transferee: "선물 받은 분",
+  admin: "운영자",
+};
+
+export const HOLDER_CHECK_LABELS: Record<string, string> = {
+  pending: "확인 전",
+  verified: "확인됨",
+  mismatch: "예금주 다름",
+  not_found: "없는 계좌",
+};

@@ -1,5 +1,6 @@
 //! 계약 테스트 — 같은 trait의 모든 구현(mock, 실제 HTTP 어댑터)이 지켜야 할 약속.
 //! 새 업체 어댑터를 만들면 이 함수들을 그 어댑터로 돌린다 (실제 업체는 테스트 서버나 HTTP 모의 서버로).
+use crate::bank::{AccountVerifier, HolderQuery, HolderResult};
 use crate::messaging::{Body, LookupResult, Messenger, OutboundMessage};
 use crate::payment::{CancelRequest, ConfirmRequest, PaymentGateway, PaymentStatus};
 use crate::storage::ObjectStore;
@@ -137,4 +138,37 @@ pub async fn object_store(s: &dyn ObjectStore, prefix: &str) {
         .await
         .unwrap_err();
     assert!(e.is_permanent());
+}
+
+/// 예금주 확인: 같은 요청은 같은 답, 다른 이름은 일치가 아니다.
+/// `account_no`는 업체 테스트 계좌 (예금주 `holder`)
+pub async fn account_verifier(
+    a: &dyn AccountVerifier,
+    bank_code: &str,
+    account_no: &str,
+    holder: &str,
+) {
+    let q = HolderQuery {
+        bank_code: bank_code.into(),
+        account_no: account_no.into(),
+        holder_name: holder.into(),
+        idempotency_key: "contract-1".into(),
+    };
+    assert_eq!(
+        a.verify_holder(&q).await.expect("verify"),
+        HolderResult::Matched
+    );
+    assert_eq!(
+        a.verify_holder(&q).await.expect("verify again"),
+        HolderResult::Matched
+    );
+    let other = HolderQuery {
+        holder_name: format!("{holder}아님"),
+        idempotency_key: "contract-2".into(),
+        ..q
+    };
+    assert_ne!(
+        a.verify_holder(&other).await.expect("verify other"),
+        HolderResult::Matched
+    );
 }

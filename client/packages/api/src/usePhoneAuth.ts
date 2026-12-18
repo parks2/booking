@@ -5,7 +5,7 @@ import { useSendOtp, useVerifyOtp } from "./hooks";
 import { errorMessage } from "./useCheckout";
 import type { CheckoutStore, GuestSession } from "./store";
 
-export function usePhoneAuth(store: CheckoutStore) {
+export function usePhoneAuth(store: CheckoutStore, purpose: "order_lookup" | "refund" = "order_lookup") {
   const [guest, setGuest] = useState<GuestSession | null>(() => store.guest());
   const [phone, setPhone] = useState(() => store.buyer()?.phone ?? "");
   const [code, setCode] = useState("");
@@ -13,7 +13,7 @@ export function usePhoneAuth(store: CheckoutStore) {
   const [resendAt, setResendAt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
-  const send = useSendOtp("order_lookup");
+  const send = useSendOtp(purpose);
   const verify = useVerifyOtp();
 
   useEffect(() => {
