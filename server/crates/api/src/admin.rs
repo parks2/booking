@@ -69,7 +69,7 @@ pub struct LoginResponse {
     pub admin: AdminUser,
 }
 
-#[utoipa::path(post, path = "/api/admin/v1/auth/login", tag = "admin",
+#[utoipa::path(operation_id = "admin_login", post, path = "/api/admin/v1/auth/login", tag = "admin",
     request_body = LoginRequest,
     responses((status = 200, body = LoginResponse),
               (status = 401, body = crate::error::Problem, description = "LOGIN_FAILED"),
@@ -86,7 +86,7 @@ pub async fn login(
     }))
 }
 
-#[utoipa::path(get, path = "/api/admin/v1/me", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_me", get, path = "/api/admin/v1/me", tag = "admin", security(("bearer" = [])),
     responses((status = 200, body = AdminUser), (status = 401, body = crate::error::Problem)))]
 pub async fn me(Admin(a): Admin) -> Json<AdminUser> {
     Json(a)
@@ -101,7 +101,7 @@ pub struct ProductListParams {
     pub delivery_mode: Option<String>,
 }
 
-#[utoipa::path(get, path = "/api/admin/v1/products", tag = "admin", security(("bearer" = [])), params(ProductListParams),
+#[utoipa::path(operation_id = "admin_products", get, path = "/api/admin/v1/products", tag = "admin", security(("bearer" = [])), params(ProductListParams),
     responses((status = 200, body = Vec<AdminProduct>)))]
 pub async fn products(
     State(s): State<AppState>,
@@ -119,7 +119,7 @@ pub async fn products(
     ))
 }
 
-#[utoipa::path(get, path = "/api/admin/v1/products/{id}", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_product", get, path = "/api/admin/v1/products/{id}", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), responses((status = 200, body = AdminProduct), (status = 404, body = crate::error::Problem)))]
 pub async fn product(
     State(s): State<AppState>,
@@ -158,7 +158,7 @@ async fn upload(
 }
 
 /// 본문은 이미지 파일 그대로 (JPG·PNG·WebP, 2MB 이하)
-#[utoipa::path(post, path = "/api/admin/v1/products/{id}/images", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_upload_image", post, path = "/api/admin/v1/products/{id}/images", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path), ImageParams),
     request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses((status = 200, body = Uploaded),
@@ -184,7 +184,7 @@ pub async fn upload_image(
 }
 
 /// MMS 합성용 업체 상품 이미지 (바코드 미포함, 가로 320px 이상)
-#[utoipa::path(post, path = "/api/admin/v1/products/{id}/mms-image", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_upload_mms_image", post, path = "/api/admin/v1/products/{id}/mms-image", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)),
     request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses((status = 200, body = Uploaded), (status = 422, body = crate::error::Problem)))]
@@ -197,7 +197,7 @@ pub async fn upload_mms_image(
     upload(&s, &a, id, Slot::Mms, body).await
 }
 
-#[utoipa::path(post, path = "/api/admin/v1/products/{id}/mms-preview", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_product_mms_preview", post, path = "/api/admin/v1/products/{id}/mms-preview", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)),
     responses((status = 200, body = ProductMmsPreview), (status = 422, body = crate::error::Problem, description = "NO_PUBLISHED_TEMPLATE")))]
 pub async fn product_mms_preview(
@@ -208,7 +208,7 @@ pub async fn product_mms_preview(
     Ok(Json(tpl::product_preview(&s.ctx, &a, id).await?))
 }
 
-#[utoipa::path(get, path = "/api/admin/v1/mms-templates", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_templates", get, path = "/api/admin/v1/mms-templates", tag = "admin", security(("bearer" = [])),
     responses((status = 200, body = Vec<TemplateSummary>)))]
 pub async fn templates(
     State(s): State<AppState>,
@@ -227,7 +227,7 @@ pub struct CreateTemplate {
     pub barcode_format: String,
 }
 
-#[utoipa::path(post, path = "/api/admin/v1/mms-templates", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_create_template", post, path = "/api/admin/v1/mms-templates", tag = "admin", security(("bearer" = [])),
     request_body = CreateTemplate,
     responses((status = 200, body = TemplateDetail), (status = 409, body = crate::error::Problem, description = "NAME_TAKEN")))]
 pub async fn create_template(
@@ -240,7 +240,7 @@ pub async fn create_template(
     ))
 }
 
-#[utoipa::path(get, path = "/api/admin/v1/mms-templates/{id}", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_template", get, path = "/api/admin/v1/mms-templates/{id}", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), responses((status = 200, body = TemplateDetail), (status = 404, body = crate::error::Problem)))]
 pub async fn template(
     State(s): State<AppState>,
@@ -257,7 +257,7 @@ pub struct SaveDraft {
     pub draft: Draft,
 }
 
-#[utoipa::path(put, path = "/api/admin/v1/mms-templates/{id}", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_save_template", put, path = "/api/admin/v1/mms-templates/{id}", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), request_body = SaveDraft,
     responses((status = 200, body = TemplateDetail),
               (status = 422, body = crate::error::Problem, description = "BARCODE_TOO_SMALL · ELEMENT_OVERLAP · OUT_OF_CANVAS · MISSING_ELEMENT · LAYOUT")))]
@@ -281,7 +281,7 @@ pub struct PreviewRequest {
     pub product_id: Option<Uuid>,
 }
 
-#[utoipa::path(post, path = "/api/admin/v1/mms-templates/{id}/preview", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_preview_template", post, path = "/api/admin/v1/mms-templates/{id}/preview", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), request_body = PreviewRequest,
     responses((status = 200, body = Preview), (status = 422, body = crate::error::Problem)))]
 pub async fn preview_template(
@@ -303,7 +303,7 @@ pub struct TestSendRequest {
     pub product_id: Option<Uuid>,
 }
 
-#[utoipa::path(post, path = "/api/admin/v1/mms-templates/{id}/test-send", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_test_send", post, path = "/api/admin/v1/mms-templates/{id}/test-send", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), request_body = TestSendRequest,
     responses((status = 200, body = TestSent), (status = 422, body = crate::error::Problem)))]
 pub async fn test_send(
@@ -324,7 +324,7 @@ pub struct PublishRequest {
     pub scan_checked: bool,
 }
 
-#[utoipa::path(post, path = "/api/admin/v1/mms-templates/{id}/publish", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_publish", post, path = "/api/admin/v1/mms-templates/{id}/publish", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), request_body = PublishRequest,
     responses((status = 200, body = TemplateDetail),
               (status = 403, body = crate::error::Problem, description = "관리자(super)만"),
@@ -338,7 +338,7 @@ pub async fn publish(
     Ok(Json(tpl::publish(&s.ctx, &a, id, r.scan_checked).await?))
 }
 
-#[utoipa::path(get, path = "/api/admin/v1/mms-templates/{id}/versions", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_versions", get, path = "/api/admin/v1/mms-templates/{id}/versions", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), responses((status = 200, body = Vec<VersionInfo>)))]
 pub async fn versions(
     State(s): State<AppState>,
@@ -354,7 +354,7 @@ pub struct RepublishParams {
     pub version: i32,
 }
 
-#[utoipa::path(post, path = "/api/admin/v1/mms-templates/{id}/republish", tag = "admin", security(("bearer" = [])),
+#[utoipa::path(operation_id = "admin_republish", post, path = "/api/admin/v1/mms-templates/{id}/republish", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path), RepublishParams),
     responses((status = 200, body = TemplateDetail), (status = 404, body = crate::error::Problem)))]
 pub async fn republish(

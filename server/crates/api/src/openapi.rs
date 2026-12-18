@@ -73,3 +73,24 @@ impl utoipa::Modify for BearerAuth {
 pub fn spec() -> utoipa::openapi::OpenApi {
     ApiDoc::openapi()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    /// operationId가 겹치면 클라이언트 타입 생성기가 한쪽 응답 타입으로 덮어쓴다.
+    #[test]
+    fn operation_ids_are_unique() {
+        let spec = super::spec();
+        let mut seen = HashSet::new();
+        for item in spec.paths.paths.values() {
+            for op in [&item.get, &item.post, &item.put, &item.patch, &item.delete]
+                .into_iter()
+                .flatten()
+            {
+                let id = op.operation_id.clone().unwrap_or_default();
+                assert!(seen.insert(id.clone()), "operationId 중복: {id}");
+            }
+        }
+    }
+}

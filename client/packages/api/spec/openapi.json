@@ -14,7 +14,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "login",
+        "operationId": "admin_login",
         "requestBody": {
           "content": {
             "application/json": {
@@ -64,7 +64,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "me",
+        "operationId": "admin_me",
         "responses": {
           "200": {
             "description": "",
@@ -99,7 +99,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "templates",
+        "operationId": "admin_templates",
         "responses": {
           "200": {
             "description": "",
@@ -125,7 +125,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "create_template",
+        "operationId": "admin_create_template",
         "requestBody": {
           "content": {
             "application/json": {
@@ -170,7 +170,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "template",
+        "operationId": "admin_template",
         "parameters": [
           {
             "name": "id",
@@ -214,7 +214,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "save_template",
+        "operationId": "admin_save_template",
         "parameters": [
           {
             "name": "id",
@@ -270,7 +270,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "preview_template",
+        "operationId": "admin_preview_template",
         "parameters": [
           {
             "name": "id",
@@ -326,7 +326,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "publish",
+        "operationId": "admin_publish",
         "parameters": [
           {
             "name": "id",
@@ -392,7 +392,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "republish",
+        "operationId": "admin_republish",
         "parameters": [
           {
             "name": "id",
@@ -447,7 +447,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "test_send",
+        "operationId": "admin_test_send",
         "parameters": [
           {
             "name": "id",
@@ -503,7 +503,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "versions",
+        "operationId": "admin_versions",
         "parameters": [
           {
             "name": "id",
@@ -542,7 +542,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "products",
+        "operationId": "admin_products",
         "parameters": [
           {
             "name": "q",
@@ -589,7 +589,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "product",
+        "operationId": "admin_product",
         "parameters": [
           {
             "name": "id",
@@ -636,7 +636,7 @@
           "admin"
         ],
         "summary": "본문은 이미지 파일 그대로 (JPG·PNG·WebP, 2MB 이하)",
-        "operationId": "upload_image",
+        "operationId": "admin_upload_image",
         "parameters": [
           {
             "name": "id",
@@ -707,7 +707,7 @@
           "admin"
         ],
         "summary": "MMS 합성용 업체 상품 이미지 (바코드 미포함, 가로 320px 이상)",
-        "operationId": "upload_mms_image",
+        "operationId": "admin_upload_mms_image",
         "parameters": [
           {
             "name": "id",
@@ -768,7 +768,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "product_mms_preview",
+        "operationId": "admin_product_mms_preview",
         "parameters": [
           {
             "name": "id",

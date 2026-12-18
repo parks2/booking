@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["login"];
+        post: operations["admin_login"];
         delete?: never;
         options?: never;
         head?: never;
@@ -27,7 +27,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["me"];
+        get: operations["admin_me"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43,9 +43,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["templates"];
+        get: operations["admin_templates"];
         put?: never;
-        post: operations["create_template"];
+        post: operations["admin_create_template"];
         delete?: never;
         options?: never;
         head?: never;
@@ -59,8 +59,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["template"];
-        put: operations["save_template"];
+        get: operations["admin_template"];
+        put: operations["admin_save_template"];
         post?: never;
         delete?: never;
         options?: never;
@@ -77,7 +77,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["preview_template"];
+        post: operations["admin_preview_template"];
         delete?: never;
         options?: never;
         head?: never;
@@ -93,7 +93,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["publish"];
+        post: operations["admin_publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -109,7 +109,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["republish"];
+        post: operations["admin_republish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -125,7 +125,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["test_send"];
+        post: operations["admin_test_send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -139,7 +139,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["versions"];
+        get: operations["admin_versions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -155,7 +155,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["products"];
+        get: operations["admin_products"];
         put?: never;
         post?: never;
         delete?: never;
@@ -171,7 +171,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["product"];
+        get: operations["admin_product"];
         put?: never;
         post?: never;
         delete?: never;
@@ -190,7 +190,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 본문은 이미지 파일 그대로 (JPG·PNG·WebP, 2MB 이하) */
-        post: operations["upload_image"];
+        post: operations["admin_upload_image"];
         delete?: never;
         options?: never;
         head?: never;
@@ -207,7 +207,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** MMS 합성용 업체 상품 이미지 (바코드 미포함, 가로 320px 이상) */
-        post: operations["upload_mms_image"];
+        post: operations["admin_upload_mms_image"];
         delete?: never;
         options?: never;
         head?: never;
@@ -223,7 +223,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["product_mms_preview"];
+        post: operations["admin_product_mms_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1307,7 +1307,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    login: {
+    admin_login: {
         parameters: {
             query?: never;
             header?: never;
@@ -1348,7 +1348,7 @@ export interface operations {
             };
         };
     };
-    me: {
+    admin_me: {
         parameters: {
             query?: never;
             header?: never;
@@ -1375,7 +1375,7 @@ export interface operations {
             };
         };
     };
-    templates: {
+    admin_templates: {
         parameters: {
             query?: never;
             header?: never;
@@ -1394,7 +1394,7 @@ export interface operations {
             };
         };
     };
-    create_template: {
+    admin_create_template: {
         parameters: {
             query?: never;
             header?: never;
@@ -1426,7 +1426,7 @@ export interface operations {
             };
         };
     };
-    template: {
+    admin_template: {
         parameters: {
             query?: never;
             header?: never;
@@ -1455,7 +1455,7 @@ export interface operations {
             };
         };
     };
-    save_template: {
+    admin_save_template: {
         parameters: {
             query?: never;
             header?: never;
@@ -1489,7 +1489,7 @@ export interface operations {
             };
         };
     };
-    preview_template: {
+    admin_preview_template: {
         parameters: {
             query?: never;
             header?: never;
@@ -1522,7 +1522,7 @@ export interface operations {
             };
         };
     };
-    publish: {
+    admin_publish: {
         parameters: {
             query?: never;
             header?: never;
@@ -1565,7 +1565,7 @@ export interface operations {
             };
         };
     };
-    republish: {
+    admin_republish: {
         parameters: {
             query: {
                 version: number;
@@ -1596,7 +1596,7 @@ export interface operations {
             };
         };
     };
-    test_send: {
+    admin_test_send: {
         parameters: {
             query?: never;
             header?: never;
@@ -1629,7 +1629,7 @@ export interface operations {
             };
         };
     };
-    versions: {
+    admin_versions: {
         parameters: {
             query?: never;
             header?: never;
@@ -1650,7 +1650,7 @@ export interface operations {
             };
         };
     };
-    products: {
+    admin_products: {
         parameters: {
             query?: {
                 q?: string;
@@ -1673,7 +1673,7 @@ export interface operations {
             };
         };
     };
-    product: {
+    admin_product: {
         parameters: {
             query?: never;
             header?: never;
@@ -1702,7 +1702,7 @@ export interface operations {
             };
         };
     };
-    upload_image: {
+    admin_upload_image: {
         parameters: {
             query: {
                 /** @description main(대표) · gallery(추가) */
@@ -1739,7 +1739,7 @@ export interface operations {
             };
         };
     };
-    upload_mms_image: {
+    admin_upload_mms_image: {
         parameters: {
             query?: never;
             header?: never;
@@ -1772,7 +1772,7 @@ export interface operations {
             };
         };
     };
-    product_mms_preview: {
+    admin_product_mms_preview: {
         parameters: {
             query?: never;
             header?: never;
