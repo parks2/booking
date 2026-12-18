@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 domain.workspace = true
+chrono.workspace = true
 infra.workspace = true
 integrations.workspace = true
 anyhow.workspace = true

@@ -1,5 +1,5 @@
 //! 결제 승인과 복구 (BR-03·07·08·20, 시퀀스 S1·S9)
-use super::{Ctx, PResult, ProcessError};
+use super::{bookings, Ctx, PResult, ProcessError};
 use crate::outbox;
 use chrono::Utc;
 use domain::coupon::CouponStatus;
@@ -194,15 +194,24 @@ pub async fn finalize_paid(ctx: &Ctx, order_no: &str, r: &PaymentResult) -> PRes
         .execute(&mut *tx)
         .await?;
 
+    // 예약: booking 상태 + outbox booking.create (BR-83). 쿠폰에는 나머지 금액을 배분한다 (BR-89)
+    let booking_total = bookings::booking_total(&mut tx, order.id).await?;
+    let booked = bookings::on_paid(&mut tx, order.id).await?;
+
     // 쿠폰 행: 선물은 받는 분마다 1장, 나에게는 수량만큼 구매자에게
-    let item: (Uuid, Uuid, i64, i32, String, Option<String>, String, i32) = sqlx::query_as(
+    let item: Option<(Uuid, Uuid, i64, i32, String, Option<String>, String, i32)> = sqlx::query_as(
         "SELECT oi.id, oi.product_id, oi.unit_price, oi.quantity, p.source, v.code, p.delivery_mode, oi.valid_days
          FROM order_items oi JOIN products p ON p.id = oi.product_id LEFT JOIN vendors v ON v.id = p.vendor_id
          WHERE oi.order_id = $1 AND oi.item_type = 'coupon'",
     )
     .bind(order.id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(item) = item else {
+        tx.commit().await?;
+        tracing::info!(order_no, bookings = booked, "결제 확정");
+        return Ok(true);
+    };
     let (item_id, product_id, unit_price, quantity, source, vendor_code, delivery_mode, valid_days) =
         item;
     let recipients: Vec<(Uuid,)> =
@@ -215,7 +224,10 @@ pub async fn finalize_paid(ctx: &Ctx, order_no: &str, r: &PaymentResult) -> PRes
     } else {
         vec![recipients[0].0; quantity as usize]
     };
-    let paid = domain::money::allocate(order.total, &vec![unit_price; targets.len()]);
+    let paid = domain::money::allocate(
+        order.total - booking_total,
+        &vec![unit_price; targets.len()],
+    );
     let issuer_key = match (&*source, vendor_code) {
         ("vendor", Some(code)) => format!("vendor:{code}"),
         _ => "direct".to_string(),
@@ -261,7 +273,12 @@ pub async fn finalize_paid(ctx: &Ctx, order_no: &str, r: &PaymentResult) -> PRes
         .await?;
     }
     tx.commit().await?;
-    tracing::info!(order_no, coupons = targets.len(), "결제 확정");
+    tracing::info!(
+        order_no,
+        coupons = targets.len(),
+        bookings = booked,
+        "결제 확정"
+    );
     Ok(true)
 }
 
@@ -289,6 +306,7 @@ pub async fn mark_failed(ctx: &Ctx, order_no: &str, reason: &str) -> PResult<()>
 }
 
 async fn restore_stock(tx: &mut Transaction<'_, Postgres>, order_id: Uuid) -> PResult<()> {
+    bookings::expire_unpaid(tx, order_id).await?;
     sqlx::query(
         "UPDATE products p SET stock = p.stock + oi.quantity
          FROM order_items oi WHERE oi.order_id = $1 AND oi.product_id = p.id AND p.source = 'direct'",

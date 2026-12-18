@@ -111,26 +111,61 @@ pub async fn enqueue_order_notice(
     Ok(())
 }
 
-/// M-08 환불 완료 → 구매자
+/// 환불 완료 → 구매자. 예약 실패는 M-13, 예약 취소는 M-14, 나머지는 M-08
 pub async fn enqueue_refund_notice(
     tx: &mut Transaction<'_, Postgres>,
     _ctx: &Ctx,
     refund_id: Uuid,
 ) -> PResult<()> {
-    let (order_id, coupon_id): (Uuid, Option<Uuid>) =
-        sqlx::query_as("SELECT order_id, coupon_id FROM refunds WHERE id = $1")
+    let (order_id, coupon_id, booking_id, kind): (Uuid, Option<Uuid>, Option<Uuid>, String) =
+        sqlx::query_as("SELECT order_id, coupon_id, booking_id, kind FROM refunds WHERE id = $1")
             .bind(refund_id)
             .fetch_one(&mut **tx)
             .await?;
+    let template = match kind.as_str() {
+        "booking_failed" => "M-13",
+        "booking_cancel" => "M-14",
+        _ => "M-08",
+    };
+    let mut vars = serde_json::json!({ "refundId": refund_id });
+    if let Some(b) = booking_id {
+        vars["bookingId"] = serde_json::json!(b);
+    }
     insert(
         tx,
-        "M-08",
+        template,
         coupon_id,
         order_id,
         "SELECT buyer_phone_enc AS enc, buyer_phone_masked AS masked FROM orders WHERE id = $5",
         order_id,
-        serde_json::json!({ "refundId": refund_id }),
-        &format!("M-08:{refund_id}:1"),
+        vars,
+        &format!("{template}:{refund_id}:1"),
+    )
+    .await?;
+    Ok(())
+}
+
+/// 예약 안내 → 구매자 (M-12 확정, M-16 공급사 사정 취소). 변수에는 예약 ID만 남긴다
+pub async fn enqueue_booking_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    _ctx: &Ctx,
+    booking_id: Uuid,
+    template: &str,
+    round: i32,
+) -> PResult<()> {
+    let (order_id,): (Uuid,) = sqlx::query_as("SELECT order_id FROM bookings WHERE id = $1")
+        .bind(booking_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    insert(
+        tx,
+        template,
+        None,
+        order_id,
+        "SELECT buyer_phone_enc AS enc, buyer_phone_masked AS masked FROM orders WHERE id = $5",
+        order_id,
+        serde_json::json!({ "bookingId": booking_id }),
+        &format!("{template}:{booking_id}:{round}"),
     )
     .await?;
     Ok(())
@@ -161,7 +196,7 @@ async fn build_vars(ctx: &Ctx, n: &NotificationRow) -> PResult<HashMap<&'static 
                 "SELECT o.order_no, o.buyer_name, oi.product_name,
                         (SELECT count(*) FROM order_recipients WHERE order_id = o.id), mc.sender_name, mc.message
                  FROM orders o JOIN order_items oi ON oi.order_id = o.id LEFT JOIN message_cards mc ON mc.order_id = o.id
-                 WHERE o.id = $1 LIMIT 1",
+                 WHERE o.id = $1 ORDER BY oi.item_type <> 'coupon', oi.id LIMIT 1",
             )
             .bind(order_id)
             .fetch_one(&ctx.pool)
@@ -223,6 +258,25 @@ async fn build_vars(ctx: &Ctx, n: &NotificationRow) -> PResult<HashMap<&'static 
             .fetch_one(&ctx.pool)
             .await?;
         v.insert("amount", format!("{}원", group_digits(amount)));
+    }
+    if let Some(booking_id) = n
+        .variables
+        .get("bookingId")
+        .and_then(|x| x.as_str())
+        .and_then(|s| Uuid::parse_str(s).ok())
+    {
+        let (no, item, option, start, end, amount): (String, String, String, chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>, i64) =
+            sqlx::query_as("SELECT booking_no, item_name, option_name, start_at, end_at, amount FROM bookings WHERE id = $1")
+                .bind(booking_id)
+                .fetch_one(&ctx.pool)
+                .await?;
+        v.insert("booking_no", no);
+        v.insert("item", item.clone());
+        v.insert("option", option);
+        v.insert("period", super::bookings::period_text(start, end));
+        v.insert("product", item);
+        v.entry("amount")
+            .or_insert_with(|| format!("{}원", group_digits(amount)));
     }
     Ok(v)
 }

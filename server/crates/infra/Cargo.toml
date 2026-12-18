@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+utoipa.workspace = true
 domain.workspace = true
 integrations.workspace = true
 anyhow.workspace = true

@@ -1,6 +1,7 @@
 //! outbox 소비자 + 스케줄러 (03-architecture §2). 처리 함수는 `infra::process`에 있다.
 use anyhow::Context;
-use infra::process::{jobs, payments, Settings};
+use chrono::Timelike;
+use infra::process::{bookings, jobs, payments, Settings};
 use infra::{crypto::Crypto, outbox, Ctx};
 use integrations::Integrations;
 use sqlx::PgPool;
@@ -37,6 +38,9 @@ where
 const LOCK_RECLAIM: i64 = 0x0b0c_0001;
 const LOCK_PAYMENTS_RECOVER: i64 = 0x0b0c_0002;
 const LOCK_ORDERS_EXPIRE: i64 = 0x0b0c_0003;
+const LOCK_BOOKINGS_WATCH: i64 = 0x0b0c_0004;
+const LOCK_BOOKINGS_COMPLETE: i64 = 0x0b0c_0005;
+const LOCK_BOOKINGS_RECONCILE: i64 = 0x0b0c_0006;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -68,6 +72,7 @@ async fn main() -> anyhow::Result<()> {
 
     let mut poll = tokio::time::interval(Duration::from_millis(500));
     let mut every_minute = tokio::time::interval(Duration::from_secs(60));
+    let mut last_reconcile: Option<chrono::NaiveDate> = None;
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
@@ -86,6 +91,26 @@ async fn main() -> anyhow::Result<()> {
                     if n > 0 { tracing::info!(n, "expired unpaid orders"); }
                     Ok(())
                 }).await;
+                with_lock(&pool, LOCK_BOOKINGS_WATCH, "bookings.watch_pending", || async {
+                    let r = bookings::watch_pending(&ctx).await?;
+                    if r != Default::default() { tracing::info!(?r, "booking watch"); }
+                    Ok(())
+                }).await;
+                with_lock(&pool, LOCK_BOOKINGS_COMPLETE, "bookings.complete", || async {
+                    let n = bookings::complete_finished(&ctx).await?;
+                    if n > 0 { tracing::info!(n, "bookings completed"); }
+                    Ok(())
+                }).await;
+                // 매일 04:30 KST 공급사 대사 (S12)
+                let now = domain::time::to_kst(chrono::Utc::now());
+                if now.hour() == 4 && now.minute() >= 30 && last_reconcile != Some(now.date_naive()) {
+                    last_reconcile = Some(now.date_naive());
+                    with_lock(&pool, LOCK_BOOKINGS_RECONCILE, "bookings.reconcile", || async {
+                        let n = bookings::reconcile(&ctx).await?;
+                        tracing::info!(n, "supplier reconcile");
+                        Ok(())
+                    }).await;
+                }
             }
             _ = poll.tick() => {
                 if let Err(e) = jobs::run_ready(&ctx, 50).await {

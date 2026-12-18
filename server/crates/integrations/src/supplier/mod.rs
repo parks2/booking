@@ -1,9 +1,9 @@
 //! 숙소·렌터카 공급사 (07-booking.md §3 BookingSupplier). 1단계 시작은 mock만 있다.
 //! ONDA·렌터카 어댑터는 계약·연동 심사 후 이 trait을 구현한다. 직접 계약 숙소(`DirectSupplier`)는
-//! 우리 DB 재고를 쓰므로 외부 연동이 아니라 infra에서 같은 trait을 구현한다.
+//! 우리 DB 재고를 쓰고 재고 차감과 예약 상태를 한 트랜잭션으로 바꿔야 해서 infra `process::direct`가 같은 흐름(검색·견적·예약·취소)을 맡는다.
 mod mock;
 
-pub use mock::MockSupplier;
+pub use mock::{MockSupplier, SupplierFault};
 
 use crate::{AdapterInfo, Result};
 use async_trait::async_trait;
@@ -93,6 +93,15 @@ pub struct SupplierBooking {
     pub status: SupplierBookingStatus,
 }
 
+/// 공급사 웹훅에서 꺼낸 이벤트. 내용은 믿지 않고 `find_by_ref`로 다시 확인한다 (07 §5 웹훅)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebhookEvent {
+    /// 중복 제거 키 (`supplier_webhook_events.event_key`)
+    pub event_key: String,
+    /// 우리 예약 ID (공급사에 멱등키로 보낸 값)
+    pub booking_id: String,
+}
+
 #[async_trait]
 pub trait BookingSupplier: Send + Sync {
     fn info(&self) -> AdapterInfo;
@@ -105,4 +114,12 @@ pub trait BookingSupplier: Send + Sync {
     /// 예약 요청 타임아웃 뒤 우리 멱등키로 찾기
     async fn find_by_ref(&self, booking_id: &str) -> Result<Option<SupplierBooking>>;
     async fn cancel(&self, supplier_ref: &str) -> Result<SupplierBooking>;
+    /// 웹훅 서명 검증과 해석. 웹훅이 없는 공급사는 기본 구현(지원 안 함)을 쓰고 매일 대사로 찾는다
+    fn parse_webhook(
+        &self,
+        _headers: &[(String, String)],
+        _body: &[u8],
+    ) -> Result<Option<WebhookEvent>> {
+        Ok(None)
+    }
 }

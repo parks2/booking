@@ -1,6 +1,8 @@
 //! 업무 처리 흐름. api(요청)와 worker(outbox·스케줄)가 같은 함수를 쓴다.
 pub mod auth;
+pub mod bookings;
 pub mod coupons;
+pub mod direct;
 pub mod jobs;
 pub mod notifications;
 pub mod orders;
@@ -19,6 +21,8 @@ pub struct Settings {
     pub shop_base_url: String,
     /// 결제 기한 (BR-04)
     pub payment_window_minutes: i64,
+    /// 항공 제휴처 검색 주소 (BR-95)
+    pub flight_affiliate_url: String,
 }
 
 impl Default for Settings {
@@ -27,6 +31,7 @@ impl Default for Settings {
             service_name: "여기선물".into(),
             shop_base_url: "http://localhost:5173".into(),
             payment_window_minutes: 30,
+            flight_affiliate_url: "https://flights.example.com/search".into(),
         }
     }
 }
@@ -38,6 +43,8 @@ impl Settings {
             service_name: std::env::var("SERVICE_NAME").unwrap_or(d.service_name),
             shop_base_url: std::env::var("SHOP_BASE_URL").unwrap_or(d.shop_base_url),
             payment_window_minutes: d.payment_window_minutes,
+            flight_affiliate_url: std::env::var("FLIGHT_AFFILIATE_URL")
+                .unwrap_or(d.flight_affiliate_url),
         }
     }
 }
@@ -49,6 +56,8 @@ pub struct Ctx {
     pub crypto: Arc<Crypto>,
     pub ext: Integrations,
     pub settings: Arc<Settings>,
+    /// 공급사 검색 결과 캐시 (BR-80, 5분)
+    pub search_cache: Arc<bookings::SearchCache>,
 }
 
 impl Ctx {
@@ -58,6 +67,7 @@ impl Ctx {
             crypto: Arc::new(crypto),
             ext,
             settings: Arc::new(settings),
+            search_cache: Arc::default(),
         }
     }
 }

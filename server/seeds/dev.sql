@@ -66,11 +66,37 @@ INSERT INTO terms (id, kind, version, required, body_url, body_sha256, effective
   ('01940000-0000-7000-8006-000000000001', 'service', 'dev-1', true,  '/terms/service-dev-1',  'dev', '2026-01-01'),
   ('01940000-0000-7000-8006-000000000002', 'privacy', 'dev-1', true,  '/terms/privacy-dev-1',  'dev', '2026-01-01'),
   ('01940000-0000-7000-8006-000000000003', 'refund',  'dev-1', true,  '/terms/refund-dev-1',   'dev', '2026-01-01'),
-  ('01940000-0000-7000-8006-000000000004', 'marketing', 'dev-1', false, '/terms/marketing-dev-1', 'dev', '2026-01-01')
+  ('01940000-0000-7000-8006-000000000004', 'marketing', 'dev-1', false, '/terms/marketing-dev-1', 'dev', '2026-01-01'),
+  ('01940000-0000-7000-8006-000000000005', 'travel_terms', 'dev-1', true, '/terms/travel-dev-1', 'dev', '2026-01-01'),
+  ('01940000-0000-7000-8006-000000000006', 'privacy_third_party', 'dev-1', true, '/terms/privacy-third-party-dev-1', 'dev', '2026-01-01')
 ON CONFLICT (id) DO NOTHING;
 
+-- 예약 공급사 (07-booking.md). mock_stay·mock_car는 integrations의 mock 어댑터, direct_sokcho는 직접 계약 숙소 (08-partner-admin.md)
+INSERT INTO merchants (id, name, business_no, region_id, address, commission_bps) VALUES
+  ('01940000-0000-7000-8003-000000000003', '속초 파도소리 스테이', '000-00-00003', '01940000-0000-7000-8001-000000000001', '강원 속초시 영랑해안길 3', 1000)
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO suppliers (id, code, name, kind, mode, merchant_id, supports_hold, instant_confirm) VALUES
+  ('01940000-0000-7000-8007-000000000001', 'mock_stay',    '목 숙소 공급사 (개발용)',   'stay', 'api',    NULL, false, true),
+  ('01940000-0000-7000-8007-000000000002', 'mock_car',     '목 렌터카 공급사 (개발용)', 'car',  'api',    NULL, false, false),
+  ('01940000-0000-7000-8007-000000000003', 'direct_sokcho', '속초 파도소리 스테이',     'stay', 'direct', '01940000-0000-7000-8003-000000000003', false, true)
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO room_types (id, supplier_id, name, base_guests, max_guests, check_in_time, check_out_time, cancel_policy, confirm_mode, approval_minutes) VALUES
+  ('01940000-0000-7000-8008-000000000001', '01940000-0000-7000-8007-000000000003', '오션 디럭스 더블', 2, 2, '15:00', '11:00',
+   '[{"until_days_before":3,"refund_bps":10000},{"until_days_before":1,"refund_bps":5000}]', 'instant', NULL),
+  ('01940000-0000-7000-8008-000000000002', '01940000-0000-7000-8007-000000000003', '독채 펜션', 2, 4, '16:00', '11:00',
+   '[{"until_days_before":5,"refund_bps":10000},{"until_days_before":2,"refund_bps":3000}]', 'approval', 30)
+ON CONFLICT (id) DO NOTHING;
+-- 오늘부터 180일 요금·재고 (객실 3개)
+INSERT INTO room_rates (room_type_id, stay_date, price, allotment, updated_by_type)
+SELECT rt.id, d::date, CASE WHEN rt.name = '독채 펜션' THEN 180000 ELSE 98000 END
+                       + CASE WHEN extract(isodow FROM d) IN (5, 6) THEN 30000 ELSE 0 END,
+       3, 'admin'
+FROM room_types rt CROSS JOIN generate_series(current_date, current_date + 180, interval '1 day') d
+WHERE rt.supplier_id = '01940000-0000-7000-8007-000000000003'
+ON CONFLICT DO NOTHING;
+
 -- 메시지 템플릿 (개발용 문구, 법률 검토 전). 변수는 발송 시점에 조립: {service} {sender} {card} {product} {short_name}
--- {code} {code_fmt} {until} {until_full} {place} {link} {order_no} {count} {amount}
+-- {code} {code_fmt} {until} {until_full} {place} {link} {order_no} {count} {amount} · 예약: {booking_no} {item} {option} {period}
 INSERT INTO message_templates (code, version, channel, kakao_template_id, body, fallback_body, approved_by_legal_at) VALUES
   ('M-01-link', 1, 'alimtalk', 'DEV_M01_LINK',
    E'{sender}님이 선물을 보냈어요.\n{card}\n\n{product}\n쿠폰번호 {code_fmt}\n유효기간 ~{until_full}\n\n아래 [쿠폰 보기]를 눌러 매장에서 보여 주세요.',
@@ -93,7 +119,15 @@ INSERT INTO message_templates (code, version, channel, kakao_template_id, body, 
   ('M-03', 1, 'sms', NULL,
    E'[{service}] {product} 선물을 {count}명에게 보냈어요.\n주문번호 {order_no}', '', now()),
   ('M-08', 1, 'sms', NULL,
-   E'[{service}] {product} {amount} 환불이 완료됐어요. 카드사에 따라 영업일 3~5일 걸려요.\n주문번호 {order_no}', '', now())
+   E'[{service}] {product} {amount} 환불이 완료됐어요. 카드사에 따라 영업일 3~5일 걸려요.\n주문번호 {order_no}', '', now()),
+  ('M-12', 1, 'sms', NULL,
+   E'[{service}] 예약이 확정됐어요.\n{item} {option}\n{period}\n예약번호 {booking_no}', '', now()),
+  ('M-13', 1, 'sms', NULL,
+   E'[{service}] 죄송해요. {item} 예약이 확정되지 않아 {amount} 전액 환불했어요. 카드사에 따라 영업일 3~5일 걸려요.\n예약번호 {booking_no}', '', now()),
+  ('M-14', 1, 'sms', NULL,
+   E'[{service}] {item} 예약 취소가 완료됐어요. 환불 {amount}\n예약번호 {booking_no}', '', now()),
+  ('M-16', 1, 'sms', NULL,
+   E'[{service}] 숙소 사정으로 {item} 예약({period})이 취소됐어요. 결제 금액은 전액 환불해 드려요. 비슷한 숙소를 찾아 드릴게요.\n예약번호 {booking_no}', '', now())
 ON CONFLICT (code) DO NOTHING;
 
 COMMIT;

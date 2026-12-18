@@ -99,6 +99,247 @@
         }
       }
     },
+    "/api/v1/booking-quotes": {
+      "post": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "create_quote",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SOLD_OUT · SUPPLIER_PAUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bookings/{bookingNo}": {
+      "get": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "get_booking",
+        "parameters": [
+          {
+            "name": "bookingNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/bookings/{bookingNo}/cancel": {
+      "post": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "bookingNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelAccepted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_CANCELLABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/bookings/{bookingNo}/cancel-preview": {
+      "get": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "cancel_preview",
+        "parameters": [
+          {
+            "name": "bookingNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/cars": {
+      "get": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "cars",
+        "parameters": [
+          {
+            "name": "region",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pickupAt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "returnAt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/categories": {
       "get": {
         "tags": [
@@ -150,6 +391,74 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/flights/handoff": {
+      "get": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "flight_handoff",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "출발 공항 (IATA, 예: GMP)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "도착 공항 (예: CJU)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "adults",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightHandoff"
+                }
+              }
+            }
+          },
+          "400": {
             "description": "",
             "content": {
               "application/json": {
@@ -269,7 +578,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/OrderView"
                 }
               }
             }
@@ -482,6 +791,74 @@
         }
       }
     },
+    "/api/v1/stays": {
+      "get": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "stays",
+        "parameters": [
+          {
+            "name": "region",
+            "in": "query",
+            "description": "지역 코드 (gangwon, jeju …)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "checkIn",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "checkOut",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "adults",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/terms/current": {
       "get": {
         "tags": [
@@ -504,10 +881,219 @@
           }
         }
       }
+    },
+    "/api/v1/webhooks/suppliers/{code}": {
+      "post": {
+        "tags": [
+          "booking"
+        ],
+        "operationId": "supplier_webhook",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "공급사 원문",
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "BookingSummary": {
+        "type": "object",
+        "required": [
+          "bookingNo",
+          "kind",
+          "status",
+          "itemName",
+          "optionName",
+          "startAt",
+          "endAt",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bookingNo": {
+            "type": "string"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "freeCancelUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "optionName": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "BookingView": {
+        "type": "object",
+        "required": [
+          "bookingNo",
+          "orderNo",
+          "kind",
+          "status",
+          "displayStatus",
+          "itemName",
+          "optionName",
+          "startAt",
+          "endAt",
+          "guests",
+          "amount",
+          "cancelPolicy",
+          "guestPhoneMasked",
+          "actions",
+          "serverTime"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "cancel 등 지금 할 수 있는 동작"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "approvalDueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "bookingNo": {
+            "type": "string"
+          },
+          "cancelPolicy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRuleView"
+            }
+          },
+          "displayStatus": {
+            "type": "string",
+            "description": "화면 문구용: confirming(결제 후 확정 중) · awaiting_approval · confirmed · cancelling · cancelled · failed · completed"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "freeCancelUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "guestName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guestPhoneMasked": {
+            "type": "string"
+          },
+          "guests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "optionName": {
+            "type": "string"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "supplierRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BuyerIn": {
         "type": "object",
         "required": [
@@ -520,6 +1106,93 @@
           },
           "phone": {
             "type": "string"
+          }
+        }
+      },
+      "CancelAccepted": {
+        "type": "object",
+        "required": [
+          "refundId",
+          "refundAmount",
+          "status"
+        ],
+        "properties": {
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "CancelPreview": {
+        "type": "object",
+        "required": [
+          "bookingNo",
+          "cancellable",
+          "refundRateBps",
+          "refundAmount",
+          "amount",
+          "method",
+          "expectedBy"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bookingNo": {
+            "type": "string"
+          },
+          "cancellable": {
+            "type": "boolean"
+          },
+          "disabledReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expectedBy": {
+            "type": "string"
+          },
+          "freeCancelUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "method": {
+            "type": "string",
+            "description": "pg_cancel (예약은 카드 취소만)"
+          },
+          "refundAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundRateBps": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CarList": {
+        "type": "object",
+        "required": [
+          "cars"
+        ],
+        "properties": {
+          "cars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferView"
+            }
           }
         }
       },
@@ -691,6 +1364,60 @@
           }
         }
       },
+      "DriverIn": {
+        "type": "object",
+        "required": [
+          "name",
+          "birthYear"
+        ],
+        "properties": {
+          "birthYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "FlightHandoff": {
+        "type": "object",
+        "required": [
+          "url",
+          "notice"
+        ],
+        "properties": {
+          "notice": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "GuestIn": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Home": {
         "type": "object",
         "required": [
@@ -746,19 +1473,192 @@
           }
         }
       },
-      "OrderItemInput": {
+      "OfferView": {
         "type": "object",
         "required": [
-          "productId"
+          "offerId",
+          "supplier",
+          "kind",
+          "itemName",
+          "optionName",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "세금·수수료 포함 총액 (BR-81)"
+          },
+          "freeCancelUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "offerId": {
+            "type": "string",
+            "description": "`{공급사 코드}:{공급사 상품 식별자}` — 견적 요청에 그대로 보낸다"
+          },
+          "optionName": {
+            "type": "string"
+          },
+          "supplier": {
+            "type": "string"
+          }
+        }
+      },
+      "OrderItemInput": {
+        "type": "object",
+        "description": "주문 품목. `type`: coupon(기본) · stay · car (BR-89 혼합 가능)",
+        "properties": {
+          "driver": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DriverIn",
+                "description": "car: 운전자"
+              }
+            ]
+          },
+          "guest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GuestIn",
+                "description": "stay: 투숙객 (전화번호가 없으면 구매자 번호)"
+              }
+            ]
+          },
+          "productId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "coupon"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "coupon"
+          },
+          "quoteId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "stay·car: POST /booking-quotes 결과"
+          },
+          "type": {
+            "type": "string",
+            "example": "coupon"
+          }
+        }
+      },
+      "OrderItemView": {
+        "type": "object",
+        "required": [
+          "productName",
+          "unitPrice",
+          "quantity"
         ],
         "properties": {
           "productId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
           },
           "quantity": {
             "type": "integer",
             "format": "int32"
+          },
+          "unitPrice": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OrderView": {
+        "type": "object",
+        "description": "주문 상세 (GET /orders/{orderNo})",
+        "required": [
+          "orderNo",
+          "status",
+          "purpose",
+          "total",
+          "refundedTotal",
+          "paymentDueAt",
+          "items",
+          "recipients",
+          "bookings",
+          "serverTime"
+        ],
+        "properties": {
+          "bookings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingSummary"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItemView"
+            }
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "paymentDueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paymentStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipientView"
+            }
+          },
+          "refundedTotal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -797,6 +1697,24 @@
           "verificationId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "PolicyRuleView": {
+        "type": "object",
+        "description": "취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불",
+        "required": [
+          "until",
+          "refundBps"
+        ],
+        "properties": {
+          "refundBps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -993,6 +1911,146 @@
           }
         }
       },
+      "QuoteRequest": {
+        "type": "object",
+        "required": [
+          "offerId"
+        ],
+        "properties": {
+          "adults": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "checkIn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "숙소"
+          },
+          "checkOut": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "expectedAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "검색 때 본 금액 → 바뀌었으면 changed=true (BR-82)"
+          },
+          "offerId": {
+            "type": "string",
+            "description": "검색 결과의 offerId"
+          },
+          "pickupAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "렌터카"
+          },
+          "returnAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "QuoteView": {
+        "type": "object",
+        "required": [
+          "quoteId",
+          "kind",
+          "itemName",
+          "optionName",
+          "startAt",
+          "endAt",
+          "guests",
+          "amount",
+          "changed",
+          "cancelPolicy",
+          "expiresAt",
+          "conditions"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelPolicy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRuleView"
+            }
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "검색 때와 금액이 다르면 true → 결제 화면에서 다시 동의 (BR-82)"
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "결제 전에 보여 주고 동의받을 조건 (렌터카 운전자 조건 BR-91)"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "freeCancelUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "guests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "optionName": {
+            "type": "string"
+          },
+          "previousAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RecipientIn": {
         "type": "object",
         "required": [
@@ -1007,6 +2065,89 @@
           },
           "phone": {
             "type": "string"
+          }
+        }
+      },
+      "RecipientView": {
+        "type": "object",
+        "required": [
+          "recipientMasked",
+          "delivery"
+        ],
+        "properties": {
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "couponId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "couponStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery": {
+            "type": "string",
+            "description": "pending | accepted | delivered | failed"
+          },
+          "recipientMasked": {
+            "type": "string"
+          }
+        }
+      },
+      "StayGroup": {
+        "type": "object",
+        "required": [
+          "supplier",
+          "name",
+          "minAmount",
+          "offers"
+        ],
+        "properties": {
+          "freeCancelUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "minAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferView"
+            }
+          },
+          "supplier": {
+            "type": "string"
+          }
+        }
+      },
+      "StayList": {
+        "type": "object",
+        "required": [
+          "stays"
+        ],
+        "properties": {
+          "stays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StayGroup"
+            }
           }
         }
       },
@@ -1112,6 +2253,10 @@
     {
       "name": "orders",
       "description": "주문·결제"
+    },
+    {
+      "name": "booking",
+      "description": "숙소·렌터카 예약, 항공 연결"
     }
   ]
 }

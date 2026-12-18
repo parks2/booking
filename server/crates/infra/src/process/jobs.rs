@@ -1,14 +1,16 @@
 //! outbox 토픽 → 처리 함수 연결과 실행 (worker와 테스트가 같이 쓴다)
-use super::{coupons, notifications, refunds, Ctx, ProcessError};
+use super::{bookings, coupons, notifications, refunds, Ctx, ProcessError};
 use crate::outbox::{self, FailOutcome, Job};
 use domain::outbox::Topic;
 use uuid::Uuid;
 
-/// 지금 처리기가 있는 토픽. 나머지(vendor.cancel, vendor.extend, booking.create, supplier.cancel)는 해당 스프린트에서 추가
+/// 지금 처리기가 있는 토픽. 나머지(vendor.cancel, vendor.extend)는 쿠폰 환불·연장 구간에서 추가
 pub const HANDLED: &[Topic] = &[
     Topic::CouponIssue,
     Topic::NotificationSend,
     Topic::PaymentCancel,
+    Topic::BookingCreate,
+    Topic::SupplierCancel,
 ];
 
 pub fn handled_topic_names() -> Vec<&'static str> {
@@ -30,6 +32,10 @@ async fn handle(ctx: &Ctx, job: &Job) -> Result<(), ProcessError> {
             notifications::send(ctx, id_of(job, "notificationId")?).await
         }
         Some(Topic::PaymentCancel) => refunds::pg_cancel(ctx, id_of(job, "refundId")?).await,
+        Some(Topic::BookingCreate) => bookings::create(ctx, id_of(job, "bookingId")?).await,
+        Some(Topic::SupplierCancel) => {
+            bookings::supplier_cancel(ctx, id_of(job, "refundId")?).await
+        }
         _ => Err(ProcessError::Other(anyhow::anyhow!(
             "처리기 없음: {}",
             job.topic
@@ -48,6 +54,12 @@ async fn on_dead(ctx: &Ctx, job: &Job, error: &str) -> Result<(), ProcessError> 
         }
         Some(Topic::PaymentCancel) => {
             refunds::on_cancel_dead(ctx, id_of(job, "refundId")?, error).await
+        }
+        Some(Topic::BookingCreate) => {
+            bookings::on_create_dead(ctx, id_of(job, "bookingId")?, error).await
+        }
+        Some(Topic::SupplierCancel) => {
+            bookings::on_supplier_cancel_dead(ctx, id_of(job, "refundId")?, error).await
         }
         _ => Ok(()),
     }

@@ -1,5 +1,6 @@
 //! shop·가맹점·어드민 HTTP API (axum). 라우터를 라이브러리로 두어 통합 테스트에서 그대로 쓴다.
 pub mod auth;
+pub mod booking;
 pub mod catalog;
 pub mod commerce;
 pub mod error;
@@ -75,7 +76,21 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/auth/otp/verify", post(commerce::verify_otp))
         .route("/orders", post(commerce::create_order))
         .route("/orders/{order_no}", get(commerce::get_order))
-        .route("/payments/toss/confirm", post(commerce::confirm_payment));
+        .route("/payments/toss/confirm", post(commerce::confirm_payment))
+        .route("/stays", get(booking::stays))
+        .route("/cars", get(booking::cars))
+        .route("/booking-quotes", post(booking::create_quote))
+        .route("/bookings/{booking_no}", get(booking::get_booking))
+        .route(
+            "/bookings/{booking_no}/cancel-preview",
+            get(booking::cancel_preview),
+        )
+        .route("/bookings/{booking_no}/cancel", post(booking::cancel))
+        .route(
+            "/webhooks/suppliers/{code}",
+            post(booking::supplier_webhook),
+        )
+        .route("/flights/handoff", get(booking::flight_handoff));
 
     Router::new()
         .route("/healthz", get(healthz))

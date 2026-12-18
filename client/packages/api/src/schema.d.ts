@@ -36,6 +36,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/booking-quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_quote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bookings/{bookingNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_booking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bookings/{bookingNo}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bookings/{bookingNo}/cancel-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["cancel_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["cars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -60,6 +140,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["curation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/flights/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["flight_handoff"];
         put?: never;
         post?: never;
         delete?: never;
@@ -164,6 +260,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["stays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/terms/current": {
         parameters: {
             query?: never;
@@ -180,13 +292,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks/suppliers/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["supplier_webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        BookingSummary: {
+            /** Format: int64 */
+            amount: number;
+            bookingNo: string;
+            /** Format: date-time */
+            endAt: string;
+            /** Format: date-time */
+            freeCancelUntil?: string | null;
+            itemName: string;
+            kind: string;
+            optionName: string;
+            /** Format: date-time */
+            startAt: string;
+            status: string;
+        };
+        BookingView: {
+            /** @description cancel 등 지금 할 수 있는 동작 */
+            actions: string[];
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            approvalDueAt?: string | null;
+            bookingNo: string;
+            cancelPolicy: components["schemas"]["PolicyRuleView"][];
+            /** @description 화면 문구용: confirming(결제 후 확정 중) · awaiting_approval · confirmed · cancelling · cancelled · failed · completed */
+            displayStatus: string;
+            /** Format: date-time */
+            endAt: string;
+            /** Format: date-time */
+            freeCancelUntil?: string | null;
+            guestName?: string | null;
+            guestPhoneMasked: string;
+            /** Format: int32 */
+            guests: number;
+            itemName: string;
+            kind: string;
+            optionName: string;
+            orderNo: string;
+            /** Format: date-time */
+            serverTime: string;
+            /** Format: date-time */
+            startAt: string;
+            status: string;
+            supplierRef?: string | null;
+        };
         BuyerIn: {
             name: string;
             phone: string;
+        };
+        CancelAccepted: {
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: uuid */
+            refundId: string;
+            status: string;
+        };
+        CancelPreview: {
+            /** Format: int64 */
+            amount: number;
+            bookingNo: string;
+            cancellable: boolean;
+            disabledReason?: string | null;
+            expectedBy: string;
+            /** Format: date-time */
+            freeCancelUntil?: string | null;
+            /** @description pg_cancel (예약은 카드 취소만) */
+            method: string;
+            /** Format: int64 */
+            refundAmount: number;
+            /** Format: int32 */
+            refundRateBps: number;
+        };
+        CarList: {
+            cars: components["schemas"]["OfferView"][];
         };
         Category: {
             code: string;
@@ -236,6 +435,20 @@ export interface components {
             items: components["schemas"]["ProductCard"][];
             title: string;
         };
+        DriverIn: {
+            /** Format: int32 */
+            birthYear: number;
+            name: string;
+            phone?: string | null;
+        };
+        FlightHandoff: {
+            notice: string;
+            url: string;
+        };
+        GuestIn: {
+            name: string;
+            phone?: string | null;
+        };
         Home: {
             categories: components["schemas"]["Category"][];
             curations: components["schemas"]["Curation"][];
@@ -249,11 +462,69 @@ export interface components {
             senderName: string;
             templateCode: string;
         };
+        OfferView: {
+            /**
+             * Format: int64
+             * @description 세금·수수료 포함 총액 (BR-81)
+             */
+            amount: number;
+            /** Format: date-time */
+            freeCancelUntil?: string | null;
+            itemName: string;
+            kind: string;
+            /** @description `{공급사 코드}:{공급사 상품 식별자}` — 견적 요청에 그대로 보낸다 */
+            offerId: string;
+            optionName: string;
+            supplier: string;
+        };
+        /** @description 주문 품목. `type`: coupon(기본) · stay · car (BR-89 혼합 가능) */
         OrderItemInput: {
-            /** Format: uuid */
-            productId: string;
-            /** Format: int32 */
+            driver?: null | components["schemas"]["DriverIn"];
+            guest?: null | components["schemas"]["GuestIn"];
+            /**
+             * Format: uuid
+             * @description coupon
+             */
+            productId?: string | null;
+            /**
+             * Format: int32
+             * @description coupon
+             */
             quantity?: number;
+            /**
+             * Format: uuid
+             * @description stay·car: POST /booking-quotes 결과
+             */
+            quoteId?: string | null;
+            /** @example coupon */
+            type?: string;
+        };
+        OrderItemView: {
+            /** Format: uuid */
+            productId?: string | null;
+            productName: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: int64 */
+            unitPrice: number;
+        };
+        /** @description 주문 상세 (GET /orders/{orderNo}) */
+        OrderView: {
+            bookings: components["schemas"]["BookingSummary"][];
+            items: components["schemas"]["OrderItemView"][];
+            orderNo: string;
+            /** Format: date-time */
+            paymentDueAt: string;
+            paymentStatus?: string | null;
+            purpose: string;
+            recipients: components["schemas"]["RecipientView"][];
+            /** Format: int64 */
+            refundedTotal: number;
+            /** Format: date-time */
+            serverTime: string;
+            status: string;
+            /** Format: int64 */
+            total: number;
         };
         OtpRequest: {
             phone: string;
@@ -267,6 +538,13 @@ export interface components {
             resendAfter: number;
             /** Format: uuid */
             verificationId: string;
+        };
+        /** @description 취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불 */
+        PolicyRuleView: {
+            /** Format: int32 */
+            refundBps: number;
+            /** Format: date-time */
+            until: string;
         };
         Problem: {
             code: string;
@@ -322,9 +600,81 @@ export interface components {
             items: components["schemas"]["ProductCard"][];
             nextCursor?: string | null;
         };
+        QuoteRequest: {
+            /** Format: int32 */
+            adults?: number | null;
+            /**
+             * Format: date
+             * @description 숙소
+             */
+            checkIn?: string | null;
+            /** Format: date */
+            checkOut?: string | null;
+            /**
+             * Format: int64
+             * @description 검색 때 본 금액 → 바뀌었으면 changed=true (BR-82)
+             */
+            expectedAmount?: number | null;
+            /** @description 검색 결과의 offerId */
+            offerId: string;
+            /**
+             * Format: date-time
+             * @description 렌터카
+             */
+            pickupAt?: string | null;
+            /** Format: date-time */
+            returnAt?: string | null;
+        };
+        QuoteView: {
+            /** Format: int64 */
+            amount: number;
+            cancelPolicy: components["schemas"]["PolicyRuleView"][];
+            /** @description 검색 때와 금액이 다르면 true → 결제 화면에서 다시 동의 (BR-82) */
+            changed: boolean;
+            /** @description 결제 전에 보여 주고 동의받을 조건 (렌터카 운전자 조건 BR-91) */
+            conditions: string[];
+            /** Format: date-time */
+            endAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            freeCancelUntil?: string | null;
+            /** Format: int32 */
+            guests: number;
+            itemName: string;
+            kind: string;
+            optionName: string;
+            /** Format: int64 */
+            previousAmount?: number | null;
+            /** Format: uuid */
+            quoteId: string;
+            /** Format: date-time */
+            startAt: string;
+        };
         RecipientIn: {
             name?: string | null;
             phone: string;
+        };
+        RecipientView: {
+            channel?: string | null;
+            /** Format: uuid */
+            couponId?: string | null;
+            couponStatus?: string | null;
+            /** @description pending | accepted | delivered | failed */
+            delivery: string;
+            recipientMasked: string;
+        };
+        StayGroup: {
+            /** Format: date-time */
+            freeCancelUntil?: string | null;
+            /** Format: int64 */
+            minAmount: number;
+            name: string;
+            offers: components["schemas"]["OfferView"][];
+            supplier: string;
+        };
+        StayList: {
+            stays: components["schemas"]["StayGroup"][];
         };
         Term: {
             bodyUrl: string;
@@ -430,6 +780,159 @@ export interface operations {
             };
         };
     };
+    create_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteView"];
+                };
+            };
+            /** @description SOLD_OUT · SUPPLIER_PAUSED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_booking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookingNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                bookingNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelAccepted"];
+                };
+            };
+            /** @description NOT_CANCELLABLE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancel_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookingNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelPreview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cars: {
+        parameters: {
+            query: {
+                region?: string;
+                pickupAt: string;
+                returnAt: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     categories: {
         parameters: {
             query?: never;
@@ -469,6 +972,40 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    flight_handoff: {
+        parameters: {
+            query: {
+                /** @description 출발 공항 (IATA, 예: GMP) */
+                from: string;
+                /** @description 도착 공항 (예: CJU) */
+                to: string;
+                date: string;
+                adults?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightHandoff"];
+                };
+            };
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -555,7 +1092,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["OrderView"];
                 };
             };
             404: {
@@ -680,6 +1217,39 @@ export interface operations {
             };
         };
     };
+    stays: {
+        parameters: {
+            query: {
+                /** @description 지역 코드 (gangwon, jeju …) */
+                region?: string;
+                checkIn: string;
+                checkOut: string;
+                adults?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StayList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     current_terms: {
         parameters: {
             query?: never;
@@ -695,6 +1265,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Term"][];
+                };
+            };
+        };
+    };
+    supplier_webhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        /** @description 공급사 원문 */
+        requestBody: {
+            content: {
+                "text/plain": string;
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

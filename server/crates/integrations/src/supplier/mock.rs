@@ -1,7 +1,18 @@
 use super::*;
-use crate::IntegrationError;
-use std::collections::HashMap;
+use crate::{ErrorKind, IntegrationError};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
+
+/// 테스트용 장애 (07 §5: 지연·거절·타임아웃 후 실제 확정·가격 변동·공급사 취소)
+#[derive(Debug, Clone)]
+pub enum SupplierFault {
+    /// 다음 예약 요청을 거절 (영구 오류)
+    Reject,
+    /// 예약은 됐는데 응답이 끊김 (Unknown)
+    BookThenTimeout,
+    /// 다음 예약·취소 요청에서 이 종류의 오류
+    Error(ErrorKind),
+}
 
 const PROVIDER: &str = "mock_supplier";
 
@@ -11,6 +22,8 @@ pub struct MockSupplier {
     bookings: Mutex<HashMap<String, SupplierBooking>>, // booking_id → 예약
     /// 다음 견적 금액에 더할 값 (가격 변동 흉내, BR-82)
     price_drift: Mutex<i64>,
+    faults: Mutex<VecDeque<SupplierFault>>,
+    book_calls: Mutex<usize>,
 }
 
 impl MockSupplier {
@@ -20,7 +33,31 @@ impl MockSupplier {
             caps,
             bookings: Mutex::default(),
             price_drift: Mutex::new(0),
+            faults: Mutex::default(),
+            book_calls: Mutex::new(0),
         }
+    }
+    pub fn push_fault(&self, f: SupplierFault) {
+        self.faults.lock().unwrap().push_back(f);
+    }
+    /// 공급사 쪽에서 예약을 취소한 상황 (오버부킹 등, BR-87)
+    pub fn cancel_by_supplier(&self, booking_id: &str) {
+        if let Some(b) = self.bookings.lock().unwrap().get_mut(booking_id) {
+            b.status = SupplierBookingStatus::Cancelled;
+        }
+    }
+    /// 확정 대기 예약을 확정 (수동 확정 공급사 흉내)
+    pub fn confirm_pending(&self, booking_id: &str) {
+        if let Some(b) = self.bookings.lock().unwrap().get_mut(booking_id) {
+            b.status = SupplierBookingStatus::Confirmed;
+        }
+    }
+    /// book 호출 횟수 (중복 예약 요청 확인용)
+    pub fn book_calls(&self) -> usize {
+        *self.book_calls.lock().unwrap()
+    }
+    fn next_fault(&self) -> Option<SupplierFault> {
+        self.faults.lock().unwrap().pop_front()
     }
     pub fn set_price_drift(&self, won: i64) {
         *self.price_drift.lock().unwrap() = won;
@@ -102,18 +139,47 @@ impl BookingSupplier for MockSupplier {
     }
 
     async fn book(&self, req: &BookRequest) -> Result<SupplierBooking> {
+        *self.book_calls.lock().unwrap() += 1;
+        let fault = self.next_fault();
+        match &fault {
+            Some(SupplierFault::Reject) => {
+                return Err(IntegrationError::permanent(
+                    PROVIDER,
+                    "NO_AVAILABILITY",
+                    "객실 없음",
+                ))
+            }
+            Some(SupplierFault::Error(kind)) => {
+                return Err(IntegrationError::new(
+                    *kind,
+                    PROVIDER,
+                    "MOCK_ERROR",
+                    "일부러 낸 오류",
+                ))
+            }
+            _ => {}
+        }
         let mut map = self.bookings.lock().unwrap();
         let b = map
             .entry(req.booking_id.clone())
             .or_insert_with(|| SupplierBooking {
-                supplier_ref: format!("MS{}", req.booking_id.replace('-', "")[..10].to_uppercase()),
+                supplier_ref: format!("MS{}", req.booking_id.replace('-', "").to_uppercase()),
                 status: if self.caps.instant_confirm {
                     SupplierBookingStatus::Confirmed
                 } else {
                     SupplierBookingStatus::Pending
                 },
             });
-        Ok(b.clone())
+        let b = b.clone();
+        if let Some(SupplierFault::BookThenTimeout) = fault {
+            return Err(IntegrationError::new(
+                ErrorKind::Unknown,
+                PROVIDER,
+                "TIMEOUT",
+                "응답 없음",
+            ));
+        }
+        Ok(b)
     }
 
     async fn find_by_ref(&self, booking_id: &str) -> Result<Option<SupplierBooking>> {
@@ -121,6 +187,14 @@ impl BookingSupplier for MockSupplier {
     }
 
     async fn cancel(&self, supplier_ref: &str) -> Result<SupplierBooking> {
+        if let Some(SupplierFault::Error(kind)) = self.next_fault() {
+            return Err(IntegrationError::new(
+                kind,
+                PROVIDER,
+                "MOCK_ERROR",
+                "일부러 낸 오류",
+            ));
+        }
         let mut map = self.bookings.lock().unwrap();
         let b = map
             .values_mut()
@@ -128,5 +202,37 @@ impl BookingSupplier for MockSupplier {
             .ok_or_else(|| IntegrationError::permanent(PROVIDER, "NOT_FOUND", "예약 없음"))?;
         b.status = SupplierBookingStatus::Cancelled;
         Ok(b.clone())
+    }
+
+    /// mock 웹훅 본문: `{"eventKey": "...", "bookingId": "..."}`, 헤더 `x-mock-signature: ok`
+    fn parse_webhook(
+        &self,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> Result<Option<WebhookEvent>> {
+        if !headers
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("x-mock-signature") && v == "ok")
+        {
+            return Err(IntegrationError::permanent(
+                PROVIDER,
+                "BAD_SIGNATURE",
+                "서명이 맞지 않아요",
+            ));
+        }
+        let v: serde_json::Value = serde_json::from_slice(body)
+            .map_err(|e| IntegrationError::permanent(PROVIDER, "BAD_BODY", e.to_string()))?;
+        let get = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+        match (get("eventKey"), get("bookingId")) {
+            (Some(event_key), Some(booking_id)) => Ok(Some(WebhookEvent {
+                event_key,
+                booking_id,
+            })),
+            _ => Err(IntegrationError::permanent(
+                PROVIDER,
+                "BAD_BODY",
+                "eventKey·bookingId 필요",
+            )),
+        }
     }
 }

@@ -1,5 +1,7 @@
-//! 주문 생성 (05-api §2.3 POST /orders, 시퀀스 S1 앞부분)
+//! 주문 생성 (05-api §2.3 POST /orders, 시퀀스 S1·S10 앞부분)
 //! 검증: BR-01·02(받는 분·수량), BR-06(필수 약관), BR-09(비회원 한도), 판매 상태, 직접 상품 재고(BR-04)
+//! 예약 품목: 유효한 견적(BR-82), 선물 불가(BR-88), 쿠폰과 혼합(BR-89), 여행 약관·제3자 제공 동의(BR-94)
+use super::bookings::{self, BookingItemInput};
 use super::{Ctx, PResult, ProcessError};
 use chrono::{DateTime, Utc};
 use domain::order::{check_guest_limit, coupon_count, GuestLimits, OrderShapeError, Purpose};
@@ -21,10 +23,18 @@ pub struct MessageCardInput {
 }
 
 #[derive(Debug, Clone)]
-pub struct CreateOrder {
-    pub purpose: Purpose,
+pub struct CouponItemInput {
     pub product_id: Uuid,
     pub quantity: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct CreateOrder {
+    pub purpose: Purpose,
+    /// 1단계: 쿠폰 상품은 주문당 1종
+    pub coupon: Option<CouponItemInput>,
+    /// 예약 품목 (숙소·렌터카, 최대 3건)
+    pub bookings: Vec<BookingItemInput>,
     pub recipients: Vec<RecipientInput>,
     pub message_card: Option<MessageCardInput>,
     pub buyer_name: String,
@@ -43,8 +53,12 @@ pub struct OrderCreated {
     pub order_name: String,
 }
 
-/// 쿠폰 주문에 필요한 약관 종류
-pub const COUPON_TERM_KINDS: &[&str] = &["service", "privacy", "refund"];
+/// 모든 주문에 필요한 약관 종류
+pub const BASE_TERM_KINDS: &[&str] = &["service", "privacy"];
+/// 쿠폰이 있으면 추가
+pub const COUPON_TERM_KINDS: &[&str] = &["refund"];
+/// 예약이 있으면 추가 (BR-94)
+pub const BOOKING_TERM_KINDS: &[&str] = &["travel_terms", "privacy_third_party"];
 
 fn shape_error(e: OrderShapeError) -> ProcessError {
     let code = match e {
@@ -79,6 +93,30 @@ pub async fn create_order(
     principal_phone_hash: &[u8],
     req: CreateOrder,
 ) -> PResult<OrderCreated> {
+    if req.coupon.is_none() && req.bookings.is_empty() {
+        return Err(ProcessError::rule(400, "EMPTY_ORDER", "담은 상품이 없어요"));
+    }
+    if req.bookings.len() > 3 {
+        return Err(ProcessError::rule(
+            400,
+            "TOO_MANY_BOOKINGS",
+            "예약은 주문당 3건까지예요",
+        ));
+    }
+    if req.purpose == Purpose::Gift && !req.bookings.is_empty() {
+        return Err(ProcessError::rule(
+            422,
+            "GIFT_NOT_ALLOWED",
+            "예약은 선물할 수 없어요",
+        ));
+    }
+    if req.purpose == Purpose::Gift && req.coupon.is_none() {
+        return Err(ProcessError::rule(
+            400,
+            "EMPTY_ORDER",
+            "선물할 쿠폰을 담아 주세요",
+        ));
+    }
     let buyer = Phone::parse(&req.buyer_phone)
         .map_err(|e| ProcessError::rule(400, "INVALID_PHONE", e.to_string()))?;
     let buyer_hash = ctx.crypto.hash(buyer.as_str());
@@ -138,29 +176,39 @@ pub async fn create_order(
     }
 
     let mut tx = ctx.pool.begin().await?;
-    let product: ProductRow = sqlx::query_as(
-        "SELECT source, name, brand, sale_price, valid_days, max_per_order FROM products
-         WHERE id = $1 AND status = 'on_sale'
-           AND (sale_starts_at IS NULL OR sale_starts_at <= now()) AND (sale_ends_at IS NULL OR sale_ends_at > now())",
-    )
-    .bind(req.product_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| ProcessError::rule(409, "PRODUCT_NOT_ON_SALE", "판매가 끝난 상품이에요"))?;
-
-    let phones: Vec<Phone> = recipients.iter().map(|(_, p)| p.clone()).collect();
-    let n = coupon_count(
-        req.purpose,
-        req.quantity,
-        if req.purpose == Purpose::Gift {
-            &phones
-        } else {
-            &[]
-        },
-        product.max_per_order,
-    )
-    .map_err(shape_error)?;
-    let subtotal = product.sale_price * n as i64;
+    let coupon = match &req.coupon {
+        Some(c) => {
+            let product: ProductRow = sqlx::query_as(
+                "SELECT source, name, brand, sale_price, valid_days, max_per_order FROM products
+                 WHERE id = $1 AND status = 'on_sale'
+                   AND (sale_starts_at IS NULL OR sale_starts_at <= now()) AND (sale_ends_at IS NULL OR sale_ends_at > now())",
+            )
+            .bind(c.product_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| ProcessError::rule(409, "PRODUCT_NOT_ON_SALE", "판매가 끝난 상품이에요"))?;
+            let phones: Vec<Phone> = recipients.iter().map(|(_, p)| p.clone()).collect();
+            let n = coupon_count(
+                req.purpose,
+                c.quantity,
+                if req.purpose == Purpose::Gift {
+                    &phones
+                } else {
+                    &[]
+                },
+                product.max_per_order,
+            )
+            .map_err(shape_error)?;
+            Some((c.product_id, product, n))
+        }
+        None => None,
+    };
+    let prepared = bookings::prepare(&mut tx, &req.bookings, &buyer).await?;
+    let coupon_subtotal = coupon
+        .as_ref()
+        .map(|(_, p, n)| p.sale_price * *n as i64)
+        .unwrap_or(0);
+    let subtotal = coupon_subtotal + prepared.iter().map(|b| b.amount()).sum::<i64>();
     let total = subtotal;
 
     // BR-09 비회원 한도: 오늘(KST) 이 번호로 결제했거나 결제 중인 금액
@@ -180,7 +228,22 @@ pub async fn create_order(
          WHERE required AND kind = ANY($1) AND effective_at <= now()
          ORDER BY kind, effective_at DESC",
     )
-    .bind(COUPON_TERM_KINDS)
+    .bind(
+        BASE_TERM_KINDS
+            .iter()
+            .chain(if coupon.is_some() {
+                COUPON_TERM_KINDS
+            } else {
+                &[]
+            })
+            .chain(if prepared.is_empty() {
+                &[]
+            } else {
+                BOOKING_TERM_KINDS
+            })
+            .copied()
+            .collect::<Vec<_>>(),
+    )
     .fetch_all(&mut *tx)
     .await?;
     if required
@@ -195,20 +258,22 @@ pub async fn create_order(
     }
 
     // BR-04 직접 계약 상품은 주문할 때 재고를 잡는다
-    if product.source == "direct" {
-        let ok =
-            sqlx::query("UPDATE products SET stock = stock - $2 WHERE id = $1 AND stock >= $2")
-                .bind(req.product_id)
-                .bind(n)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
-        if ok == 0 {
-            return Err(ProcessError::rule(
-                409,
-                "OUT_OF_STOCK",
-                "남은 수량이 부족해요",
-            ));
+    if let Some((product_id, product, n)) = &coupon {
+        if product.source == "direct" {
+            let ok =
+                sqlx::query("UPDATE products SET stock = stock - $2 WHERE id = $1 AND stock >= $2")
+                    .bind(product_id)
+                    .bind(n)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+            if ok == 0 {
+                return Err(ProcessError::rule(
+                    409,
+                    "OUT_OF_STOCK",
+                    "남은 수량이 부족해요",
+                ));
+            }
         }
     }
 
@@ -228,33 +293,36 @@ pub async fn create_order(
     )
     .await?;
 
-    sqlx::query(
-        "INSERT INTO order_items (id, order_id, item_type, product_id, unit_price, quantity, product_name, valid_days)
-         VALUES ($1, $2, 'coupon', $3, $4, $5, $6, $7)",
-    )
-    .bind(Uuid::now_v7())
-    .bind(order_id)
-    .bind(req.product_id)
-    .bind(product.sale_price)
-    .bind(n)
-    .bind(format!("{} {}", product.brand, product.name))
-    .bind(product.valid_days)
-    .execute(&mut *tx)
-    .await?;
-
-    for (name, phone) in &recipients {
+    if let Some((product_id, product, n)) = &coupon {
         sqlx::query(
-            "INSERT INTO order_recipients (id, order_id, name, phone_enc, phone_hash, phone_masked) VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO order_items (id, order_id, item_type, product_id, unit_price, quantity, product_name, valid_days)
+             VALUES ($1, $2, 'coupon', $3, $4, $5, $6, $7)",
         )
         .bind(Uuid::now_v7())
         .bind(order_id)
-        .bind(name)
-        .bind(ctx.crypto.encrypt_str(phone.as_str()))
-        .bind(ctx.crypto.hash(phone.as_str()))
-        .bind(phone.masked())
+        .bind(product_id)
+        .bind(product.sale_price)
+        .bind(n)
+        .bind(format!("{} {}", product.brand, product.name))
+        .bind(product.valid_days)
         .execute(&mut *tx)
         .await?;
+        // 받는 분은 쿠폰이 있을 때만 (예약의 투숙객은 bookings에)
+        for (name, phone) in &recipients {
+            sqlx::query(
+                "INSERT INTO order_recipients (id, order_id, name, phone_enc, phone_hash, phone_masked) VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(order_id)
+            .bind(name)
+            .bind(ctx.crypto.encrypt_str(phone.as_str()))
+            .bind(ctx.crypto.hash(phone.as_str()))
+            .bind(phone.masked())
+            .execute(&mut *tx)
+            .await?;
+        }
     }
+    bookings::insert_for_order(&mut tx, ctx, order_id, &prepared).await?;
     if let (Purpose::Gift, Some(card)) = (req.purpose, &req.message_card) {
         sqlx::query("INSERT INTO message_cards (id, order_id, template_code, sender_name, message) VALUES ($1, $2, $3, $4, $5)")
             .bind(Uuid::now_v7())
@@ -276,10 +344,18 @@ pub async fn create_order(
     }
     tx.commit().await?;
 
-    let order_name = if n > 1 {
-        format!("{} {}장", product.name, n)
-    } else {
-        product.name.clone()
+    let mut names: Vec<String> = Vec::new();
+    if let Some((_, product, n)) = &coupon {
+        names.push(if *n > 1 {
+            format!("{} {}장", product.name, n)
+        } else {
+            product.name.clone()
+        });
+    }
+    names.extend(prepared.iter().map(|b| b.name()));
+    let order_name = match names.len() {
+        1 => names.remove(0),
+        n => format!("{} 외 {}건", names[0], n - 1),
     };
     Ok(OrderCreated {
         order_id,
@@ -342,7 +418,7 @@ async fn insert_order(
 }
 
 /// 주문 상세 (GET /orders/{orderNo})
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OrderView {
     pub order_no: String,
@@ -354,10 +430,11 @@ pub struct OrderView {
     pub payment_due_at: DateTime<Utc>,
     pub items: Vec<OrderItemView>,
     pub recipients: Vec<RecipientView>,
+    pub bookings: Vec<bookings::BookingSummary>,
     pub server_time: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OrderItemView {
     pub product_id: Option<Uuid>,
@@ -366,7 +443,7 @@ pub struct OrderItemView {
     pub quantity: i32,
 }
 
-#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RecipientView {
     pub recipient_masked: String,
@@ -430,6 +507,7 @@ pub async fn order_view(
         payment_due_at: due,
         items,
         recipients,
+        bookings: bookings::for_order(ctx, id).await?,
         server_time: Utc::now(),
     })
 }

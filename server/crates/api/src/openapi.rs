@@ -16,10 +16,18 @@ use utoipa::OpenApi;
         crate::commerce::create_order,
         crate::commerce::confirm_payment,
         crate::commerce::get_order,
+        crate::booking::stays,
+        crate::booking::cars,
+        crate::booking::create_quote,
+        crate::booking::get_booking,
+        crate::booking::cancel_preview,
+        crate::booking::cancel,
+        crate::booking::supplier_webhook,
+        crate::booking::flight_handoff,
     ),
     components(schemas(crate::error::Problem)),
     modifiers(&BearerAuth),
-    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"))
+    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"), (name = "booking", description = "숙소·렌터카 예약, 항공 연결"))
 )]
 pub struct ApiDoc;
 

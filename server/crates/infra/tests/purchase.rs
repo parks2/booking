@@ -2,7 +2,9 @@
 use domain::order::Purpose;
 use infra::crypto::Crypto;
 use infra::process::auth::{self, Purpose as OtpPurpose};
-use infra::process::orders::{self, CreateOrder, MessageCardInput, RecipientInput};
+use infra::process::orders::{
+    self, CouponItemInput, CreateOrder, MessageCardInput, RecipientInput,
+};
 use infra::process::payments::{self, ConfirmOutcome, Recovery};
 use infra::process::{jobs, ProcessError, Settings};
 use infra::Ctx;
@@ -81,8 +83,11 @@ async fn verify_phone(t: &T, phone: &str) -> Vec<u8> {
 fn gift(product: &str, recipients: &[&str]) -> CreateOrder {
     CreateOrder {
         purpose: Purpose::Gift,
-        product_id: Uuid::parse_str(product).unwrap(),
-        quantity: 1,
+        coupon: Some(CouponItemInput {
+            product_id: Uuid::parse_str(product).unwrap(),
+            quantity: 1,
+        }),
+        bookings: vec![],
         recipients: recipients
             .iter()
             .map(|p| RecipientInput {
@@ -254,7 +259,7 @@ async fn vendor_coupon_text_code_sends_lms_with_code(pool: PgPool) {
     let mut req = gift(DINING, &["010-3333-4444"]);
     req.purpose = Purpose::SelfUse;
     req.recipients.clear();
-    req.quantity = 1;
+    req.coupon.as_mut().unwrap().quantity = 1;
     let o = orders::create_order(&t.ctx, &who, req).await.unwrap();
     payments::confirm(&t.ctx, &who, "pk_2", &o.order_no, o.total)
         .await
@@ -421,7 +426,7 @@ async fn order_validation(pool: PgPool) {
     // 비회원 한도 (BR-09): 99,000 × 3 = 297,000 → 1회 한도 안, 그다음 주문은 일일 한도 초과
     let mut r = gift(DINING, &[]);
     r.purpose = Purpose::SelfUse;
-    r.quantity = 3;
+    r.coupon.as_mut().unwrap().quantity = 3;
     orders::create_order(&t.ctx, &who, r.clone()).await.unwrap();
     assert_eq!(
         code(orders::create_order(&t.ctx, &who, r).await),

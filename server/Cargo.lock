@@ -1039,6 +1039,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "utoipa",
  "uuid",
 ]
 
@@ -2960,6 +2961,7 @@ name = "worker"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "domain",
  "infra",
  "integrations",

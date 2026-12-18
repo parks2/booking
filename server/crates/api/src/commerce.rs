@@ -107,7 +107,7 @@ pub async fn current_terms(State(s): State<AppState>) -> Result<Json<Vec<Term>>,
 // ---------- 멱등 처리 ----------
 
 /// Idempotency-Key 필수 (BR-05). 같은 사람·같은 키면 처음 응답을 그대로 돌려준다
-async fn idempotent<F, Fut>(
+pub(crate) async fn idempotent<F, Fut>(
     s: &AppState,
     scope: &str,
     principal: &Principal,
@@ -182,15 +182,45 @@ fn replay(status: u16, body: serde_json::Value) -> Response {
 
 // ---------- 주문 ----------
 
+/// 주문 품목. `type`: coupon(기본) · stay · car (BR-89 혼합 가능)
 #[derive(Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OrderItemInput {
-    pub product_id: Uuid,
+    #[serde(rename = "type", default = "coupon_type")]
+    #[schema(example = "coupon")]
+    pub item_type: String,
+    /// coupon
+    pub product_id: Option<Uuid>,
+    /// coupon
     #[serde(default = "one")]
     pub quantity: i32,
+    /// stay·car: POST /booking-quotes 결과
+    pub quote_id: Option<Uuid>,
+    /// stay: 투숙객 (전화번호가 없으면 구매자 번호)
+    pub guest: Option<GuestIn>,
+    /// car: 운전자
+    pub driver: Option<DriverIn>,
 }
 fn one() -> i32 {
     1
+}
+fn coupon_type() -> String {
+    "coupon".into()
+}
+
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestIn {
+    pub name: String,
+    pub phone: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DriverIn {
+    pub name: String,
+    pub birth_year: i16,
+    pub phone: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, ToSchema)]
@@ -281,19 +311,61 @@ pub async fn create_order(
                     ))
                 }
             };
-            let [item] = req.items.as_slice() else {
-                return Err(ApiError::BadRequest(
-                    "ONE_ITEM_ONLY",
-                    "주문당 상품은 1개만 담을 수 있어요".into(),
-                ));
-            };
+            let mut coupon = None;
+            let mut booking_items = Vec::new();
+            for item in &req.items {
+                match item.item_type.as_str() {
+                    "coupon" => {
+                        let product_id = item.product_id.ok_or_else(|| {
+                            ApiError::BadRequest("INVALID_ITEM", "productId가 필요해요".into())
+                        })?;
+                        let c = orders::CouponItemInput {
+                            product_id,
+                            quantity: item.quantity,
+                        };
+                        if coupon.replace(c).is_some() {
+                            return Err(ApiError::BadRequest(
+                                "ONE_COUPON_ONLY",
+                                "쿠폰 상품은 주문당 1종만 담을 수 있어요".into(),
+                            ));
+                        }
+                    }
+                    "stay" | "car" => {
+                        let quote_id = item.quote_id.ok_or_else(|| {
+                            ApiError::BadRequest("INVALID_ITEM", "quoteId가 필요해요".into())
+                        })?;
+                        let (name, phone, birth) = match (&item.guest, &item.driver) {
+                            (_, Some(d)) => (d.name.clone(), d.phone.clone(), Some(d.birth_year)),
+                            (Some(g), None) => (g.name.clone(), g.phone.clone(), None),
+                            (None, None) => {
+                                return Err(ApiError::BadRequest(
+                                    "GUEST_REQUIRED",
+                                    "투숙객·운전자 정보가 필요해요".into(),
+                                ))
+                            }
+                        };
+                        booking_items.push(infra::process::bookings::BookingItemInput {
+                            quote_id,
+                            guest_name: name,
+                            guest_phone: phone,
+                            driver_birth_year: birth,
+                        });
+                    }
+                    _ => {
+                        return Err(ApiError::BadRequest(
+                            "INVALID_ITEM",
+                            "type은 coupon·stay·car예요".into(),
+                        ))
+                    }
+                }
+            }
             let created = orders::create_order(
                 &st.ctx,
                 &phone_hash,
                 orders::CreateOrder {
                     purpose,
-                    product_id: item.product_id,
-                    quantity: item.quantity,
+                    coupon,
+                    bookings: booking_items,
                     recipients: req
                         .recipients
                         .iter()
@@ -400,7 +472,7 @@ pub async fn confirm_payment(
 
 #[utoipa::path(get, path = "/api/v1/orders/{orderNo}", tag = "orders",
     params(("orderNo" = String, Path)), security(("bearer" = [])),
-    responses((status = 200, body = Object, description = "주문 상세 (결제 직후 2초 간격 폴링)"), (status = 404, body = crate::error::Problem)))]
+    responses((status = 200, body = infra::process::orders::OrderView, description = "주문 상세 (결제 직후 2초 간격 폴링)"), (status = 404, body = crate::error::Problem)))]
 pub async fn get_order(
     State(s): State<AppState>,
     principal: Principal,

@@ -1,4 +1,5 @@
 //! 업무 규칙(BR-xx)과 상태 머신. I/O 없음 — 단위 테스트로 검증한다.
+pub mod booking;
 pub mod code;
 pub mod coupon;
 pub mod money;
