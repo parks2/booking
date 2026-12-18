@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageUri, kindLabel, setAssetBase, won } from "./format";
+import { imageUri, kindLabel, richLines, setAssetBase, won } from "./format";
 
 describe("format", () => {
   it("won", () => {
@@ -21,5 +21,15 @@ describe("format", () => {
   it("kindLabel", () => {
     expect(kindLabel("voucher")).toBe("이용권");
     expect(kindLabel("exchange")).toBe("교환권");
+  });
+});
+
+describe("richLines", () => {
+  it("굵게·목록만 나눈다", () => {
+    expect(richLines("**준비물**\n- 수영복 **필수**\n\n그 외")).toEqual([
+      { list: false, parts: [{ text: "준비물", bold: true }] },
+      { list: true, parts: [{ text: "수영복 ", bold: false }, { text: "필수", bold: true }] },
+      { list: false, parts: [{ text: "그 외", bold: false }] },
+    ]);
   });
 });

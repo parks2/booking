@@ -131,3 +131,10 @@ button { font: inherit; cursor: pointer; }
 a.box, a.item { color: inherit; }
 .top .link { flex-shrink: 0; }
 .item .link { align-self: flex-start; }
+.gallery { display: flex; gap: 8px; overflow-x: auto; padding: 8px 20px 0; scroll-snap-type: x mandatory; }
+.gallery .thumb { width: 42%; flex: none; aspect-ratio: 4 / 3; border-radius: 10px; scroll-snap-align: start; }
+.detail-blocks { display: flex; flex-direction: column; gap: 14px; padding: 20px 20px 0; }
+.detail-blocks .block-img { width: 100%; height: auto; border-radius: 10px; min-height: 60px; }
+.notice-box { background: var(--color-surface-muted); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.rich p { margin: 0 0 4px; line-height: 1.6; }
+.rich .li { padding-left: 4px; }

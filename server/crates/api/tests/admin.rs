@@ -547,3 +547,345 @@ async fn mms_template_draft_preview_test_send_publish_rollback(pool: PgPool) {
         .unwrap();
     assert_eq!(n, 7, "만들기·저장 2·테스트 발송·게시 2·되돌리기");
 }
+
+const SURF: &str = "01940000-0000-7000-8004-000000000001";
+const CAFE: &str = "01940000-0000-7000-8004-000000000003";
+const IMAGE_TOP: &str = "01940000-0000-7000-800a-000000000001";
+const PHONE: &str = "01012345678";
+
+/// 발송 설정 (BR-25b·25c·77): 그 설정으로 테스트 발송 → 저장. 판매 중이면 테스트 필수
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn product_delivery_test_send_then_save(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+    let test_uri = |id: &str| format!("/api/admin/v1/products/{id}/test-send");
+    let put_uri = |id: &str| format!("/api/admin/v1/products/{id}/delivery");
+
+    // 직접 계약 이용권은 링크만 (BR-25c)
+    let (s, b) = t
+        .json(
+            "POST",
+            &test_uri(SURF),
+            Some(&ops),
+            json!({ "phone": PHONE, "deliveryMode": "text_code" }),
+        )
+        .await;
+    assert_eq!(
+        (s, b["code"].as_str()),
+        (422, Some("DELIVERY_MODE_NOT_ALLOWED"))
+    );
+    // 판매 중 상품은 테스트 없이 못 바꾼다
+    let (s, b) = t
+        .json(
+            "PUT",
+            &put_uri(CAFE),
+            Some(&ops),
+            json!({ "deliveryMode": "text_code" }),
+        )
+        .await;
+    assert_eq!(
+        (s, b["code"].as_str()),
+        (422, Some("DELIVERY_TEST_REQUIRED"))
+    );
+    // 보기 전용은 테스트 발송 불가
+    let (_, b) = t
+        .json(
+            "POST",
+            &test_uri(CAFE),
+            Some(&viewer),
+            json!({ "phone": PHONE, "deliveryMode": "text_code" }),
+        )
+        .await;
+    assert_eq!(b["code"], "FORBIDDEN");
+
+    // 문자 방식 테스트 → 실제 쿠폰 도착 문구(M-02-text)에 샘플 쿠폰번호
+    let cfg = json!({ "phone": PHONE, "deliveryMode": "text_code", "mmsUsagePlace": "  전국 로스터리 매장 " });
+    let (s, sent) = t.json("POST", &test_uri(CAFE), Some(&ops), cfg).await;
+    assert_eq!(s, 200, "{sent}");
+    assert_eq!(sent["toMasked"], "010-****-5678");
+    assert_eq!(sent["channel"], "lms");
+    let text = sent["text"].as_str().unwrap();
+    assert!(
+        text.contains("1234-5678-9012") || text.contains("1234 5678 9012"),
+        "{text}"
+    );
+    assert!(text.contains("사용처 전국 로스터리 매장"), "{text}");
+    match t.sms.last_to(PHONE).unwrap().body {
+        Msg::Lms {
+            text: sent_text, ..
+        } => assert_eq!(sent_text, text),
+        other => panic!("LMS가 아님: {other:?}"),
+    }
+    let test_id = sent["testId"].as_str().unwrap().to_string();
+
+    // 설정이 다르면 그 테스트로는 저장 못 한다
+    let (s, b) = t
+        .json(
+            "PUT",
+            &put_uri(CAFE),
+            Some(&ops),
+            json!({ "deliveryMode": "text_code", "mmsUsagePlace": "다른 문구", "testId": test_id }),
+        )
+        .await;
+    assert_eq!(
+        (s, b["code"].as_str()),
+        (422, Some("DELIVERY_TEST_MISMATCH"))
+    );
+    let (s, p) = t
+        .json("PUT", &put_uri(CAFE), Some(&ops),
+              json!({ "deliveryMode": "text_code", "mmsUsagePlace": "전국 로스터리 매장", "testId": test_id }))
+        .await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(p["deliveryMode"], "text_code");
+    assert_eq!(p["mmsUsagePlace"], "전국 로스터리 매장");
+    assert!(p["deliveryTestedAt"].is_string());
+
+    // 바코드 이미지: 템플릿에 상품 이미지 칸이 있으면 업체 이미지 먼저
+    let mms = json!({ "phone": PHONE, "deliveryMode": "mms_image", "mmsTemplateId": IMAGE_TOP });
+    let (s, b) = t
+        .json("POST", &test_uri(CAFE), Some(&ops), mms.clone())
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("MMS_IMAGE_REQUIRED")));
+    let (s, _) = t
+        .call(
+            "POST",
+            &format!("/api/admin/v1/products/{CAFE}/mms-image"),
+            Some(&ops),
+            Some(Body::from(png(640, 400))),
+            "image/png",
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, sent) = t.json("POST", &test_uri(CAFE), Some(&ops), mms).await;
+    assert_eq!(s, 200, "{sent}");
+    assert_eq!(sent["channel"], "mms");
+    assert!(sent["imageBytes"].as_u64().unwrap() > 10_000);
+    match t.sms.last_to(PHONE).unwrap().body {
+        Msg::Mms { image_id, .. } => assert!(t.sms.image(&image_id).is_some()),
+        other => panic!("MMS가 아님: {other:?}"),
+    }
+    let (s, p) = t
+        .json("PUT", &put_uri(CAFE), Some(&ops),
+              json!({ "deliveryMode": "mms_image", "mmsTemplateId": IMAGE_TOP, "testId": sent["testId"] }))
+        .await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(p["mmsTemplateName"], "기본 · 이미지 위");
+    assert_eq!(p["mmsUsagePlace"], Value::Null);
+
+    // 게시 전 템플릿은 고를 수 없다
+    let (s, draft) = t
+        .json(
+            "POST",
+            "/api/admin/v1/mms-templates",
+            Some(&ops),
+            json!({ "name": "게시 전", "preset": "image_top", "barcodeFormat": "qr" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{draft}");
+    let (s, b) = t
+        .json(
+            "POST",
+            &test_uri(CAFE),
+            Some(&ops),
+            json!({ "phone": PHONE, "deliveryMode": "mms_image", "mmsTemplateId": draft["id"] }),
+        )
+        .await;
+    assert_eq!(
+        (s, b["code"].as_str()),
+        (422, Some("TEMPLATE_NOT_PUBLISHED"))
+    );
+
+    // 링크 방식 = 알림톡 + 대체 문자, 테스트 링크는 상품 페이지
+    let (s, sent) = t
+        .json(
+            "POST",
+            &test_uri(SURF),
+            Some(&ops),
+            json!({ "phone": PHONE, "deliveryMode": "link" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{sent}");
+    assert_eq!(sent["channel"], "alimtalk");
+    assert!(sent["fallbackText"]
+        .as_str()
+        .unwrap()
+        .contains(&format!("/products/{SURF}")));
+
+    // 판매 전 상품은 테스트 없이 바꿀 수 있지만 판매 시작 조건(테스트 발송)이 지워진다
+    sqlx::query("UPDATE products SET status = 'draft' WHERE id = $1::uuid")
+        .bind(SURF)
+        .execute(&t.st.ctx.pool)
+        .await
+        .unwrap();
+    let (s, p) = t
+        .json(
+            "PUT",
+            &put_uri(SURF),
+            Some(&ops),
+            json!({ "deliveryMode": "link", "mmsDisplayName": "서핑 2시간" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(p["deliveryTestedAt"], Value::Null);
+    // 같은 설정 그대로 저장하면 아무것도 안 바뀐다
+    let (s, p2) = t
+        .json(
+            "PUT",
+            &put_uri(SURF),
+            Some(&ops),
+            json!({ "deliveryMode": "link", "mmsDisplayName": "서핑 2시간" }),
+        )
+        .await;
+    assert_eq!((s, &p2["deliveryTestedAt"]), (200, &Value::Null));
+
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM admin_audit_logs WHERE action IN ('product.delivery_test_send','product.delivery_update')",
+    )
+    .fetch_one(&t.st.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 3 + 3, "테스트 발송 3 + 저장 3");
+}
+
+/// 추가 이미지 순서·빼기, 상세 블록 (BR-78). 빠진 파일은 저장소에서 지운다
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn product_gallery_and_detail_blocks(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+    let up = |slot: &'static str| {
+        let t = &t;
+        let ops = ops.clone();
+        async move {
+            let (s, b) = t
+                .call(
+                    "POST",
+                    &format!("/api/admin/v1/products/{SURF}/images?slot={slot}"),
+                    Some(&ops),
+                    Some(Body::from(png(800, 600))),
+                    "image/png",
+                )
+                .await;
+            assert_eq!(s, 200, "{b}");
+            b["key"].as_str().unwrap().to_string()
+        }
+    };
+    let g1 = up("gallery").await;
+    let g2 = up("gallery").await;
+    let d1 = up("detail").await;
+    assert!(d1.starts_with(&format!("products/{SURF}/detail/")));
+    let (_, p) = t
+        .call(
+            "GET",
+            &format!("/api/admin/v1/products/{SURF}"),
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(p["gallery"].as_array().unwrap().len(), 2);
+    assert_eq!(p["gallery"][0]["key"], g1.as_str());
+    assert_eq!(
+        p["detailBlocks"],
+        json!([]),
+        "상세 이미지는 블록을 저장해야 붙는다"
+    );
+
+    let uri = format!("/api/admin/v1/products/{SURF}/detail");
+    let blocks = json!([
+        { "type": "image", "key": d1, "alt": "강습 장면" },
+        { "type": "text", "text": "**준비물**\n- 수영복\n- 수건" },
+        { "type": "notice", "title": "안전", "text": "기상 악화 시 일정이 바뀌어요" },
+    ]);
+    let (_, b) = t
+        .json(
+            "PUT",
+            &uri,
+            Some(&viewer),
+            json!({ "gallery": [g2, g1], "detailBlocks": blocks }),
+        )
+        .await;
+    assert_eq!(b["code"], "FORBIDDEN");
+    for (bad, code) in [
+        (
+            json!({ "gallery": [], "detailBlocks": [{ "type": "image", "key": d1, "alt": "" }] }),
+            "ALT_REQUIRED",
+        ),
+        (
+            json!({ "gallery": [], "detailBlocks": [{ "type": "text", "text": "예약 https://example.com" }] }),
+            "LINK_NOT_ALLOWED",
+        ),
+        (
+            json!({ "gallery": ["products/x/gallery/a.png"], "detailBlocks": [] }),
+            "UNKNOWN_IMAGE",
+        ),
+        (
+            json!({ "gallery": [g1, g1], "detailBlocks": [] }),
+            "DUPLICATE_IMAGE",
+        ),
+        (
+            json!({ "gallery": [], "detailBlocks": [{ "type": "image", "key": format!("products/{CAFE}/detail/x.png"), "alt": "a" }] }),
+            "UNKNOWN_IMAGE",
+        ),
+    ] {
+        let (s, b) = t.json("PUT", &uri, Some(&ops), bad).await;
+        assert_eq!((s, b["code"].as_str()), (422, Some(code)), "{b}");
+    }
+
+    let (s, p) = t
+        .json(
+            "PUT",
+            &uri,
+            Some(&ops),
+            json!({ "gallery": [g2, g1], "detailBlocks": blocks }),
+        )
+        .await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(p["gallery"][0]["key"], g2.as_str());
+    assert_eq!(p["detailBlocks"][0]["url"], format!("/files/{d1}"));
+    assert_eq!(p["detailBlocks"][2]["title"], "안전");
+
+    // 고객 상품 상세에 순서대로 나온다
+    let (s, c) = t
+        .call("GET", &format!("/api/v1/products/{SURF}"), None, None, "")
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        c["gallery"],
+        json!([format!("/files/{g2}"), format!("/files/{g1}")])
+    );
+    assert_eq!(c["detailBlocks"][0]["alt"], "강습 장면");
+    assert_eq!(c["detailBlocks"][0]["url"], format!("/files/{d1}"));
+
+    // 빼면 파일도 지운다
+    let (s, _) = t
+        .json(
+            "PUT",
+            &uri,
+            Some(&ops),
+            json!({ "gallery": [g1], "detailBlocks": [blocks[1]] }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    for gone in [&g2, &d1] {
+        assert_eq!(
+            t.call("GET", &format!("/files/{gone}"), None, None, "")
+                .await
+                .0,
+            404,
+            "{gone}"
+        );
+    }
+    assert_eq!(
+        t.call("GET", &format!("/files/{g1}"), None, None, "")
+            .await
+            .0,
+        200
+    );
+    // 지운 상세 이미지는 다시 붙일 수 없다
+    let (s, b) = t
+        .json("PUT", &uri, Some(&ops), json!({ "gallery": [g1], "detailBlocks": [{ "type": "image", "key": d1, "alt": "a" }] }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("UNKNOWN_IMAGE")));
+}

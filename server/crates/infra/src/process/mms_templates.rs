@@ -332,7 +332,11 @@ async fn preview_inputs(ctx: &Ctx, product_id: Option<Uuid>) -> PResult<(Vars, O
     Ok((v, image))
 }
 
-async fn render(t: Template, vars: Vars, image: Option<Vec<u8>>) -> PResult<mms_render::Rendered> {
+pub(crate) async fn render(
+    t: Template,
+    vars: Vars,
+    image: Option<Vec<u8>>,
+) -> PResult<mms_render::Rendered> {
     tokio::task::spawn_blocking(move || mms_render::render(&t, &vars, image.as_deref()))
         .await
         .map_err(|e| ProcessError::Other(e.into()))?

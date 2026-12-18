@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTextElement, draftLayout, isRequiredElement, kb, patchElement, removeElement, type MmsDraft } from "./admin";
+import { addTextElement, blocksForSave, draftLayout, isRequiredElement, kb, moveItem, normalizeDelivery, patchElement, removeElement, sameDelivery, type MmsDraft } from "./admin";
 
 const draft = (): MmsDraft => ({
   preset: "image_top",
@@ -31,4 +31,24 @@ describe("생성기 도우미", () => {
     expect(e).toMatchObject({ type: "text", value: "안내", y: 840, w: 560 });
   });
   it("kb", () => expect(kb(56320)).toBe("55.0KB"));
+});
+
+describe("발송 설정·상세 블록 도우미", () => {
+  it("설정 비교는 서버와 같은 정리를 거친다", () => {
+    const base = { deliveryMode: "text_code", mmsTemplateId: "t1", mmsDisplayName: " 식빵 ", mmsUsagePlace: "" };
+    expect(normalizeDelivery(base)).toEqual({ deliveryMode: "text_code", mmsTemplateId: null, mmsDisplayName: "식빵", mmsUsagePlace: null });
+    expect(sameDelivery(base, { deliveryMode: "text_code", mmsDisplayName: "식빵" })).toBe(true);
+    expect(sameDelivery({ deliveryMode: "mms_image", mmsTemplateId: "a" }, { deliveryMode: "mms_image", mmsTemplateId: "b" })).toBe(false);
+  });
+
+  it("순서 옮기기와 저장 모양", () => {
+    expect(moveItem(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
+    expect(moveItem(["a", "b"], 0, -1)).toEqual(["a", "b"]);
+    expect(
+      blocksForSave([
+        { type: "image", key: "k", alt: " 매장 ", url: "/files/k" },
+        { type: "notice", text: "안내 ", title: "" },
+      ]),
+    ).toEqual([{ type: "image", key: "k", alt: "매장" }, { type: "notice", text: "안내" }]);
+  });
 });

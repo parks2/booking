@@ -5,6 +5,7 @@ import { kindLabel, useProduct, won } from "@yeogi/api";
 import { color, radius } from "@yeogi/tokens";
 import { Button, ErrorState, Loading, Thumb } from "../../src/ui";
 import { store } from "../../src/store";
+import { DetailBlocks, Gallery } from "../../src/DetailBlocks";
 
 export default function ProductDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -36,6 +37,7 @@ export default function ProductDetail() {
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
         <Thumb url={p.imageUrl} style={{ aspectRatio: 1 / 0.8 }} />
+        <Gallery urls={p.gallery} />
         <View style={s.pad}>
           <Text style={s.badge}>쿠폰 · 날짜 예약 없이 기간 안에 사용 · {kindLabel(p.kind)}</Text>
           <Text style={s.muted}>
@@ -59,6 +61,7 @@ export default function ProductDetail() {
           {p.notices ? <Row label="유의사항" value={p.notices} /> : null}
         </View>
         {p.description ? <Text style={[s.pad, { fontSize: 15, color: color.ink }]}>{p.description}</Text> : null}
+        <DetailBlocks blocks={p.detailBlocks} />
       </ScrollView>
       <SafeAreaView edges={["bottom"]} style={s.buy}>
         {p.soldOut ? (

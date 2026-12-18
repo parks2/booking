@@ -630,6 +630,120 @@
         ]
       }
     },
+    "/api/admin/v1/products/{id}/delivery": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "발송 방식·템플릿·이미지 문구 저장 (BR-77)",
+        "operationId": "admin_product_delivery",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProduct"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "DELIVERY_TEST_REQUIRED · DELIVERY_TEST_MISMATCH · TEMPLATE_NOT_PUBLISHED …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/products/{id}/detail": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "추가 이미지 순서·빼기와 상세 블록 저장 (BR-78)",
+        "operationId": "admin_product_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProduct"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ALT_REQUIRED · LINK_NOT_ALLOWED · UNKNOWN_IMAGE · TOO_MANY_BLOCKS …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/products/{id}/images": {
       "post": {
         "tags": [
@@ -650,7 +764,7 @@
           {
             "name": "slot",
             "in": "query",
-            "description": "main(대표) · gallery(추가)",
+            "description": "main(대표) · gallery(추가, 끝에 붙는다) · detail(상세 블록용 — 블록을 저장할 때 붙는다)",
             "required": true,
             "schema": {
               "type": "string"
@@ -793,6 +907,63 @@
           },
           "422": {
             "description": "NO_PUBLISHED_TEMPLATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/products/{id}/test-send": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "바꿀(또는 지금) 발송 설정으로 테스트 발송 — 실제 쿠폰 도착 메시지와 같은 조립, 샘플 쿠폰번호",
+        "operationId": "admin_product_delivery_test",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryTest"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_PHONE · DELIVERY_MODE_NOT_ALLOWED · TEMPLATE_REQUIRED · TEMPLATE_NOT_PUBLISHED · MMS_IMAGE_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1973,7 +2144,8 @@
           "name",
           "status",
           "deliveryMode",
-          "gallery"
+          "gallery",
+          "detailBlocks"
         ],
         "properties": {
           "brand": {
@@ -1983,11 +2155,27 @@
             "type": "string",
             "description": "link · mms_image · text_code"
           },
+          "deliveryTestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "현재 발송 설정으로 테스트 발송을 마친 시각 (판매 시작 조건)"
+          },
+          "detailBlocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetailBlockView"
+            },
+            "description": "상세 블록: `{type:\"image\", key, alt, url}` · `{type:\"text\", text}` · `{type:\"notice\", title?, text}`"
+          },
           "gallery": {
             "type": "array",
             "items": {
-              "type": "string"
-            }
+              "$ref": "#/components/schemas/ImageRef"
+            },
+            "description": "추가 이미지 (순서대로). 저장할 때는 `key`를 넘긴다"
           },
           "id": {
             "type": "string",
@@ -2650,6 +2838,259 @@
           }
         }
       },
+      "DeliveryConfig": {
+        "type": "object",
+        "required": [
+          "deliveryMode"
+        ],
+        "properties": {
+          "deliveryMode": {
+            "type": "string",
+            "description": "link · mms_image · text_code"
+          },
+          "mmsDisplayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "이미지·문자에 넣을 제휴 상품명 (40자, 비우면 상품명)"
+          },
+          "mmsTemplateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "mms_image일 때 필수 (게시된 템플릿)"
+          },
+          "mmsUsagePlace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "이미지·문자에 넣을 사용처 (60자, 비우면 가맹점명·브랜드)"
+          }
+        }
+      },
+      "DeliveryRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeliveryConfig"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "testId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "이 설정으로 보낸 테스트 발송 (판매 중이면 바꿀 때 필수)"
+              }
+            }
+          }
+        ]
+      },
+      "DeliveryTest": {
+        "type": "object",
+        "required": [
+          "testId",
+          "toMasked",
+          "channel",
+          "text"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "실제로 보낸 채널: alimtalk · sms · lms · mms"
+          },
+          "fallbackText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "알림톡을 못 받을 때 대체 문자"
+          },
+          "imageBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "MMS 이미지 크기 (바이트)",
+            "minimum": 0
+          },
+          "testId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "저장할 때 `testId`로 넘긴다"
+          },
+          "text": {
+            "type": "string",
+            "description": "보낸 본문 (알림톡·문자) — MMS는 함께 가는 문구"
+          },
+          "toMasked": {
+            "type": "string"
+          }
+        }
+      },
+      "DeliveryTestRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeliveryConfig"
+          },
+          {
+            "type": "object",
+            "required": [
+              "phone"
+            ],
+            "properties": {
+              "phone": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "DetailBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "이미지: 저장소 키 + 대체 텍스트(필수)",
+            "required": [
+              "key",
+              "alt",
+              "type"
+            ],
+            "properties": {
+              "alt": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "image"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "글: 굵게(`**…**`)·목록(`- `)만, 링크 금지",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "안내 상자",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "notice"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "상세 블록 (`products.detail_blocks` 한 칸)"
+      },
+      "DetailBlockView": {
+        "type": "object",
+        "description": "화면에 내보내는 상세 블록 (저장 모양 + 이미지 공개 주소 `url`). 문서(OpenAPI)용 모양",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "alt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "이미지 대체 텍스트"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "description": "image · text · notice"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "이미지 공개 주소"
+          }
+        }
+      },
+      "DetailRequest": {
+        "type": "object",
+        "required": [
+          "gallery",
+          "detailBlocks"
+        ],
+        "properties": {
+          "detailBlocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetailBlock"
+            }
+          },
+          "gallery": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "추가 이미지 키 (순서대로, 이미 올린 것 중에서)"
+          }
+        }
+      },
       "Draft": {
         "type": "object",
         "description": "편집 중인 초안 (`mms_image_templates.draft_layout`에 그대로 저장)",
@@ -2779,6 +3220,21 @@
             "items": {
               "$ref": "#/components/schemas/Curation"
             }
+          }
+        }
+      },
+      "ImageRef": {
+        "type": "object",
+        "required": [
+          "key",
+          "url"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
           }
         }
       },
@@ -3346,8 +3802,9 @@
               "detailBlocks": {
                 "type": "array",
                 "items": {
-                  "type": "object"
-                }
+                  "$ref": "#/components/schemas/DetailBlockView"
+                },
+                "description": "상세 블록 (순서대로). 이미지는 `url`·`alt`"
               },
               "disclosure": {
                 "type": [

@@ -51,3 +51,24 @@ dl.kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 
 dl.kv dt { color: var(--color-ink-muted); }
 dl.kv dd { margin: 0; }
 pre.sms { white-space: pre-wrap; background: var(--color-surface-muted); border-radius: 8px; padding: 10px; margin: 0; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+h3 { font-size: 14px; margin: 8px 0 0; }
+textarea { border: 1px solid var(--color-line-strong); border-radius: 8px; padding: 8px 10px; font: inherit; resize: vertical; }
+.badge.warn { background: #FCEBD9; color: #8A4B0F; }
+.choices { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+.choice { display: flex; gap: 8px; align-items: center; border: 1px solid var(--color-line); border-radius: 8px; padding: 8px 10px; cursor: pointer; font-weight: 600; }
+.choice.on { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.choice.off { opacity: .45; cursor: default; }
+.panel-inner { border: 1px dashed var(--color-line-strong); border-radius: 10px; padding: 12px; }
+.test-result { border-left: 3px solid var(--color-primary); padding-left: 10px; display: flex; flex-direction: column; gap: 6px; }
+.test-result.stale { border-left-color: var(--color-urgent); opacity: .75; }
+.btn.icon { width: 32px; padding: 0; }
+.gallery-edit { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.gallery-edit li { display: flex; align-items: center; gap: 10px; }
+.gthumb { width: 96px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; border: 1px solid var(--color-line); background: var(--color-placeholder); display: block; flex: none; }
+.phone-preview { width: 360px; max-width: 100%; margin-top: 8px; border: 1px solid var(--color-line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #fff; }
+.phone-preview .strip { display: flex; gap: 6px; overflow-x: auto; }
+.phone-preview .strip img, .phone-preview .strip div { width: 140px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; flex: none; background: var(--color-placeholder); }
+.phone-preview .block-img { width: 100%; border-radius: 8px; display: block; background: var(--color-placeholder); min-height: 40px; }
+.notice { background: var(--color-surface-muted); border-radius: 10px; padding: 10px 12px; }
+.rich p { margin: 0 0 4px; line-height: 1.55; }
+.rich .li { padding-left: 4px; }

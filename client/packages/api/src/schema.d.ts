@@ -180,6 +180,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/products/{id}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 발송 방식·템플릿·이미지 문구 저장 (BR-77) */
+        put: operations["admin_product_delivery"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 추가 이미지 순서·빼기와 상세 블록 저장 (BR-78) */
+        put: operations["admin_product_detail"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/products/{id}/images": {
         parameters: {
             query?: never;
@@ -224,6 +258,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["admin_product_mms_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/test-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 바꿀(또는 지금) 발송 설정으로 테스트 발송 — 실제 쿠폰 도착 메시지와 같은 조립, 샘플 쿠폰번호 */
+        post: operations["admin_product_delivery_test"];
         delete?: never;
         options?: never;
         head?: never;
@@ -622,7 +673,15 @@ export interface components {
             brand: string;
             /** @description link · mms_image · text_code */
             deliveryMode: string;
-            gallery: string[];
+            /**
+             * Format: date-time
+             * @description 현재 발송 설정으로 테스트 발송을 마친 시각 (판매 시작 조건)
+             */
+            deliveryTestedAt?: string | null;
+            /** @description 상세 블록: `{type:"image", key, alt, url}` · `{type:"text", text}` · `{type:"notice", title?, text}` */
+            detailBlocks: components["schemas"]["DetailBlockView"][];
+            /** @description 추가 이미지 (순서대로). 저장할 때는 `key`를 넘긴다 */
+            gallery: components["schemas"]["ImageRef"][];
             /** Format: uuid */
             id: string;
             imageUrl?: string | null;
@@ -815,6 +874,78 @@ export interface components {
             items: components["schemas"]["ProductCard"][];
             title: string;
         };
+        DeliveryConfig: {
+            /** @description link · mms_image · text_code */
+            deliveryMode: string;
+            /** @description 이미지·문자에 넣을 제휴 상품명 (40자, 비우면 상품명) */
+            mmsDisplayName?: string | null;
+            /**
+             * Format: uuid
+             * @description mms_image일 때 필수 (게시된 템플릿)
+             */
+            mmsTemplateId?: string | null;
+            /** @description 이미지·문자에 넣을 사용처 (60자, 비우면 가맹점명·브랜드) */
+            mmsUsagePlace?: string | null;
+        };
+        DeliveryRequest: components["schemas"]["DeliveryConfig"] & {
+            /**
+             * Format: uuid
+             * @description 이 설정으로 보낸 테스트 발송 (판매 중이면 바꿀 때 필수)
+             */
+            testId?: string | null;
+        };
+        DeliveryTest: {
+            /** @description 실제로 보낸 채널: alimtalk · sms · lms · mms */
+            channel: string;
+            /** @description 알림톡을 못 받을 때 대체 문자 */
+            fallbackText?: string | null;
+            /** @description MMS 이미지 크기 (바이트) */
+            imageBytes?: number | null;
+            /**
+             * Format: uuid
+             * @description 저장할 때 `testId`로 넘긴다
+             */
+            testId: string;
+            /** @description 보낸 본문 (알림톡·문자) — MMS는 함께 가는 문구 */
+            text: string;
+            toMasked: string;
+        };
+        DeliveryTestRequest: components["schemas"]["DeliveryConfig"] & {
+            phone: string;
+        };
+        /** @description 상세 블록 (`products.detail_blocks` 한 칸) */
+        DetailBlock: {
+            alt: string;
+            key: string;
+            /** @enum {string} */
+            type: "image";
+        } | {
+            text: string;
+            /** @enum {string} */
+            type: "text";
+        } | {
+            text: string;
+            title?: string | null;
+            /** @enum {string} */
+            type: "notice";
+        };
+        /** @description 화면에 내보내는 상세 블록 (저장 모양 + 이미지 공개 주소 `url`). 문서(OpenAPI)용 모양 */
+        DetailBlockView: {
+            /** @description 이미지 대체 텍스트 */
+            alt?: string | null;
+            key?: string | null;
+            text?: string | null;
+            title?: string | null;
+            /** @description image · text · notice */
+            type: string;
+            /** @description 이미지 공개 주소 */
+            url?: string | null;
+        };
+        DetailRequest: {
+            detailBlocks: components["schemas"]["DetailBlock"][];
+            /** @description 추가 이미지 키 (순서대로, 이미 올린 것 중에서) */
+            gallery: string[];
+        };
         /** @description 편집 중인 초안 (`mms_image_templates.draft_layout`에 그대로 저장) */
         Draft: {
             /** @description code128 · qr */
@@ -853,6 +984,10 @@ export interface components {
         Home: {
             categories: components["schemas"]["Category"][];
             curations: components["schemas"]["Curation"][];
+        };
+        ImageRef: {
+            key: string;
+            url: string;
         };
         LoginRequest: {
             email: string;
@@ -1032,7 +1167,8 @@ export interface components {
         };
         ProductDetail: components["schemas"]["ProductCard"] & {
             description: string;
-            detailBlocks: Record<string, never>[];
+            /** @description 상세 블록 (순서대로). 이미지는 `url`·`alt` */
+            detailBlocks: components["schemas"]["DetailBlockView"][];
             /** @description 상품정보제공 고시 */
             disclosure?: Record<string, never> | null;
             /** @description 추가 이미지 공개 주소 */
@@ -1702,10 +1838,78 @@ export interface operations {
             };
         };
     };
+    admin_product_delivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description DELIVERY_TEST_REQUIRED · DELIVERY_TEST_MISMATCH · TEMPLATE_NOT_PUBLISHED … */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_product_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetailRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description ALT_REQUIRED · LINK_NOT_ALLOWED · UNKNOWN_IMAGE · TOO_MANY_BLOCKS … */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_upload_image: {
         parameters: {
             query: {
-                /** @description main(대표) · gallery(추가) */
+                /** @description main(대표) · gallery(추가, 끝에 붙는다) · detail(상세 블록용 — 블록을 저장할 때 붙는다) */
                 slot: string;
             };
             header?: never;
@@ -1792,6 +1996,40 @@ export interface operations {
                 };
             };
             /** @description NO_PUBLISHED_TEMPLATE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_product_delivery_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryTestRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryTest"];
+                };
+            };
+            /** @description INVALID_PHONE · DELIVERY_MODE_NOT_ALLOWED · TEMPLATE_REQUIRED · TEMPLATE_NOT_PUBLISHED · MMS_IMAGE_REQUIRED */
             422: {
                 headers: {
                     [name: string]: unknown;

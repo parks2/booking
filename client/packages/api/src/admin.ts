@@ -15,6 +15,10 @@ export type MmsPreview = S["Preview"];
 export type MmsVersion = S["VersionInfo"];
 export type ProductMmsPreview = S["ProductMmsPreview"];
 export type Uploaded = S["Uploaded"];
+export type DeliveryConfig = S["DeliveryConfig"];
+export type DeliveryTest = S["DeliveryTest"];
+export type DetailBlock = S["DetailBlock"];
+export type DetailBlockView = S["DetailBlockView"];
 
 /** 레이아웃 요소 (mms_render `Element`) */
 export type LayoutElement = {
@@ -152,8 +156,8 @@ export function useAdminProduct(id: string) {
   });
 }
 
-/** slot: main(대표) · gallery(추가) · mms(MMS 합성용) */
-export function useUploadProductImage(id: string, slot: "main" | "gallery" | "mms") {
+/** slot: main(대표) · gallery(추가, 끝에 붙음) · mms(MMS 합성용) · detail(상세 블록용 — 블록 저장 때 붙음) */
+export function useUploadProductImage(id: string, slot: "main" | "gallery" | "mms" | "detail") {
   const { upload } = useAdmin();
   const qc = useQueryClient();
   return useMutation({
@@ -170,6 +174,43 @@ export function useProductMmsPreview(id: string) {
   const { api } = useAdmin();
   return useMutation({
     mutationFn: () => unwrap(api.POST("/api/admin/v1/products/{id}/mms-preview", { params: { path: { id } } })),
+  });
+}
+
+/** 이 설정으로 테스트 발송 (실제 쿠폰 도착 메시지와 같은 조립, 샘플 쿠폰번호) */
+export function useProductDeliveryTest(id: string) {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: (body: DeliveryConfig & { phone: string }) =>
+      unwrap(api.POST("/api/admin/v1/products/{id}/test-send", { params: { path: { id } }, body })),
+  });
+}
+
+/** 발송 설정 저장. 판매 중이면 같은 설정의 testId가 필요하다 */
+export function useSaveProductDelivery(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DeliveryConfig & { testId?: string | null }) =>
+      unwrap(api.PUT("/api/admin/v1/products/{id}/delivery", { params: { path: { id } }, body })),
+    onSuccess: (p) => {
+      qc.setQueryData(adminKeys.product(id), p);
+      qc.invalidateQueries({ queryKey: ["admin", "products"] });
+    },
+  });
+}
+
+/** 추가 이미지 순서·빼기와 상세 블록 저장 */
+export function useSaveProductDetail(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { gallery: string[]; detailBlocks: DetailBlock[] }) =>
+      unwrap(api.PUT("/api/admin/v1/products/{id}/detail", { params: { path: { id } }, body })),
+    onSuccess: (p) => {
+      qc.setQueryData(adminKeys.product(id), p);
+      qc.invalidateQueries({ queryKey: ["admin", "products"] });
+    },
   });
 }
 
@@ -316,3 +357,64 @@ export function addTextElement(d: MmsDraft, value = "매장 직원에게 이 화
 export function kb(bytes: number): string {
   return `${(bytes / 1024).toFixed(1)}KB`;
 }
+
+export const DELIVERY_MODE_LABELS: Record<string, string> = {
+  link: "쿠폰 페이지 링크 (알림톡 → 문자)",
+  mms_image: "바코드 이미지 (MMS → 문자)",
+  text_code: "쿠폰번호 문자 (LMS → SMS)",
+};
+
+/** 서버와 같은 정리: 앞뒤 공백, 빈 값은 없음, 템플릿은 바코드 이미지 방식에서만 */
+export function normalizeDelivery(c: DeliveryConfig): DeliveryConfig {
+  const clean = (v?: string | null) => (v ?? "").trim() || null;
+  return {
+    deliveryMode: c.deliveryMode,
+    mmsTemplateId: c.deliveryMode === "mms_image" ? c.mmsTemplateId || null : null,
+    mmsDisplayName: clean(c.mmsDisplayName),
+    mmsUsagePlace: clean(c.mmsUsagePlace),
+  };
+}
+
+export function deliveryOf(p: AdminProduct): DeliveryConfig {
+  return normalizeDelivery({
+    deliveryMode: p.deliveryMode,
+    mmsTemplateId: p.mmsTemplateId,
+    mmsDisplayName: p.mmsDisplayName,
+    mmsUsagePlace: p.mmsUsagePlace,
+  });
+}
+
+export function sameDelivery(a: DeliveryConfig, b: DeliveryConfig): boolean {
+  const x = normalizeDelivery(a);
+  const y = normalizeDelivery(b);
+  return (
+    x.deliveryMode === y.deliveryMode &&
+    x.mmsTemplateId === y.mmsTemplateId &&
+    x.mmsDisplayName === y.mmsDisplayName &&
+    x.mmsUsagePlace === y.mmsUsagePlace
+  );
+}
+
+/** 목록에서 i번째를 위(-1)·아래(+1)로 옮긴 새 배열. 끝이면 그대로 */
+export function moveItem<T>(list: readonly T[], i: number, dir: -1 | 1): T[] {
+  const j = i + dir;
+  if (i < 0 || i >= list.length || j < 0 || j >= list.length) return [...list];
+  const out = [...list];
+  const tmp = out[i] as T;
+  out[i] = out[j] as T;
+  out[j] = tmp;
+  return out;
+}
+
+/** 저장할 블록 모양 (화면용 url 빼기) */
+export function blocksForSave(blocks: readonly DetailBlockView[]): DetailBlock[] {
+  return blocks.map((b): DetailBlock => {
+    if (b.type === "image") return { type: "image", key: b.key ?? "", alt: (b.alt ?? "").trim() };
+    if (b.type === "notice") {
+      const title = (b.title ?? "").trim();
+      return { type: "notice", text: (b.text ?? "").trim(), ...(title ? { title } : {}) };
+    }
+    return { type: "text", text: (b.text ?? "").trim() };
+  });
+}
+

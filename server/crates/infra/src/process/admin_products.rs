@@ -1,6 +1,7 @@
 //! 운영 어드민 상품 조회 (F-813 일부): 목록·상세. 이미지는 공개 주소로 내보낸다
-use super::media::{display_gallery, display_url};
+use super::media::display_url;
 use super::{Ctx, PResult, ProcessError};
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -23,8 +24,19 @@ pub struct AdminProduct {
     pub mms_template_name: Option<String>,
     pub mms_display_name: Option<String>,
     pub mms_usage_place: Option<String>,
-    #[schema(value_type = Vec<String>)]
-    pub gallery: serde_json::Value,
+    /// 추가 이미지 (순서대로). 저장할 때는 `key`를 넘긴다
+    pub gallery: Vec<ImageRef>,
+    /// 상세 블록: `{type:"image", key, alt, url}` · `{type:"text", text}` · `{type:"notice", title?, text}`
+    #[schema(value_type = Vec<super::product_detail::DetailBlockView>)]
+    pub detail_blocks: serde_json::Value,
+    /// 현재 발송 설정으로 테스트 발송을 마친 시각 (판매 시작 조건)
+    pub delivery_tested_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ImageRef {
+    pub key: String,
+    pub url: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -42,15 +54,38 @@ struct Row {
     mms_display_name: Option<String>,
     mms_usage_place: Option<String>,
     gallery: serde_json::Value,
+    detail_blocks: serde_json::Value,
+    delivery_tested_at: Option<DateTime<Utc>>,
 }
 
 const SELECT: &str = "SELECT p.id, p.source, p.brand, p.name, p.status, p.delivery_mode, p.image_url, p.mms_image_key,
-        p.mms_template_id, t.name AS mms_template_name, p.mms_display_name, p.mms_usage_place, p.gallery
+        p.mms_template_id, t.name AS mms_template_name, p.mms_display_name, p.mms_usage_place, p.gallery,
+        p.detail_blocks, p.delivery_tested_at
  FROM products p LEFT JOIN mms_image_templates t ON t.id = p.mms_template_id";
 
 fn to_view(ctx: &Ctx, r: Row) -> AdminProduct {
+    let url = |k: &str| display_url(ctx, Some(k.to_string())).unwrap_or_default();
+    let gallery = r
+        .gallery
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .map(|k| ImageRef {
+            key: k.to_string(),
+            url: url(k),
+        })
+        .collect();
+    let mut detail_blocks = r.detail_blocks;
+    for b in detail_blocks.as_array_mut().into_iter().flatten() {
+        if let Some(k) = b.get("key").and_then(|k| k.as_str()).map(str::to_string) {
+            b["url"] = url(&k).into();
+        }
+    }
     AdminProduct {
-        gallery: display_gallery(ctx, &r.gallery),
+        gallery,
+        detail_blocks,
+        delivery_tested_at: r.delivery_tested_at,
         image_url: display_url(ctx, r.image_url),
         mms_image_url: display_url(ctx, r.mms_image_key),
         id: r.id,

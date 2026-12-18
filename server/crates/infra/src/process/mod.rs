@@ -13,6 +13,8 @@ pub mod mms_templates;
 pub mod notifications;
 pub mod orders;
 pub mod payments;
+pub mod product_delivery;
+pub mod product_detail;
 pub mod refunds;
 
 use crate::crypto::Crypto;

@@ -22,3 +22,19 @@ export function imageUri(url: string | null | undefined): string | null {
 export function kindLabel(kind: string): string {
   return kind === "voucher" ? "이용권" : "교환권";
 }
+
+/** 글 블록의 굵게(`**…**`)·목록(`- `)을 화면 조각으로 나눈다 (웹·앱 공통, HTML을 쓰지 않는다) */
+export type RichLine = { list: boolean; parts: { text: string; bold: boolean }[] };
+export function richLines(text: string): RichLine[] {
+  return text
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((raw) => {
+      const list = /^\s*[-•]\s+/.test(raw);
+      const line = list ? raw.replace(/^\s*[-•]\s+/, "") : raw;
+      const parts = line.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map((t) =>
+        t.startsWith("**") && t.endsWith("**") && t.length > 4 ? { text: t.slice(2, -2), bold: true } : { text: t, bold: false },
+      );
+      return { list, parts };
+    });
+}

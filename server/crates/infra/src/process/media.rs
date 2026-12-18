@@ -20,6 +20,8 @@ pub enum Slot {
     Gallery,
     /// MMS 합성용 업체 이미지 (`products.mms_image_key`, 바코드 미포함) — 가로 320px 이상
     Mms,
+    /// 상세 블록 이미지 — 올리기만 하고, 블록 저장(`product_detail::save`) 때 상품에 붙는다. 가로 750px 이상
+    Detail,
 }
 
 impl Slot {
@@ -28,6 +30,7 @@ impl Slot {
             "main" => Some(Slot::Main),
             "gallery" => Some(Slot::Gallery),
             "mms" => Some(Slot::Mms),
+            "detail" => Some(Slot::Detail),
             _ => None,
         }
     }
@@ -36,6 +39,7 @@ impl Slot {
             Slot::Main => "main",
             Slot::Gallery => "gallery",
             Slot::Mms => "mms",
+            Slot::Detail => "detail",
         }
     }
     fn min_width(self) -> u32 {
@@ -138,6 +142,8 @@ pub async fn upload_product_image(
         Slot::Gallery => {
             "UPDATE products SET gallery = gallery || to_jsonb($2::text), updated_at = now() WHERE id = $1"
         }
+        // 상세 이미지는 블록을 저장할 때 붙는다
+        Slot::Detail => "SELECT $1::uuid, $2::text",
     };
     if let Err(e) = sqlx::query(sql)
         .bind(product_id)
@@ -152,7 +158,7 @@ pub async fn upload_product_image(
     let old = match slot {
         Slot::Main => old_main,
         Slot::Mms => old_mms,
-        Slot::Gallery => None,
+        Slot::Gallery | Slot::Detail => None,
     };
     if let Some(old) = old.filter(|o| storage::is_stored_key(o) && *o != key) {
         if let Err(e) = ctx.ext.storage.delete(&old).await {
@@ -172,6 +178,13 @@ pub async fn upload_product_image(
 /// DB 이미지 값(키·주소·`sample://`) → 화면 주소
 pub fn display_url(ctx: &Ctx, value: Option<String>) -> Option<String> {
     value.map(|v| storage::display_url(ctx.ext.storage.as_ref(), &v))
+}
+
+/// 상품의 상세 이미지 키인지 (`products/{id}/detail/…`)
+pub fn is_detail_key(product_id: Uuid, key: &str) -> bool {
+    key.strip_prefix(&format!("products/{product_id}/detail/"))
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+        && storage::is_stored_key(key)
 }
 
 /// 추가 이미지 배열(키 목록) → 주소 목록

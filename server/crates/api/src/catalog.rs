@@ -78,7 +78,8 @@ pub struct ProductDetail {
     /// 추가 이미지 공개 주소
     #[schema(value_type = Vec<String>)]
     pub gallery: serde_json::Value,
-    #[schema(value_type = Vec<Object>)]
+    /// 상세 블록 (순서대로). 이미지는 `url`·`alt`
+    #[schema(value_type = Vec<infra::process::product_detail::DetailBlockView>)]
     pub detail_blocks: serde_json::Value,
     /// 상품정보제공 고시
     #[schema(value_type = Option<Object>)]

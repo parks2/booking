@@ -667,6 +667,42 @@ pub async fn sync_unresolved(ctx: &Ctx) -> PResult<usize> {
     Ok(changed)
 }
 
+/// 운영자 테스트 발송용: 메시지 템플릿(`code`)을 주어진 값으로 실제 발송과 같은 방법(`compose`)으로 조립한다.
+/// MMS면 이미지 ID는 비어 있다 — 부르는 쪽이 합성·업로드해 채운다
+pub(crate) async fn compose_sample(
+    ctx: &Ctx,
+    code: &str,
+    vars: &HashMap<&'static str, String>,
+) -> PResult<Body> {
+    let row: Option<(String, Option<String>, String, String)> = sqlx::query_as(
+        "SELECT channel, kakao_template_id, body, fallback_body FROM message_templates WHERE code = $1 AND active",
+    )
+    .bind(code)
+    .fetch_optional(&ctx.pool)
+    .await?;
+    let Some((channel, kakao_template_id, body, fallback_body)) = row else {
+        return Err(ProcessError::rule(
+            422,
+            "MESSAGE_TEMPLATE_MISSING",
+            format!("메시지 템플릿 {code}이 없어요"),
+        ));
+    };
+    let n = NotificationRow {
+        template_code: code.to_string(),
+        coupon_id: None,
+        order_id: None,
+        to_phone_enc: None,
+        variables: serde_json::Value::Null,
+        status: "queued".into(),
+        provider_request_id: None,
+        channel,
+        kakao_template_id,
+        body,
+        fallback_body,
+    };
+    compose(ctx, &n, vars)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -16,6 +16,8 @@ use infra::process::mms_templates::{
     self as tpl, Draft, Preview, ProductMmsPreview, TemplateDetail, TemplateSummary, TestSent,
     VersionInfo,
 };
+use infra::process::product_delivery::{self, DeliveryConfig, DeliveryTest};
+use infra::process::product_detail::{self, DetailBlock};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -132,7 +134,7 @@ pub async fn product(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ImageParams {
-    /// main(대표) · gallery(추가)
+    /// main(대표) · gallery(추가, 끝에 붙는다) · detail(상세 블록용 — 블록을 저장할 때 붙는다)
     pub slot: String,
 }
 
@@ -173,10 +175,11 @@ pub async fn upload_image(
     let slot = match p.slot.as_str() {
         "main" => Slot::Main,
         "gallery" => Slot::Gallery,
+        "detail" => Slot::Detail,
         _ => {
             return Err(ApiError::BadRequest(
                 "INVALID_SLOT",
-                "slot은 main·gallery예요".into(),
+                "slot은 main·gallery·detail이에요".into(),
             ))
         }
     };
@@ -206,6 +209,80 @@ pub async fn product_mms_preview(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ProductMmsPreview>, ApiError> {
     Ok(Json(tpl::product_preview(&s.ctx, &a, id).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliveryTestRequest {
+    pub phone: String,
+    #[serde(flatten)]
+    pub config: DeliveryConfig,
+}
+
+/// 바꿀(또는 지금) 발송 설정으로 테스트 발송 — 실제 쿠폰 도착 메시지와 같은 조립, 샘플 쿠폰번호
+#[utoipa::path(operation_id = "admin_product_delivery_test", post, path = "/api/admin/v1/products/{id}/test-send", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = DeliveryTestRequest,
+    responses((status = 200, body = DeliveryTest),
+              (status = 422, body = crate::error::Problem, description = "INVALID_PHONE · DELIVERY_MODE_NOT_ALLOWED · TEMPLATE_REQUIRED · TEMPLATE_NOT_PUBLISHED · MMS_IMAGE_REQUIRED")))]
+pub async fn product_test_send(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeliveryTestRequest>,
+) -> Result<Json<DeliveryTest>, ApiError> {
+    Ok(Json(
+        product_delivery::test_send(&s.ctx, &a, id, &b.phone, b.config).await?,
+    ))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliveryRequest {
+    #[serde(flatten)]
+    pub config: DeliveryConfig,
+    /// 이 설정으로 보낸 테스트 발송 (판매 중이면 바꿀 때 필수)
+    #[serde(default)]
+    pub test_id: Option<Uuid>,
+}
+
+/// 발송 방식·템플릿·이미지 문구 저장 (BR-77)
+#[utoipa::path(operation_id = "admin_product_delivery", put, path = "/api/admin/v1/products/{id}/delivery", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = DeliveryRequest,
+    responses((status = 200, body = AdminProduct),
+              (status = 422, body = crate::error::Problem, description = "DELIVERY_TEST_REQUIRED · DELIVERY_TEST_MISMATCH · TEMPLATE_NOT_PUBLISHED …")))]
+pub async fn product_delivery(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeliveryRequest>,
+) -> Result<Json<AdminProduct>, ApiError> {
+    Ok(Json(
+        product_delivery::save(&s.ctx, &a, id, b.config, b.test_id).await?,
+    ))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailRequest {
+    /// 추가 이미지 키 (순서대로, 이미 올린 것 중에서)
+    pub gallery: Vec<String>,
+    pub detail_blocks: Vec<DetailBlock>,
+}
+
+/// 추가 이미지 순서·빼기와 상세 블록 저장 (BR-78)
+#[utoipa::path(operation_id = "admin_product_detail", put, path = "/api/admin/v1/products/{id}/detail", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = DetailRequest,
+    responses((status = 200, body = AdminProduct),
+              (status = 422, body = crate::error::Problem, description = "ALT_REQUIRED · LINK_NOT_ALLOWED · UNKNOWN_IMAGE · TOO_MANY_BLOCKS …")))]
+pub async fn product_detail(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DetailRequest>,
+) -> Result<Json<AdminProduct>, ApiError> {
+    Ok(Json(
+        product_detail::save(&s.ctx, &a, id, b.gallery, b.detail_blocks).await?,
+    ))
 }
 
 #[utoipa::path(operation_id = "admin_templates", get, path = "/api/admin/v1/mms-templates", tag = "admin", security(("bearer" = [])),
@@ -367,7 +444,7 @@ pub async fn republish(
 }
 
 pub fn routes() -> axum::Router<AppState> {
-    use axum::routing::{get, post};
+    use axum::routing::{get, post, put};
     axum::Router::new()
         .route("/auth/login", post(login))
         .route("/me", get(me))
@@ -376,6 +453,9 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/products/{id}/images", post(upload_image))
         .route("/products/{id}/mms-image", post(upload_mms_image))
         .route("/products/{id}/mms-preview", post(product_mms_preview))
+        .route("/products/{id}/test-send", post(product_test_send))
+        .route("/products/{id}/delivery", put(product_delivery))
+        .route("/products/{id}/detail", put(product_detail))
         .route("/mms-templates", get(templates).post(create_template))
         .route("/mms-templates/{id}", get(template).put(save_template))
         .route("/mms-templates/{id}/preview", post(preview_template))

@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from "react-router-dom";
 import { kindLabel, useProduct, won } from "@yeogi/api";
 import { Thumb } from "../components/ProductCard";
+import { DetailBlocks, Gallery } from "../components/DetailBlocks";
 import { ErrorState, Loading } from "../components/States";
 import { store } from "../checkout/store";
 
@@ -33,6 +34,7 @@ export function ProductPage() {
         <span>쿠폰 상품 상세</span>
       </header>
       <Thumb url={p.imageUrl} label={`${p.name} 대표 사진`} className="hero" />
+      <Gallery urls={p.gallery} name={p.name} />
       <section className="pad">
         <span className="badge">쿠폰 · 날짜 예약 없이 기간 안에 사용 · {kindLabel(p.kind)}</span>
         <p className="muted">
@@ -73,6 +75,7 @@ export function ProductPage() {
         )}
       </dl>
       {p.description && <p className="pad body">{p.description}</p>}
+      <DetailBlocks blocks={p.detailBlocks} />
       <footer className="buy">
         {p.soldOut ? (
           <button className="btn wide" disabled>품절됐어요</button>
