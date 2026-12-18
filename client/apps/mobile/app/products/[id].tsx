@@ -1,9 +1,10 @@
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { kindLabel, useProduct, won } from "@yeogi/api";
 import { color, radius } from "@yeogi/tokens";
 import { Button, ErrorState, Loading, Thumb } from "../../src/ui";
+import { store } from "../../src/store";
 
 export default function ProductDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -19,7 +20,17 @@ export default function ProductDetail() {
     );
   }
   const p = product.data;
-  const soon = () => Alert.alert("준비 중", "주문은 다음 스프린트(S2)에서 연결돼요");
+  // 나에게 구매: 이미 담은 예약은 그대로 두고 쿠폰을 담는다 (BR-89)
+  const buySelf = () => {
+    const d = store.draft();
+    store.saveDraft({
+      purpose: "self",
+      coupon: { productId: p.id, name: p.name, brand: p.brand, unitPrice: p.salePrice, validDays: p.validDays, quantity: 1 },
+      bookings: d?.purpose === "self" ? d.bookings : [],
+      recipients: [],
+    });
+    router.push("/checkout");
+  };
 
   return (
     <View style={{ flex: 1 }}>
@@ -54,8 +65,8 @@ export default function ProductDetail() {
           <Button label="품절됐어요" disabled />
         ) : (
           <>
-            <Button label="나에게 구매" variant="ghost" onPress={soon} />
-            <Button label="선물하기" onPress={soon} />
+            <Button label="나에게 구매" variant="ghost" onPress={buySelf} />
+            <Button label="선물하기" onPress={() => router.push(`/gift/${p.id}`)} />
           </>
         )}
       </SafeAreaView>

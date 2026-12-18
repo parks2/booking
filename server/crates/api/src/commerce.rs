@@ -96,7 +96,7 @@ pub struct Term {
 pub async fn current_terms(State(s): State<AppState>) -> Result<Json<Vec<Term>>, ApiError> {
     let rows: Vec<Term> = sqlx::query_as(
         "SELECT DISTINCT ON (kind) id, kind, version, required, body_url FROM terms
-         WHERE effective_at <= now() AND kind IN ('service','privacy','refund','marketing','minor_notice')
+         WHERE effective_at <= now() AND kind IN ('service','privacy','refund','marketing','minor_notice','travel_terms','privacy_third_party')
          ORDER BY kind, effective_at DESC",
     )
     .fetch_all(&s.pool)

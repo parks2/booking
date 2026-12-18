@@ -120,7 +120,12 @@ impl Messenger for MockMessenger {
             .lock()
             .unwrap()
             .insert(request_id.into(), Some(idx));
-        tracing::info!(to = %mask(&msg.to), channel = msg.body.channel(), "[mock] message accepted");
+        // mock은 실제로 보내지 않는다. 로컬에서 인증번호를 볼 수 있게 짧은 문자만 본문을 남긴다
+        let preview = match &msg.body {
+            Body::Sms { text } => text.as_str(),
+            _ => "",
+        };
+        tracing::info!(to = %mask(&msg.to), channel = msg.body.channel(), text = preview, "[mock] message accepted");
         if let Some((kind, code, true)) = fault {
             return Err(IntegrationError::new(
                 kind,

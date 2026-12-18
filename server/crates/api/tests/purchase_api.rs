@@ -130,6 +130,22 @@ async fn otp_order_confirm_lookup(pool: PgPool) {
     let (st, terms) = call(&t, "GET", "/api/v1/terms/current", None, None, None).await;
     assert_eq!(st, 200);
     assert!(terms.as_array().unwrap().len() >= 3);
+    // 예약 주문의 필수 약관도 내려줘야 화면이 동의받을 수 있다 (BR-94)
+    let kinds: Vec<&str> = terms
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["kind"].as_str().unwrap())
+        .collect();
+    for k in [
+        "service",
+        "privacy",
+        "refund",
+        "travel_terms",
+        "privacy_third_party",
+    ] {
+        assert!(kinds.contains(&k), "{k} 없음");
+    }
 
     // 인증 없이는 주문 불가
     let (st, _) = call(

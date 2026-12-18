@@ -2,6 +2,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { kindLabel, useProduct, won } from "@yeogi/api";
 import { Thumb } from "../components/ProductCard";
 import { ErrorState, Loading } from "../components/States";
+import { store } from "../checkout/store";
 
 export function ProductPage() {
   const { id = "" } = useParams();
@@ -14,6 +15,17 @@ export function ProductPage() {
     return notFound ? <div className="state">판매가 끝났거나 없는 상품이에요.</div> : <ErrorState onRetry={() => product.refetch()} />;
   }
   const p = product.data;
+  // 나에게 구매: 이미 담은 예약은 그대로 두고 쿠폰을 담는다 (예약 + 쿠폰 한 번에 결제, BR-89)
+  const buySelf = () => {
+    const d = store.draft();
+    store.saveDraft({
+      purpose: "self",
+      coupon: { productId: p.id, name: p.name, brand: p.brand, unitPrice: p.salePrice, validDays: p.validDays, quantity: 1 },
+      bookings: d?.purpose === "self" ? d.bookings : [],
+      recipients: [],
+    });
+    nav("/checkout");
+  };
   return (
     <div className="screen detail">
       <header className="bar">
@@ -66,8 +78,8 @@ export function ProductPage() {
           <button className="btn wide" disabled>품절됐어요</button>
         ) : (
           <>
-            <button className="btn ghost" onClick={() => alert("주문은 다음 스프린트(S2)에서 연결돼요")}>나에게 구매</button>
-            <button className="btn" onClick={() => alert("주문은 다음 스프린트(S2)에서 연결돼요")}>선물하기</button>
+            <button className="btn ghost" onClick={buySelf}>나에게 구매</button>
+            <button className="btn" onClick={() => nav(`/gift/new/${p.id}`)}>선물하기</button>
           </>
         )}
       </footer>

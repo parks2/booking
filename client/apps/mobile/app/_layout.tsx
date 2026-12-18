@@ -25,6 +25,10 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="products/index" options={{ title: "상품 찾기" }} />
           <Stack.Screen name="products/[id]" options={{ title: "쿠폰 상품 상세" }} />
+          <Stack.Screen name="gift/[productId]" options={{ title: "선물하기" }} />
+          <Stack.Screen name="checkout" options={{ title: "주문서" }} />
+          <Stack.Screen name="pay/mock" options={{ title: "테스트 결제", presentation: "modal" }} />
+          <Stack.Screen name="orders/[orderNo]" options={{ title: "주문 완료" }} />
         </Stack>
       </ApiProvider>
     </QueryClientProvider>

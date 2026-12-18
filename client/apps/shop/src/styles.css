@@ -32,13 +32,13 @@ button { font: inherit; cursor: pointer; }
   border-radius: var(--radius-chip); padding: 2px 8px; }
 .muted { color: var(--color-ink-muted); margin: 0; }
 .small { font-size: 13px; }
-.price { font-weight: 800; font-size: 16px; display: flex; gap: 6px; align-items: baseline; }
+.price { white-space: nowrap; font-weight: 800; font-size: 16px; display: flex; gap: 6px; align-items: baseline; }
 .price em { font-style: normal; color: var(--color-urgent); }
 .price s { color: var(--color-ink-muted); font-weight: 400; font-size: 14px; }
 .price.big { font-size: 26px; margin: 8px 0 0; }
 .list { display: flex; flex-direction: column; gap: 10px; padding: 4px 20px; }
 .state { padding: 48px 20px; text-align: center; color: var(--color-ink-muted); }
-.btn { height: 52px; border-radius: var(--radius-button); border: 0; background: var(--color-primary); color: #fff; font-weight: 700; padding: 0 18px; flex: 1; }
+.btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; height: 52px; border-radius: var(--radius-button); border: 0; background: var(--color-primary); color: #fff; font-weight: 700; padding: 0 18px; flex: 1; }
 .btn.small { height: 44px; flex: 0 0 auto; }
 .btn.ghost { background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-line-strong); }
 .btn.wide { width: 100%; }
@@ -61,3 +61,65 @@ button { font: inherit; cursor: pointer; }
 .body { font-size: 15px; }
 .buy { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 480px; display: flex; gap: 8px;
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--color-surface); border-top: 1px solid var(--color-line); }
+/* ---------- 주문서·결제 (S2) ---------- */
+.flow { padding-bottom: 112px; }
+.bar .step { margin-left: auto; font-size: 13px; color: var(--color-ink-muted); font-weight: 600; }
+.box { margin: 12px 16px 0; padding: 16px; background: var(--color-surface); border-radius: var(--radius-card); border: 1px solid var(--color-line); display: flex; flex-direction: column; gap: 10px; }
+.box h2 { font-size: 16px; margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.box h2 .muted { font-weight: 500; font-size: 13px; }
+.item { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--color-line); }
+.item:last-child { border-bottom: 0; padding-bottom: 0; }
+.item .line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.item strong { font-size: 15px; }
+.badge.coupon { color: var(--color-info-ink); background: var(--color-info-soft); }
+.badge.warn { color: var(--color-urgent-ink); background: var(--color-urgent-soft); }
+.badge.done { color: var(--color-primary-ink); background: var(--color-primary-soft); }
+.badge.fail { color: var(--color-danger); background: var(--color-danger-soft); }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-ink-muted); }
+.field input, .field textarea, .input { height: 48px; border-radius: var(--radius-input); border: 1px solid var(--color-line-strong); padding: 0 14px;
+  font: inherit; font-size: 16px; color: var(--color-ink); background: var(--color-surface); width: 100%; }
+.field textarea { height: auto; min-height: 88px; padding: 12px 14px; resize: vertical; }
+.field input:focus, .field textarea:focus, .input:focus { outline: 2px solid var(--color-primary); outline-offset: -1px; }
+.inline { display: flex; gap: 8px; align-items: stretch; }
+.inline > input { flex: 1; min-width: 0; }
+.ok { color: var(--color-primary-ink); font-size: 13px; font-weight: 600; margin: 0; }
+.err { color: var(--color-danger); font-size: 13px; margin: 0; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--color-primary); flex-shrink: 0; }
+.check.all { font-weight: 700; font-size: 15px; }
+.terms { display: flex; flex-direction: column; gap: 8px; padding-left: 30px; }
+.terms a { color: var(--color-ink-muted); text-decoration: underline; font-size: 13px; margin-left: auto; flex-shrink: 0; }
+.sum { display: flex; justify-content: space-between; font-size: 14px; }
+.sum.total { font-size: 17px; font-weight: 800; padding-top: 8px; border-top: 1px solid var(--color-line); }
+.policy { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--color-ink-muted); display: flex; flex-direction: column; gap: 4px; }
+.method { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--radius-input); border: 2px solid var(--color-primary); font-weight: 600; font-size: 15px; }
+.chips.flush { padding: 0; flex-wrap: wrap; overflow: visible; }
+.chip.on { background: var(--color-primary-soft); border-color: var(--color-primary); color: var(--color-primary-ink); }
+.chip .x { border: 0; background: none; padding: 0 0 0 6px; font-size: 16px; color: var(--color-ink-muted); }
+.buy.stack { flex-direction: column; gap: 6px; }
+.buy .sumline { display: flex; justify-content: space-between; font-size: 14px; color: var(--color-ink-muted); }
+.buy .sumline strong { color: var(--color-ink); font-size: 16px; }
+.qty { display: inline-flex; align-items: center; gap: 4px; }
+.qty button { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--color-line-strong); background: var(--color-surface); }
+.qty span { min-width: 24px; text-align: center; font-weight: 700; }
+.link { border: 0; background: none; color: var(--color-primary-ink); font-weight: 600; padding: 0; text-decoration: underline; font-size: 14px; }
+.hero-msg { padding: 28px 20px 8px; display: flex; flex-direction: column; gap: 6px; }
+.hero-msg h1 { font-size: 22px; line-height: 1.4; margin: 0; }
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.timeline li { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.timeline .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--color-line-strong); flex-shrink: 0; }
+.timeline .done .dot { background: var(--color-primary); }
+.timeline .now .dot { background: var(--color-urgent); animation: pulse 1.2s infinite; }
+.timeline li span:last-child { margin-left: auto; color: var(--color-ink-muted); font-size: 13px; }
+@keyframes pulse { 50% { opacity: .35; } }
+.note { margin: 12px 16px 0; padding: 14px 16px; border-radius: var(--radius-card); background: var(--color-surface-muted); font-size: 13px; color: var(--color-ink-muted); }
+.note strong { color: var(--color-ink); }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.compare div { padding: 12px; border-radius: 12px; background: var(--color-surface-muted); display: flex; flex-direction: column; }
+.compare .now { background: var(--color-urgent-soft); }
+.compare strong { font-size: 18px; }
+.mockpay { max-width: 400px; margin: 10vh auto 0; padding: 24px; background: var(--color-surface); border-radius: var(--radius-hero); border: 1px solid var(--color-line); display: flex; flex-direction: column; gap: 12px; }
+.dates { display: grid; grid-template-columns: 1fr 1fr 72px; gap: 8px; }
+.offer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--color-line); }
+.offer button { flex: 0 0 auto; }
+.box .btn, .buy.stack .btn, .mockpay .btn, .state .btn { flex: none; }
