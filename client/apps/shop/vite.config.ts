@@ -6,6 +6,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": process.env.API_URL ?? "http://localhost:8080" },
+    proxy: {
+      "/api": process.env.API_URL ?? "http://localhost:8080",
+      // 로컬 저장소 이미지 (STORAGE_PROVIDER=local)
+      "/files": process.env.API_URL ?? "http://localhost:8080",
+    },
   },
 });

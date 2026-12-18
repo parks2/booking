@@ -8,3 +8,4 @@ export * from "./usePayment";
 export * from "./mine";
 export * from "./usePhoneAuth";
 export * from "./barcode";
+export * from "./admin";

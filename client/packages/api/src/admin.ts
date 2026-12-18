@@ -1,0 +1,318 @@
+// 운영 어드민(웹 전용) API 훅 — `/api/admin/v1`. 운영자 토큰은 탭을 닫으면 사라지게 sessionStorage에 둔다(앱에서 쓰지 않음).
+import { createContext, createElement, useContext, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import createClient, { type Middleware } from "openapi-fetch";
+import type { components, paths } from "./schema";
+import { ApiError, unwrap } from "./client";
+
+type S = components["schemas"];
+export type AdminUser = S["AdminUser"];
+export type AdminProduct = S["AdminProduct"];
+export type MmsDraft = S["Draft"];
+export type MmsTemplateSummary = S["TemplateSummary"];
+export type MmsTemplateDetail = S["TemplateDetail"];
+export type MmsPreview = S["Preview"];
+export type MmsVersion = S["VersionInfo"];
+export type ProductMmsPreview = S["ProductMmsPreview"];
+export type Uploaded = S["Uploaded"];
+
+/** 레이아웃 요소 (mms_render `Element`) */
+export type LayoutElement = {
+  type: "product_image" | "logo" | "rect" | "text" | "barcode" | "coupon_code";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  value?: string;
+  size?: number;
+  minSize?: number;
+  bold?: boolean;
+  color?: string;
+  align?: "left" | "center" | "right";
+};
+export type Layout = { background?: string; elements: LayoutElement[] };
+
+export type TokenStore = { get(): string | null; set(token: string | null): void };
+
+export function sessionTokenStore(key = "yeogi.admin.token"): TokenStore {
+  return {
+    get: () => (typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(key)),
+    set: (t) => {
+      if (typeof sessionStorage === "undefined") return;
+      if (t) sessionStorage.setItem(key, t);
+      else sessionStorage.removeItem(key);
+    },
+  };
+}
+
+export function createAdminClient(baseUrl: string, tokens: TokenStore, onUnauthorized?: () => void) {
+  const auth: Middleware = {
+    onRequest({ request }) {
+      const t = tokens.get();
+      if (t) request.headers.set("Authorization", `Bearer ${t}`);
+      return request;
+    },
+    onResponse({ response, request }) {
+      if (response.status === 401 && !request.url.endsWith("/auth/login")) {
+        tokens.set(null);
+        onUnauthorized?.();
+      }
+      return response;
+    },
+  };
+  const api = createClient<paths>({ baseUrl });
+  api.use(auth);
+  /** 이미지 파일 그대로 올리기 (JPG·PNG·WebP) */
+  async function upload(path: string, file: Blob): Promise<Uploaded> {
+    const t = tokens.get();
+    const res = await fetch(baseUrl + path, {
+      method: "POST",
+      headers: { "Content-Type": file.type || "application/octet-stream", ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+      body: file,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      tokens.set(null);
+      onUnauthorized?.();
+    }
+    if (!res.ok) throw new ApiError(res.status, body);
+    return body as Uploaded;
+  }
+  return { api, tokens, upload };
+}
+
+export type AdminClient = ReturnType<typeof createAdminClient>;
+
+const Ctx = createContext<AdminClient | null>(null);
+
+export function AdminProvider({ client, children }: { client: AdminClient; children: ReactNode }) {
+  return createElement(Ctx.Provider, { value: client }, children);
+}
+
+function useAdmin(): AdminClient {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("AdminProvider가 필요해요");
+  return c;
+}
+
+export const adminKeys = {
+  me: ["admin", "me"] as const,
+  products: (q: string, mode: string) => ["admin", "products", q, mode] as const,
+  product: (id: string) => ["admin", "product", id] as const,
+  templates: ["admin", "mms-templates"] as const,
+  template: (id: string) => ["admin", "mms-template", id] as const,
+  versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
+};
+
+export function useAdminLogin() {
+  const { api, tokens } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { email: string; password: string; otp: string }) => unwrap(api.POST("/api/admin/v1/auth/login", { body })),
+    onSuccess: (r) => {
+      tokens.set(r.token);
+      qc.setQueryData(adminKeys.me, r.admin);
+    },
+  });
+}
+
+export function useAdminLogout() {
+  const { tokens } = useAdmin();
+  const qc = useQueryClient();
+  return () => {
+    tokens.set(null);
+    qc.clear();
+  };
+}
+
+export function useAdminMe() {
+  const { api, tokens } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.me,
+    queryFn: () => unwrap(api.GET("/api/admin/v1/me")),
+    enabled: !!tokens.get(),
+    retry: false,
+  });
+}
+
+export function useAdminProducts(q: string, deliveryMode = "") {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.products(q, deliveryMode),
+    queryFn: () =>
+      unwrap(api.GET("/api/admin/v1/products", { params: { query: { q: q || undefined, deliveryMode: deliveryMode || undefined } } })),
+  });
+}
+
+export function useAdminProduct(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.product(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/products/{id}", { params: { path: { id } } })),
+  });
+}
+
+/** slot: main(대표) · gallery(추가) · mms(MMS 합성용) */
+export function useUploadProductImage(id: string, slot: "main" | "gallery" | "mms") {
+  const { upload } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: Blob) =>
+      upload(slot === "mms" ? `/api/admin/v1/products/${id}/mms-image` : `/api/admin/v1/products/${id}/images?slot=${slot}`, file),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: adminKeys.product(id) });
+      qc.invalidateQueries({ queryKey: ["admin", "products"] });
+    },
+  });
+}
+
+export function useProductMmsPreview(id: string) {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/admin/v1/products/{id}/mms-preview", { params: { path: { id } } })),
+  });
+}
+
+export function useMmsTemplates() {
+  const { api } = useAdmin();
+  return useQuery({ queryKey: adminKeys.templates, queryFn: () => unwrap(api.GET("/api/admin/v1/mms-templates")) });
+}
+
+export function useMmsTemplate(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.template(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/mms-templates/{id}", { params: { path: { id } } })),
+  });
+}
+
+export function useCreateMmsTemplate() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; preset: string; barcodeFormat: string }) => unwrap(api.POST("/api/admin/v1/mms-templates", { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.templates }),
+  });
+}
+
+function useTemplateMutation<V>(id: string, fn: (api: AdminClient["api"], v: V) => Promise<MmsTemplateDetail>) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: V) => fn(api, v),
+    onSuccess: (d) => {
+      qc.setQueryData(adminKeys.template(id), d);
+      qc.invalidateQueries({ queryKey: adminKeys.templates });
+      qc.invalidateQueries({ queryKey: adminKeys.versions(id) });
+    },
+  });
+}
+
+export function useSaveMmsTemplate(id: string) {
+  return useTemplateMutation(id, (api, body: { name?: string; draft: MmsDraft }) =>
+    unwrap(api.PUT("/api/admin/v1/mms-templates/{id}", { params: { path: { id } }, body })),
+  );
+}
+
+export function usePublishMmsTemplate(id: string) {
+  return useTemplateMutation(id, (api, scanChecked: boolean) =>
+    unwrap(api.POST("/api/admin/v1/mms-templates/{id}/publish", { params: { path: { id } }, body: { scanChecked } })),
+  );
+}
+
+export function useRepublishMmsTemplate(id: string) {
+  return useTemplateMutation(id, (api, version: number) =>
+    unwrap(api.POST("/api/admin/v1/mms-templates/{id}/republish", { params: { path: { id }, query: { version } } })),
+  );
+}
+
+export function usePreviewMmsTemplate(id: string) {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: (body: { draft?: MmsDraft; productId?: string }) =>
+      unwrap(api.POST("/api/admin/v1/mms-templates/{id}/preview", { params: { path: { id } }, body })),
+  });
+}
+
+export function useTestSendMmsTemplate(id: string) {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: (body: { phone: string; productId?: string }) =>
+      unwrap(api.POST("/api/admin/v1/mms-templates/{id}/test-send", { params: { path: { id } }, body })),
+  });
+}
+
+export function useMmsVersions(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.versions(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/mms-templates/{id}/versions", { params: { path: { id } } })),
+  });
+}
+
+// ── 생성기 화면 도우미 (순수 함수, 테스트 있음) ──
+
+export const ELEMENT_LABELS: Record<LayoutElement["type"], string> = {
+  product_image: "상품 이미지",
+  logo: "서비스 로고",
+  rect: "색 띠",
+  text: "문구",
+  barcode: "바코드",
+  coupon_code: "쿠폰번호 숫자",
+};
+
+export const PRESET_LABELS: Record<string, string> = {
+  image_top: "상품 이미지 위 + 바코드 아래",
+  brand_color: "브랜드 색 배경 + 가운데 바코드",
+  image_full: "상품 이미지 전체 + 흰 카드",
+};
+
+/** 문구에 넣을 수 있는 값 (BR-25g) */
+export const TEXT_VARIABLES: [string, string][] = [
+  ["{brand}", "브랜드명"],
+  ["{display_name}", "제휴 상품명"],
+  ["{valid_until}", "유효기간"],
+  ["{usage_place}", "사용처"],
+  ["{service_name}", "서비스 이름"],
+];
+
+/** 바코드·쿠폰번호는 뺄 수 없다 (DB 제약·BR-25g) */
+export function isRequiredElement(t: LayoutElement["type"]): boolean {
+  return t === "barcode" || t === "coupon_code";
+}
+
+export function draftLayout(d: MmsDraft): Layout {
+  return d.layout as unknown as Layout;
+}
+
+/** i번째 요소를 고친 새 초안 (숫자는 정수로) */
+export function patchElement(d: MmsDraft, i: number, patch: Partial<LayoutElement>): MmsDraft {
+  const layout = draftLayout(d);
+  const fixed: Partial<LayoutElement> = { ...patch };
+  for (const k of ["x", "y", "w", "h", "size", "minSize"] as const) {
+    const v = fixed[k];
+    if (typeof v === "number") fixed[k] = Math.max(0, Math.round(v));
+  }
+  const elements = layout.elements.map((e, k) => (k === i ? { ...e, ...fixed } : e));
+  return { ...d, layout: { ...layout, elements } as unknown as MmsDraft["layout"] };
+}
+
+/** 요소 빼기 (필수 요소는 그대로) */
+export function removeElement(d: MmsDraft, i: number): MmsDraft {
+  const layout = draftLayout(d);
+  const e = layout.elements[i];
+  if (!e || isRequiredElement(e.type)) return d;
+  return { ...d, layout: { ...layout, elements: layout.elements.filter((_, k) => k !== i) } as unknown as MmsDraft["layout"] };
+}
+
+/** 문구 요소 더하기 (아래쪽 빈 곳에) */
+export function addTextElement(d: MmsDraft, value = "매장 직원에게 이 화면을 보여 주세요"): MmsDraft {
+  const layout = draftLayout(d);
+  const el: LayoutElement = { type: "text", x: 40, y: Math.max(0, d.canvasH - 120), w: Math.max(40, d.canvasW - 80), h: 34, value, size: 22, minSize: 16, align: "center", color: "#5C5852" };
+  return { ...d, layout: { ...layout, elements: [...layout.elements, el] } as unknown as MmsDraft["layout"] };
+}
+
+/** "12.3KB" */
+export function kb(bytes: number): string {
+  return `${(bytes / 1024).toFixed(1)}KB`;
+}

@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ApiProvider, createApiClient } from "@yeogi/api";
+import { ApiProvider, createApiClient, setAssetBase } from "@yeogi/api";
 import { cssVariables } from "@yeogi/tokens";
 import "./styles.css";
 import { Layout } from "./components/Layout";
@@ -27,6 +27,7 @@ document.head.prepend(style);
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
 const api = createApiClient(import.meta.env.VITE_API_URL ?? "");
+setAssetBase(import.meta.env.VITE_API_URL ?? "");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageUri, kindLabel, won } from "./format";
+import { imageUri, kindLabel, setAssetBase, won } from "./format";
 
 describe("format", () => {
   it("won", () => {
@@ -11,6 +11,12 @@ describe("format", () => {
     expect(imageUri("sample://surf")).toBeNull();
     expect(imageUri(null)).toBeNull();
     expect(imageUri("https://cdn.example/a.jpg")).toBe("https://cdn.example/a.jpg");
+    // 로컬 저장소 상대 주소: 웹은 같은 출처, 앱은 API 주소를 붙인다
+    expect(imageUri("/files/products/a.jpg")).toBe("/files/products/a.jpg");
+    setAssetBase("http://10.0.2.2:8080/");
+    expect(imageUri("/files/products/a.jpg")).toBe("http://10.0.2.2:8080/files/products/a.jpg");
+    expect(imageUri("//evil.example/a.jpg")).toBeNull();
+    setAssetBase("");
   });
   it("kindLabel", () => {
     expect(kindLabel("voucher")).toBe("이용권");

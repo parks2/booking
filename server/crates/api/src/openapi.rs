@@ -29,10 +29,26 @@ use utoipa::OpenApi;
         crate::coupon::extend,
         crate::mine::orders,
         crate::mine::trips,
+        crate::admin::login,
+        crate::admin::me,
+        crate::admin::products,
+        crate::admin::product,
+        crate::admin::upload_image,
+        crate::admin::upload_mms_image,
+        crate::admin::product_mms_preview,
+        crate::admin::templates,
+        crate::admin::create_template,
+        crate::admin::template,
+        crate::admin::save_template,
+        crate::admin::preview_template,
+        crate::admin::test_send,
+        crate::admin::publish,
+        crate::admin::versions,
+        crate::admin::republish,
     ),
     components(schemas(crate::error::Problem)),
     modifiers(&BearerAuth),
-    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"), (name = "booking", description = "숙소·렌터카 예약, 항공 연결"), (name = "coupon", description = "받는 분 쿠폰 페이지·연장"), (name = "me", description = "휴대폰 번호로 내 주문·내 이용권"))
+    tags((name = "catalog", description = "전시"), (name = "auth", description = "휴대폰 인증·약관"), (name = "orders", description = "주문·결제"), (name = "booking", description = "숙소·렌터카 예약, 항공 연결"), (name = "coupon", description = "받는 분 쿠폰 페이지·연장"), (name = "me", description = "휴대폰 번호로 내 주문·내 이용권"), (name = "admin", description = "운영 어드민 (/api/admin/v1)"))
 )]
 pub struct ApiDoc;
 

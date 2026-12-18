@@ -9,6 +9,806 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/v1/auth/login": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "LOGIN_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LOGIN_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/v1/me": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/mms-templates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "templates",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "create_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTemplate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NAME_TAKEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/mms-templates/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "save_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BARCODE_TOO_SMALL · ELEMENT_OVERLAP · OUT_OF_CANVAS · MISSING_ELEMENT · LAYOUT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/mms-templates/{id}/preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "preview_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/mms-templates/{id}/publish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "publish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자(super)만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "SCAN_NOT_CHECKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/mms-templates/{id}/republish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "republish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/mms-templates/{id}/test-send": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "test_send",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestSendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestSent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/mms-templates/{id}/versions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "versions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VersionInfo"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/products": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "products",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deliveryMode",
+            "in": "query",
+            "description": "link · mms_image · text_code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminProduct"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/products/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "product",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProduct"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/products/{id}/images": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "본문은 이미지 파일 그대로 (JPG·PNG·WebP, 2MB 이하)",
+        "operationId": "upload_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "slot",
+            "in": "query",
+            "description": "main(대표) · gallery(추가)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IMAGE_FORMAT · IMAGE_TOO_LARGE · IMAGE_TOO_SMALL · IMAGE_TOO_BIG · GALLERY_FULL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/products/{id}/mms-image": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "MMS 합성용 업체 상품 이미지 (바코드 미포함, 가로 320px 이상)",
+        "operationId": "upload_mms_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/products/{id}/mms-preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "product_mms_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductMmsPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "NO_PUBLISHED_TEMPLATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/otp": {
       "post": {
         "tags": [
@@ -1164,6 +1964,107 @@
   },
   "components": {
     "schemas": {
+      "AdminProduct": {
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "brand",
+          "name",
+          "status",
+          "deliveryMode",
+          "gallery"
+        ],
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "description": "link · mms_image · text_code"
+          },
+          "gallery": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mmsDisplayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mmsImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MMS 합성용 업체 이미지 (공개 주소)"
+          },
+          "mmsTemplateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "mmsTemplateName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mmsUsagePlace": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "vendor · direct"
+          },
+          "status": {
+            "type": "string",
+            "description": "draft · on_sale · paused · ended …"
+          }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "description": "로그인한 운영자",
+        "required": [
+          "id",
+          "email",
+          "role"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
       "Barcode": {
         "type": "object",
         "description": "매장 스캐너용 바코드. 화면에서 그린다 (05-api §2.4). 형식: 바코드 MMS 쿠폰은 문자 이미지와 같게 템플릿 게시본,\n그 밖은 벤더 설정(`vendors.barcode_format`, O-13), 직접 발행은 CODE128",
@@ -1706,6 +2607,27 @@
           }
         }
       },
+      "CreateTemplate": {
+        "type": "object",
+        "required": [
+          "name",
+          "preset",
+          "barcodeFormat"
+        ],
+        "properties": {
+          "barcodeFormat": {
+            "type": "string",
+            "description": "code128 · qr"
+          },
+          "name": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string",
+            "description": "image_top · brand_color · image_full"
+          }
+        }
+      },
       "Curation": {
         "type": "object",
         "required": [
@@ -1725,6 +2647,41 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "Draft": {
+        "type": "object",
+        "description": "편집 중인 초안 (`mms_image_templates.draft_layout`에 그대로 저장)",
+        "required": [
+          "preset",
+          "barcodeFormat",
+          "canvasW",
+          "canvasH",
+          "layout"
+        ],
+        "properties": {
+          "barcodeFormat": {
+            "type": "string",
+            "description": "code128 · qr"
+          },
+          "canvasH": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "canvasW": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "layout": {
+            "type": "object",
+            "description": "`{background, elements:[{type, x, y, w, h, …}]}` (mms_render 레이아웃)"
+          },
+          "preset": {
+            "type": "string",
+            "description": "image_top · brand_color · image_full"
           }
         }
       },
@@ -1822,6 +2779,46 @@
             "items": {
               "$ref": "#/components/schemas/Curation"
             }
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password",
+          "otp"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "otp": {
+            "type": "string",
+            "description": "인증 앱의 6자리 코드"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "required": [
+          "token",
+          "expiresIn",
+          "admin"
+        ],
+        "properties": {
+          "admin": {
+            "$ref": "#/components/schemas/AdminUser"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "token": {
+            "type": "string"
           }
         }
       },
@@ -2165,6 +3162,70 @@
           }
         }
       },
+      "Preview": {
+        "type": "object",
+        "required": [
+          "image",
+          "bytes",
+          "width",
+          "height",
+          "quality",
+          "code"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "code": {
+            "type": "string",
+            "description": "미리보기에 쓴 쿠폰번호 (샘플)"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "image": {
+            "type": "string",
+            "description": "`data:image/jpeg;base64,…`"
+          },
+          "quality": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "PreviewRequest": {
+        "type": "object",
+        "properties": {
+          "draft": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Draft",
+                "description": "저장 전 화면의 초안. 없으면 저장된 초안"
+              }
+            ]
+          },
+          "productId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "이 상품의 제휴 상품명·사용처·이미지로. 없으면 샘플 값"
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "required": [
@@ -2339,6 +3400,37 @@
           }
         ]
       },
+      "ProductMmsPreview": {
+        "type": "object",
+        "required": [
+          "preview",
+          "templateId",
+          "templateVersion",
+          "smsText",
+          "smsBytes"
+        ],
+        "properties": {
+          "preview": {
+            "$ref": "#/components/schemas/Preview"
+          },
+          "smsBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "smsText": {
+            "type": "string",
+            "description": "이미지를 못 보낼 때 대체 문자 (BR-25 SMS 쿠폰번호 단문)"
+          },
+          "templateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "templateVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ProductPage": {
         "type": "object",
         "required": [
@@ -2356,6 +3448,18 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PublishRequest": {
+        "type": "object",
+        "required": [
+          "scanChecked"
+        ],
+        "properties": {
+          "scanChecked": {
+            "type": "boolean",
+            "description": "미리보기·테스트 발송·스캔 확인을 마쳤다 (BR-25g)"
           }
         }
       },
@@ -2602,6 +3706,33 @@
           }
         }
       },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "super",
+          "ops",
+          "cs",
+          "finance",
+          "viewer"
+        ]
+      },
+      "SaveDraft": {
+        "type": "object",
+        "required": [
+          "draft"
+        ],
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/Draft"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "StayGroup": {
         "type": "object",
         "required": [
@@ -2650,6 +3781,86 @@
           }
         }
       },
+      "TemplateDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "draft",
+          "draftChanged",
+          "updatedAt"
+        ],
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/Draft"
+          },
+          "draftChanged": {
+            "type": "boolean",
+            "description": "초안이 게시본과 다른가 (게시 버튼 표시)"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TemplateSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "productCount",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "이 템플릿을 쓰는 상품 수"
+          },
+          "publishedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "draft · published · archived"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "Term": {
         "type": "object",
         "required": [
@@ -2674,6 +3885,41 @@
             "type": "boolean"
           },
           "version": {
+            "type": "string"
+          }
+        }
+      },
+      "TestSendRequest": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "description": "운영자 휴대폰 번호"
+          },
+          "productId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "TestSent": {
+        "type": "object",
+        "required": [
+          "toMasked",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "toMasked": {
             "type": "string"
           }
         }
@@ -2834,6 +4080,42 @@
           }
         }
       },
+      "Uploaded": {
+        "type": "object",
+        "required": [
+          "key",
+          "url",
+          "width",
+          "height",
+          "bytes",
+          "contentType"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "VerifyRequest": {
         "type": "object",
         "required": [
@@ -2864,6 +4146,39 @@
           "guestToken": {
             "type": "string",
             "description": "인증한 번호로만 쓸 수 있는 토큰 (BR-12)"
+          }
+        }
+      },
+      "VersionInfo": {
+        "type": "object",
+        "required": [
+          "version",
+          "preset",
+          "barcodeFormat",
+          "publishedAt",
+          "publishedBy",
+          "current"
+        ],
+        "properties": {
+          "barcodeFormat": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publishedBy": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -2922,6 +4237,10 @@
     {
       "name": "me",
       "description": "휴대폰 번호로 내 주문·내 이용권"
+    },
+    {
+      "name": "admin",
+      "description": "운영 어드민 (/api/admin/v1)"
     }
   ]
 }

@@ -1,0 +1,549 @@
+//! 운영 어드민 API: 로그인(비밀번호 + TOTP, 잠금), 역할, 상품 이미지, 바코드 이미지 생성기 (F-810·812, BR-25g·54)
+use api::{router, AppState, Config};
+use axum::{body::Body, http::Request};
+use http_body_util::BodyExt;
+use infra::process::admin_auth::{base32_decode, create_admin, totp, Role};
+use integrations::messaging::{Body as Msg, MockMessenger};
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use std::sync::Arc;
+use tower::ServiceExt;
+
+const SEED: &str = include_str!("../../../seeds/dev.sql");
+const BAKERY: &str = "01940000-0000-7000-8004-000000000006";
+
+struct T {
+    st: AppState,
+    sms: Arc<MockMessenger>,
+}
+
+impl T {
+    async fn new(pool: PgPool) -> Self {
+        sqlx::raw_sql(SEED).execute(&pool).await.unwrap();
+        let sms = Arc::new(MockMessenger::new());
+        let ext = integrations::Integrations::builder()
+            .messenger(sms.clone())
+            .build();
+        let ctx = infra::Ctx::new(
+            pool,
+            infra::crypto::Crypto::for_tests(),
+            ext,
+            Default::default(),
+        );
+        T {
+            st: AppState::new(
+                ctx,
+                api::auth::Jwt::new(b"test-secret-test-secret-test-secret"),
+            ),
+            sms,
+        }
+    }
+
+    async fn call(
+        &self,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+        body: Option<Body>,
+        ct: &str,
+    ) -> (u16, Value) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", ct);
+        if let Some(t) = token {
+            req = req.header("authorization", format!("Bearer {t}"));
+        }
+        let res = router(self.st.clone(), &Config::default())
+            .oneshot(req.body(body.unwrap_or_else(Body::empty)).unwrap())
+            .await
+            .unwrap();
+        let status = res.status().as_u16();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn json(
+        &self,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+        body: Value,
+    ) -> (u16, Value) {
+        self.call(
+            method,
+            uri,
+            token,
+            Some(Body::from(body.to_string())),
+            "application/json",
+        )
+        .await
+    }
+
+    /// 운영자를 만들고 로그인 → 토큰
+    async fn admin(&self, email: &str, role: Role) -> String {
+        let n = create_admin(&self.st.ctx, email, role).await.unwrap();
+        let otp = totp(
+            &base32_decode(&n.totp_secret).unwrap(),
+            chrono::Utc::now().timestamp(),
+        );
+        let (s, b) = self
+            .json(
+                "POST",
+                "/api/admin/v1/auth/login",
+                None,
+                json!({ "email": email, "password": n.password, "otp": otp }),
+            )
+            .await;
+        assert_eq!(s, 200, "{b}");
+        assert_eq!(b["admin"]["role"], role.as_str());
+        b["token"].as_str().unwrap().to_string()
+    }
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::DynamicImage::new_rgb8(w, h)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn login_totp_lockout_and_token_scopes(pool: PgPool) {
+    let t = T::new(pool).await;
+    let n = create_admin(&t.st.ctx, "Ops@Example.com", Role::Ops)
+        .await
+        .unwrap();
+    let secret = base32_decode(&n.totp_secret).unwrap();
+    let good = totp(&secret, chrono::Utc::now().timestamp());
+    let login = |pw: String, otp: String| {
+        let t = &t;
+        async move {
+            t.json(
+                "POST",
+                "/api/admin/v1/auth/login",
+                None,
+                json!({ "email": "ops@example.com", "password": pw, "otp": otp }),
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        login(n.password.clone(), "000000".into()).await.1["code"],
+        "LOGIN_FAILED"
+    );
+    assert_eq!(login("wrong".into(), good.clone()).await.0, 401);
+    assert_eq!(
+        t.json(
+            "POST",
+            "/api/admin/v1/auth/login",
+            None,
+            json!({ "email": "nobody@example.com", "password": "x", "otp": "123456" })
+        )
+        .await
+        .0,
+        401
+    );
+    let (s, b) = login(n.password.clone(), good.clone()).await;
+    assert_eq!(s, 200);
+    let token = b["token"].as_str().unwrap().to_string();
+    assert_eq!(
+        t.call("GET", "/api/admin/v1/me", Some(&token), None, "")
+            .await
+            .1["email"],
+        "ops@example.com"
+    );
+
+    // 운영자 토큰으로 쇼핑몰 API, 쇼핑몰 토큰으로 어드민 API는 안 된다
+    assert_eq!(
+        t.call("GET", "/api/v1/me/orders", Some(&token), None, "")
+            .await
+            .0,
+        401
+    );
+    let guest = t.st.jwt.guest(b"hash");
+    assert_eq!(
+        t.call("GET", "/api/admin/v1/me", Some(&guest), None, "")
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        t.call("GET", "/api/admin/v1/products", None, None, "")
+            .await
+            .0,
+        401
+    );
+
+    // 5번 틀리면 15분 잠금 (맞는 값도 거절)
+    for _ in 0..5 {
+        assert_eq!(login("wrong".into(), good.clone()).await.0, 401);
+    }
+    assert_eq!(
+        login(n.password.clone(), good.clone()).await.1["code"],
+        "LOGIN_LOCKED"
+    );
+
+    // 비활성화하면 가진 토큰도 바로 막힌다
+    sqlx::query("UPDATE admin_users SET active = false")
+        .execute(&t.st.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        t.call("GET", "/api/admin/v1/me", Some(&token), None, "")
+            .await
+            .0,
+        401
+    );
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn product_images_and_mms_preview(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+
+    let (s, list) = t
+        .call(
+            "GET",
+            "/api/admin/v1/products?q=%EB%B2%A0%EC%9D%B4%EC%BB%A4%EB%A6%AC",
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await; // 베이커리
+    assert_eq!(s, 200);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["deliveryMode"], "mms_image");
+    assert_eq!(list[0]["mmsTemplateName"], "기본 · 이미지 위");
+
+    let uri = format!("/api/admin/v1/products/{BAKERY}/mms-image");
+    assert_eq!(
+        t.call(
+            "POST",
+            &uri,
+            Some(&viewer),
+            Some(Body::from(png(640, 400))),
+            "image/png"
+        )
+        .await
+        .1["code"],
+        "FORBIDDEN"
+    );
+    let (s, up) = t
+        .call(
+            "POST",
+            &uri,
+            Some(&ops),
+            Some(Body::from(png(640, 400))),
+            "image/png",
+        )
+        .await;
+    assert_eq!(s, 200, "{up}");
+    assert!(up["url"]
+        .as_str()
+        .unwrap()
+        .starts_with(&format!("/files/products/{BAKERY}/mms/")));
+    assert_eq!(
+        t.call(
+            "POST",
+            &uri,
+            Some(&ops),
+            Some(Body::from(vec![0u8; 3 * 1024 * 1024])),
+            "image/png"
+        )
+        .await
+        .1["code"],
+        "IMAGE_TOO_LARGE"
+    );
+    let main = format!("/api/admin/v1/products/{BAKERY}/images?slot=main");
+    assert_eq!(
+        t.call(
+            "POST",
+            &main,
+            Some(&ops),
+            Some(Body::from(png(400, 400))),
+            "image/png"
+        )
+        .await
+        .1["code"],
+        "IMAGE_TOO_SMALL"
+    );
+    assert_eq!(
+        t.call(
+            "POST",
+            &main,
+            Some(&ops),
+            Some(Body::from(png(800, 600))),
+            "image/png"
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, p) = t
+        .call(
+            "GET",
+            &format!("/api/admin/v1/products/{BAKERY}"),
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(p["mmsImageUrl"], up["url"]);
+    assert!(p["imageUrl"].as_str().unwrap().contains("/main/"));
+
+    let (s, pv) = t
+        .call(
+            "POST",
+            &format!("/api/admin/v1/products/{BAKERY}/mms-preview"),
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 200, "{pv}");
+    assert!(pv["preview"]["image"]
+        .as_str()
+        .unwrap()
+        .starts_with("data:image/jpeg;base64,"));
+    assert_eq!(
+        (
+            pv["preview"]["width"].as_u64(),
+            pv["preview"]["height"].as_u64()
+        ),
+        (Some(640), Some(960))
+    );
+    assert!(pv["smsText"]
+        .as_str()
+        .unwrap()
+        .contains(mms_render::SAMPLE_CODE));
+    assert!(pv["smsBytes"].as_u64().unwrap() <= 90);
+    // 템플릿이 없는 상품
+    let (s, e) = t
+        .call(
+            "POST",
+            "/api/admin/v1/products/01940000-0000-7000-8004-000000000003/mms-preview",
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(
+        (s, e["code"].as_str()),
+        (422, Some("NO_PUBLISHED_TEMPLATE"))
+    );
+
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM admin_audit_logs WHERE action = 'product.image_upload'",
+    )
+    .fetch_one(&t.st.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 2);
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn mms_template_draft_preview_test_send_publish_rollback(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let sup = t.admin("super@example.com", Role::Super).await;
+
+    let (s, d) = t
+        .json(
+            "POST",
+            "/api/admin/v1/mms-templates",
+            Some(&ops),
+            json!({ "name": "카페 QR", "preset": "brand_color", "barcodeFormat": "qr" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{d}");
+    let id = d["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        (d["status"].as_str(), d["draftChanged"].as_bool()),
+        (Some("draft"), Some(true))
+    );
+    assert_eq!(
+        t.json(
+            "POST",
+            "/api/admin/v1/mms-templates",
+            Some(&ops),
+            json!({ "name": "카페 QR", "preset": "image_top", "barcodeFormat": "qr" })
+        )
+        .await
+        .1["code"],
+        "NAME_TAKEN"
+    );
+
+    // 저장 시 검사: 바코드 칸을 줄이면 422
+    let mut draft = d["draft"].clone();
+    for e in draft["layout"]["elements"].as_array_mut().unwrap() {
+        if e["type"] == "barcode" {
+            e["w"] = 60.into();
+            e["h"] = 60.into();
+        }
+    }
+    let base = format!("/api/admin/v1/mms-templates/{id}");
+    let (s, e) = t
+        .json("PUT", &base, Some(&ops), json!({ "draft": draft }))
+        .await;
+    assert_eq!((s, e["code"].as_str()), (422, Some("BARCODE_TOO_SMALL")));
+    // 저장 전 초안으로 미리보기도 같은 검사
+    assert_eq!(
+        t.json(
+            "POST",
+            &format!("{base}/preview"),
+            Some(&ops),
+            json!({ "draft": draft })
+        )
+        .await
+        .1["code"],
+        "BARCODE_TOO_SMALL"
+    );
+
+    // 이름 바꿔 저장 → 미리보기(상품 값) → 테스트 발송
+    let (s, saved) = t
+        .json(
+            "PUT",
+            &base,
+            Some(&ops),
+            json!({ "name": "카페 QR v1", "draft": d["draft"] }),
+        )
+        .await;
+    assert_eq!((s, saved["name"].as_str()), (200, Some("카페 QR v1")));
+    let (s, pv) = t
+        .json(
+            "POST",
+            &format!("{base}/preview"),
+            Some(&ops),
+            json!({ "productId": BAKERY }),
+        )
+        .await;
+    assert_eq!(s, 200, "{pv}");
+    assert_eq!(pv["code"], mms_render::SAMPLE_CODE);
+    assert!(pv["bytes"].as_u64().unwrap() <= mms_render::MAX_JPG_BYTES as u64);
+    assert_eq!(
+        t.json(
+            "POST",
+            &format!("{base}/test-send"),
+            Some(&ops),
+            json!({ "phone": "123" })
+        )
+        .await
+        .1["code"],
+        "INVALID_PHONE"
+    );
+    let (s, sent) = t
+        .json(
+            "POST",
+            &format!("{base}/test-send"),
+            Some(&ops),
+            json!({ "phone": "010-9999-8888" }),
+        )
+        .await;
+    assert_eq!((s, sent["toMasked"].as_str()), (200, Some("010-****-8888")));
+    let Msg::Mms { image_id, .. } = t.sms.last_to("01099998888").unwrap().body else {
+        panic!("MMS가 아님")
+    };
+    assert!(t.sms.image(&image_id).is_some());
+
+    // 게시: 관리자만, 스캔 확인 필수
+    let publish = |tok: String, checked: bool| {
+        let (t, url) = (&t, format!("{base}/publish"));
+        async move {
+            t.json("POST", &url, Some(&tok), json!({ "scanChecked": checked }))
+                .await
+        }
+    };
+    assert_eq!(publish(ops.clone(), true).await.1["code"], "FORBIDDEN");
+    assert_eq!(
+        publish(sup.clone(), false).await.1["code"],
+        "SCAN_NOT_CHECKED"
+    );
+    let (s, p1) = publish(sup.clone(), true).await;
+    assert_eq!(
+        (
+            s,
+            p1["publishedVersion"].as_i64(),
+            p1["draftChanged"].as_bool()
+        ),
+        (200, Some(1), Some(false))
+    );
+
+    // 초안 바꿔 v2 게시 → 버전 2개 → v1로 되돌리기
+    let mut d2 = p1["draft"].clone();
+    d2["barcodeFormat"] = "code128".into();
+    let (_, s2) = t
+        .json("PUT", &base, Some(&ops), json!({ "draft": d2 }))
+        .await;
+    assert_eq!(s2["draftChanged"], true);
+    assert_eq!(publish(sup.clone(), true).await.1["publishedVersion"], 2);
+    let (_, vs) = t
+        .call("GET", &format!("{base}/versions"), Some(&ops), None, "")
+        .await;
+    assert_eq!(vs.as_array().unwrap().len(), 2);
+    assert_eq!(
+        (
+            vs[0]["version"].as_i64(),
+            vs[0]["current"].as_bool(),
+            vs[0]["publishedBy"].as_str()
+        ),
+        (Some(2), Some(true), Some("super@example.com"))
+    );
+    assert_eq!(
+        t.call(
+            "POST",
+            &format!("{base}/republish?version=1"),
+            Some(&ops),
+            None,
+            ""
+        )
+        .await
+        .1["code"],
+        "FORBIDDEN"
+    );
+    let (s, back) = t
+        .call(
+            "POST",
+            &format!("{base}/republish?version=1"),
+            Some(&sup),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(
+        (
+            s,
+            back["publishedVersion"].as_i64(),
+            back["draft"]["barcodeFormat"].as_str()
+        ),
+        (200, Some(1), Some("qr"))
+    );
+    assert_eq!(
+        t.call(
+            "POST",
+            &format!("{base}/republish?version=9"),
+            Some(&sup),
+            None,
+            ""
+        )
+        .await
+        .0,
+        404
+    );
+
+    let (_, list) = t
+        .call("GET", "/api/admin/v1/mms-templates", Some(&ops), None, "")
+        .await;
+    assert_eq!(list.as_array().unwrap().len(), 2, "시드 1 + 새로 1");
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM admin_audit_logs WHERE target_id = $1")
+        .bind(&id)
+        .fetch_one(&t.st.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 7, "만들기·저장 2·테스트 발송·게시 2·되돌리기");
+}

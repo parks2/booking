@@ -38,7 +38,7 @@ pnpm dev:shop                              # 웹 http://localhost:5173 (/api →
 EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또는 에뮬레이터)
 ```
 
-- 상품 사진 올리기: `cargo run -p api -- media upload <상품 ID> main <파일>` (MMS 합성용은 `mms`). 로컬 저장소는 `server/var/storage`, 주소는 `http://localhost:8080/files/…` — 앱 기기에서 보려면 `STORAGE_PUBLIC_URL`을 PC IP로 바꾼다.
+- 상품 사진 올리기: `cargo run -p api -- media upload <상품 ID> main <파일>` (MMS 합성용은 `mms`). 로컬 저장소는 `server/var/storage`, 주소는 상대 주소 `/files/…` — 웹은 Vite 프록시, 앱은 `EXPO_PUBLIC_API_URL`을 앞에 붙여 읽는다.
 - Android 에뮬레이터는 `EXPO_PUBLIC_API_URL`이 없으면 `10.0.2.2:8080`, iOS 시뮬레이터는 `localhost:8080`을 쓴다.
 - API를 바꾸면 `pnpm gen:api`로 `packages/api/spec/openapi.json`과 `src/schema.d.ts`를 다시 만든다. CI가 어긋남을 잡는다.
 - Expo 버전 서버에 접근할 수 없는 환경에서는 `EXPO_OFFLINE=1`을 붙인다(패키지 버전은 Expo에 들어 있는 목록으로 맞춘다).
@@ -200,7 +200,7 @@ EXPO_PUBLIC_API_URL=http://<PC의 IP>:8080 pnpm dev:mobile   # 앱 (Expo Go 또�
 | MMS 합성: worker가 `mms_image_key`를 저장소에서 읽어 상품 이미지 칸에 넣는다. 없거나 깨졌으면 자리 표시, 저장소 일시 장애는 재시도 | ✅ | |
 | 웹·앱 사진을 못 읽으면 회색 슬롯 | ✅ | |
 | 상세 블록 이미지(`detail_blocks[].key`) 주소 변환 | ✅ | `url`을 붙여 내보낸다. 블록 편집은 운영 어드민 구간 |
-| 운영 버킷·CDN | ⬜ | 업체 결정 후 비공개 버킷 + CDN(원본 접근 제한). 키는 시크릿 매니저 |
+| 운영 버킷·CDN | ⬜ | **D11: 지금은 로컬 서버 저장소로 테스트, 운영 업체는 마지막에.** 정하면 비공개 버킷 + CDN(원본 접근 제한), 키는 시크릿 매니저 |
 
 실제 S3 호환 서버로 확인: `S3_CONTRACT_ENDPOINT`(+ `_REGION`·`_BUCKET`·`_ACCESS_KEY_ID`·`_SECRET_ACCESS_KEY`·`_PATH_STYLE`)를 주면 `cargo test -p integrations --test contract s3_live`가 그 저장소로 계약 테스트를 돈다. 로컬에서는 moto S3 서버로 돌려 통과.
 

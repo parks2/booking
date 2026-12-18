@@ -155,14 +155,8 @@ async fn product_images_use_storage_urls(pool: PgPool) {
     };
     let (_, _, body) = call(format!("/api/v1/products/{id}")).await;
     let p: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        p["imageUrl"],
-        format!("http://localhost:8080/files/{}", main.key)
-    );
-    assert_eq!(
-        p["gallery"][0],
-        format!("http://localhost:8080/files/{}", extra.key)
-    );
+    assert_eq!(p["imageUrl"], format!("/files/{}", main.key));
+    assert_eq!(p["gallery"][0], format!("/files/{}", extra.key));
     let (_, _, body) = call("/api/v1/products?category=leisure".into()).await;
     let list: Value = serde_json::from_slice(&body).unwrap();
     assert!(list["items"]

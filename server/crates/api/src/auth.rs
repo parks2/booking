@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 pub const GUEST_TTL_SECS: i64 = 30 * 60;
 pub const ORDER_TTL_SECS: i64 = 24 * 3600;
+/// 운영자 토큰: 근무 시간 하루 (03-architecture 보안)
+pub const ADMIN_TTL_SECS: i64 = 8 * 3600;
 
 #[derive(Clone)]
 pub struct Jwt {
@@ -42,6 +44,7 @@ impl Jwt {
             kind: Kind::Guest,
             ph: Some(hex::encode(phone_hash)),
             ord: None,
+            sub: None,
             exp: chrono::Utc::now().timestamp() + GUEST_TTL_SECS,
         })
     }
@@ -51,7 +54,18 @@ impl Jwt {
             kind: Kind::Order,
             ph: None,
             ord: Some(order_no.into()),
+            sub: None,
             exp: chrono::Utc::now().timestamp() + ORDER_TTL_SECS,
+        })
+    }
+
+    pub fn admin(&self, admin_id: uuid::Uuid) -> String {
+        self.issue(&Claims {
+            kind: Kind::Admin,
+            ph: None,
+            ord: None,
+            sub: Some(admin_id.to_string()),
+            exp: chrono::Utc::now().timestamp() + ADMIN_TTL_SECS,
         })
     }
 
@@ -67,6 +81,8 @@ impl Jwt {
 pub enum Kind {
     Guest,
     Order,
+    /// 운영 어드민 (`/api/admin/v1`만)
+    Admin,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +94,9 @@ pub struct Claims {
     /// order: 주문번호
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ord: Option<String>,
+    /// admin: 운영자 ID
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
     pub exp: i64,
 }
 

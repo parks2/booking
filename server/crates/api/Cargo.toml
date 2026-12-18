@@ -33,6 +33,7 @@ utoipa.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
+mms_render.workspace = true
 image.workspace = true
 tower.workspace = true
 http-body-util = "0.1"

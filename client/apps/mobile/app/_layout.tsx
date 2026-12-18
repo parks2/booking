@@ -2,11 +2,13 @@ import { useState } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ApiProvider, createApiClient } from "@yeogi/api";
+import { ApiProvider, createApiClient, setAssetBase } from "@yeogi/api";
 import { color } from "@yeogi/tokens";
 import { API_URL } from "../src/config";
 
 const api = createApiClient(API_URL);
+// 로컬 저장소 이미지(`/files/…`)는 API 서버가 내려준다
+setAssetBase(API_URL);
 
 export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } }));

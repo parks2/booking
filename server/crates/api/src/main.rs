@@ -57,6 +57,10 @@ async fn main() -> anyhow::Result<()> {
     if args.first().map(String::as_str) == Some("media") {
         return media_command(&ctx, &args[1..]).await;
     }
+    // `api admin create <이메일> <super|ops|cs|finance|viewer>` — 운영자 만들기 (첫 관리자)
+    if args.first().map(String::as_str) == Some("admin") {
+        return admin_command(&ctx, &args[1..]).await;
+    }
     let app = router(AppState::new(ctx, Jwt::from_env()?), &config);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "api listening");
@@ -82,5 +86,24 @@ async fn media_command(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     println!("{}", serde_json::to_string_pretty(&up)?);
+    Ok(())
+}
+
+async fn admin_command(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
+    use infra::process::admin_auth::{create_admin, Role};
+    let usage = "사용법: api admin create <이메일> <super|ops|cs|finance|viewer>";
+    let [cmd, email, role] = args else {
+        anyhow::bail!(usage);
+    };
+    anyhow::ensure!(cmd == "create", usage);
+    let role = Role::parse(role).context(usage)?;
+    let n = create_admin(ctx, email, role)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    // 비밀번호·TOTP 비밀값은 지금 한 번만 보여 준다 (DB에는 해시·암호문만)
+    println!("운영자 {} ({})", n.user.email, role.as_str());
+    println!("임시 비밀번호: {}", n.password);
+    println!("TOTP 비밀값:   {}", n.totp_secret);
+    println!("인증 앱 등록:  {}", n.otpauth_uri);
     Ok(())
 }

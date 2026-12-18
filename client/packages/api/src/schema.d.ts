@@ -4,6 +4,232 @@
  */
 
 export interface paths {
+    "/api/admin/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/mms-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["templates"];
+        put?: never;
+        post: operations["create_template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/mms-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["template"];
+        put: operations["save_template"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/mms-templates/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["preview_template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/mms-templates/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/mms-templates/{id}/republish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["republish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/mms-templates/{id}/test-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["test_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/mms-templates/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["products"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["product"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 본문은 이미지 파일 그대로 (JPG·PNG·WebP, 2MB 이하) */
+        post: operations["upload_image"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/mms-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** MMS 합성용 업체 상품 이미지 (바코드 미포함, 가로 320px 이상) */
+        post: operations["upload_mms_image"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/mms-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["product_mms_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/otp": {
         parameters: {
             query?: never;
@@ -392,6 +618,34 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminProduct: {
+            brand: string;
+            /** @description link · mms_image · text_code */
+            deliveryMode: string;
+            gallery: string[];
+            /** Format: uuid */
+            id: string;
+            imageUrl?: string | null;
+            mmsDisplayName?: string | null;
+            /** @description MMS 합성용 업체 이미지 (공개 주소) */
+            mmsImageUrl?: string | null;
+            /** Format: uuid */
+            mmsTemplateId?: string | null;
+            mmsTemplateName?: string | null;
+            mmsUsagePlace?: string | null;
+            name: string;
+            /** @description vendor · direct */
+            source: string;
+            /** @description draft · on_sale · paused · ended … */
+            status: string;
+        };
+        /** @description 로그인한 운영자 */
+        AdminUser: {
+            email: string;
+            /** Format: uuid */
+            id: string;
+            role: components["schemas"]["Role"];
+        };
         /**
          * @description 매장 스캐너용 바코드. 화면에서 그린다 (05-api §2.4). 형식: 바코드 MMS 쿠폰은 문자 이미지와 같게 템플릿 게시본,
          *     그 밖은 벤더 설정(`vendors.barcode_format`, O-13), 직접 발행은 CODE128
@@ -549,10 +803,30 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        CreateTemplate: {
+            /** @description code128 · qr */
+            barcodeFormat: string;
+            name: string;
+            /** @description image_top · brand_color · image_full */
+            preset: string;
+        };
         Curation: {
             code: string;
             items: components["schemas"]["ProductCard"][];
             title: string;
+        };
+        /** @description 편집 중인 초안 (`mms_image_templates.draft_layout`에 그대로 저장) */
+        Draft: {
+            /** @description code128 · qr */
+            barcodeFormat: string;
+            /** Format: int32 */
+            canvasH: number;
+            /** Format: int32 */
+            canvasW: number;
+            /** @description `{background, elements:[{type, x, y, w, h, …}]}` (mms_render 레이아웃) */
+            layout: Record<string, never>;
+            /** @description image_top · brand_color · image_full */
+            preset: string;
         };
         DriverIn: {
             /** Format: int32 */
@@ -579,6 +853,18 @@ export interface components {
         Home: {
             categories: components["schemas"]["Category"][];
             curations: components["schemas"]["Curation"][];
+        };
+        LoginRequest: {
+            email: string;
+            /** @description 인증 앱의 6자리 코드 */
+            otp: string;
+            password: string;
+        };
+        LoginResponse: {
+            admin: components["schemas"]["AdminUser"];
+            /** Format: int64 */
+            expiresIn: number;
+            token: string;
         };
         Merchant: {
             address: string;
@@ -693,6 +979,27 @@ export interface components {
             /** Format: date-time */
             until: string;
         };
+        Preview: {
+            bytes: number;
+            /** @description 미리보기에 쓴 쿠폰번호 (샘플) */
+            code: string;
+            /** Format: int32 */
+            height: number;
+            /** @description `data:image/jpeg;base64,…` */
+            image: string;
+            /** Format: int32 */
+            quality: number;
+            /** Format: int32 */
+            width: number;
+        };
+        PreviewRequest: {
+            draft?: null | components["schemas"]["Draft"];
+            /**
+             * Format: uuid
+             * @description 이 상품의 제휴 상품명·사용처·이미지로. 없으면 샘플 값
+             */
+            productId?: string | null;
+        };
         Problem: {
             code: string;
             detail?: string | null;
@@ -744,9 +1051,23 @@ export interface components {
              */
             validDays: number;
         };
+        ProductMmsPreview: {
+            preview: components["schemas"]["Preview"];
+            smsBytes: number;
+            /** @description 이미지를 못 보낼 때 대체 문자 (BR-25 SMS 쿠폰번호 단문) */
+            smsText: string;
+            /** Format: uuid */
+            templateId: string;
+            /** Format: int32 */
+            templateVersion: number;
+        };
         ProductPage: {
             items: components["schemas"]["ProductCard"][];
             nextCursor?: string | null;
+        };
+        PublishRequest: {
+            /** @description 미리보기·테스트 발송·스캔 확인을 마쳤다 (BR-25g) */
+            scanChecked: boolean;
         };
         QuoteRequest: {
             /** Format: int32 */
@@ -828,6 +1149,12 @@ export interface components {
             refundId: string;
             status: string;
         };
+        /** @enum {string} */
+        Role: "super" | "ops" | "cs" | "finance" | "viewer";
+        SaveDraft: {
+            draft: components["schemas"]["Draft"];
+            name?: string | null;
+        };
         StayGroup: {
             /** Format: date-time */
             freeCancelUntil?: string | null;
@@ -840,6 +1167,35 @@ export interface components {
         StayList: {
             stays: components["schemas"]["StayGroup"][];
         };
+        TemplateDetail: {
+            draft: components["schemas"]["Draft"];
+            /** @description 초안이 게시본과 다른가 (게시 버튼 표시) */
+            draftChanged: boolean;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            publishedVersion?: number | null;
+            status: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        TemplateSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description 이 템플릿을 쓰는 상품 수
+             */
+            productCount: number;
+            /** Format: int32 */
+            publishedVersion?: number | null;
+            /** @description draft · published · archived */
+            status: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         Term: {
             bodyUrl: string;
             /** Format: uuid */
@@ -847,6 +1203,16 @@ export interface components {
             kind: string;
             required: boolean;
             version: string;
+        };
+        TestSendRequest: {
+            /** @description 운영자 휴대폰 번호 */
+            phone: string;
+            /** Format: uuid */
+            productId?: string | null;
+        };
+        TestSent: {
+            bytes: number;
+            toMasked: string;
         };
         TossParams: {
             /** Format: int64 */
@@ -893,6 +1259,16 @@ export interface components {
             /** Format: date-time */
             serverTime: string;
         };
+        Uploaded: {
+            bytes: number;
+            contentType: string;
+            /** Format: int32 */
+            height: number;
+            key: string;
+            url: string;
+            /** Format: int32 */
+            width: number;
+        };
         VerifyRequest: {
             code: string;
             /** Format: uuid */
@@ -903,6 +1279,16 @@ export interface components {
             expiresIn: number;
             /** @description 인증한 번호로만 쓸 수 있는 토큰 (BR-12) */
             guestToken: string;
+        };
+        VersionInfo: {
+            barcodeFormat: string;
+            current: boolean;
+            preset: string;
+            /** Format: date-time */
+            publishedAt: string;
+            publishedBy: string;
+            /** Format: int32 */
+            version: number;
         };
         WithdrawAccepted: {
             /** Format: int64 */
@@ -921,6 +1307,501 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description LOGIN_FAILED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description LOGIN_LOCKED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    templates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateSummary"][];
+                };
+            };
+        };
+    };
+    create_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTemplate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            /** @description NAME_TAKEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    save_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveDraft"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            /** @description BARCODE_TOO_SMALL · ELEMENT_OVERLAP · OUT_OF_CANVAS · MISSING_ELEMENT · LAYOUT */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            /** @description 관리자(super)만 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description SCAN_NOT_CHECKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    republish: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    test_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestSendRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestSent"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionInfo"][];
+                };
+            };
+        };
+    };
+    products: {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description link · mms_image · text_code */
+                deliveryMode?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"][];
+                };
+            };
+        };
+    };
+    product: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upload_image: {
+        parameters: {
+            query: {
+                /** @description main(대표) · gallery(추가) */
+                slot: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            /** @description IMAGE_FORMAT · IMAGE_TOO_LARGE · IMAGE_TOO_SMALL · IMAGE_TOO_BIG · GALLERY_FULL */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upload_mms_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    product_mms_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMmsPreview"];
+                };
+            };
+            /** @description NO_PUBLISHED_TEMPLATE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     send_otp: {
         parameters: {
             query?: never;

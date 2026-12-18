@@ -3,9 +3,19 @@ export function won(amount: number): string {
   return `${Math.trunc(amount).toLocaleString("ko-KR")}원`;
 }
 
-/** 개발용 `sample://` 이미지나 빈 값은 회색 슬롯으로 그린다 */
+let assetBase = "";
+
+/** 상대 주소 이미지(`/files/…`, 로컬 저장소) 앞에 붙일 서버 주소. 웹은 같은 출처라 비워 두고, 앱은 API 주소 */
+export function setAssetBase(base: string) {
+  assetBase = base.replace(/\/+$/, "");
+}
+
+/** 이미지 주소. 개발용 `sample://`이나 빈 값은 null → 회색 슬롯으로 그린다 */
 export function imageUri(url: string | null | undefined): string | null {
-  return url && /^https?:\/\//.test(url) ? url : null;
+  if (!url) return null;
+  if (/^https?:\/\//.test(url)) return url;
+  if (url.startsWith("/") && !url.startsWith("//")) return assetBase + url;
+  return null;
 }
 
 /** 상품 종류 라벨 */

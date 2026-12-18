@@ -8,6 +8,43 @@ importers:
 
   .: {}
 
+  apps/admin:
+    dependencies:
+      '@tanstack/react-query':
+        specifier: 5.108.8
+        version: 5.108.8(@types/react@19.3.4)(react@19.3.0)
+      '@yeogi/api':
+        specifier: workspace:*
+        version: link:../../packages/api
+      '@yeogi/tokens':
+        specifier: workspace:*
+        version: link:../../packages/tokens
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: 19.3.0
+        version: 19.3.0(react@19.3.0)
+      react-router-dom:
+        specifier: 7.18.8
+        version: 7.18.8(@types/react@19.3.4)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+    devDependencies:
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ~19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      '@vitejs/plugin-react':
+        specifier: 6.3.1
+        version: 6.3.1(babel-plugin-react-compiler@1.0.0)(vite@8.4.4(@types/node@26.6.12)(terser@5.51.4))
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(terser@5.51.4)
+
   apps/mobile:
     dependencies:
       '@tanstack/react-query':
@@ -4294,9 +4331,7 @@ snapshots:
       metro-config: 0.88.2
     transitivePeerDependencies:
       - '@babel/core'
-      - bufferutil
       - supports-color
-      - utf-8-validate
 
   '@react-native/normalize-colors@0.74.89': {}
 

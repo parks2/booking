@@ -36,7 +36,7 @@ impl MemoryStore {
 
 impl Default for MemoryStore {
     fn default() -> Self {
-        Self::new("http://localhost:8080/files")
+        Self::new("/files")
     }
 }
 

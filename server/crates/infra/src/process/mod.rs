@@ -1,4 +1,6 @@
 //! 업무 처리 흐름. api(요청)와 worker(outbox·스케줄)가 같은 함수를 쓴다.
+pub mod admin_auth;
+pub mod admin_products;
 pub mod auth;
 pub mod bookings;
 pub mod coupon_page;
@@ -7,6 +9,7 @@ pub mod direct;
 pub mod jobs;
 pub mod media;
 pub mod mine;
+pub mod mms_templates;
 pub mod notifications;
 pub mod orders;
 pub mod payments;

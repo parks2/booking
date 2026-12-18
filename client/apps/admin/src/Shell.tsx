@@ -1,0 +1,38 @@
+import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
+import { useAdminLogout, useAdminMe } from "@yeogi/api";
+
+const ROLE: Record<string, string> = { super: "관리자", ops: "운영", cs: "상담", finance: "재무", viewer: "조회" };
+
+/** 로그인한 운영자만. 왼쪽 메뉴 + 본문 */
+export function Shell() {
+  const me = useAdminMe();
+  const logout = useAdminLogout();
+  const loc = useLocation();
+  if (me.isPending && me.fetchStatus === "idle") return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
+  if (me.isError) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
+  if (me.isPending) return <p className="muted" style={{ padding: 32 }}>불러오는 중…</p>;
+  return (
+    <div className="shell">
+      <nav className="side" aria-label="운영 메뉴">
+        <div className="brand">여기선물 운영</div>
+        <NavLink to="/products">상품</NavLink>
+        <NavLink to="/mms-templates">바코드 이미지 생성기</NavLink>
+        <div className="who">
+          <span>{me.data.email}</span>
+          <span className="badge">{ROLE[me.data.role] ?? me.data.role}</span>
+          <button className="btn" onClick={() => { logout(); location.assign("/login"); }}>로그아웃</button>
+        </div>
+      </nav>
+      <main className="main">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+/** 역할 검사 (화면 표시용 — 서버가 다시 검사한다) */
+export function useCan(...roles: string[]): boolean {
+  const me = useAdminMe();
+  const r = me.data?.role;
+  return r === "super" || (!!r && roles.includes(r));
+}

@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `PAYMENT_PROVIDER` | `mock`(기본) · `toss` (+ `TOSS_SECRET_KEY`, `TOSS_BASE_URL`) |
 //! | `MESSAGING_PROVIDER` | `mock`(기본) · `solapi` (+ `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_SENDER`, `SOLAPI_PF_ID`, `SOLAPI_BASE_URL`) |
-//! | `STORAGE_PROVIDER` | `local`(기본, + `STORAGE_DIR`=`var/storage`, `STORAGE_PUBLIC_URL`=`http://localhost:8080/files`) · `s3` (+ `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PATH_STYLE`, `STORAGE_PUBLIC_URL`) · `memory` |
+//! | `STORAGE_PROVIDER` | `local`(기본, + `STORAGE_DIR`=`var/storage`, `STORAGE_PUBLIC_URL`=`/files`(api 기준 상대 주소)) · `s3` (+ `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PATH_STYLE`, `STORAGE_PUBLIC_URL`) · `memory` |
 //! | 쿠폰 벤더 | `vendors.code`별 등록. 계약 전에는 `mock`만 |
 //! | 공급사 | `suppliers.code`별 등록. 계약 전에는 `mock_stay`, `mock_car`만 |
 use crate::messaging::{Messenger, MockMessenger, Solapi};
@@ -91,7 +91,7 @@ impl Integrations {
             "local" => {
                 b = b.storage(Arc::new(LocalStore::new(
                     std::env::var("STORAGE_DIR").unwrap_or_else(|_| "var/storage".into()),
-                    public.as_deref().unwrap_or("http://localhost:8080/files"),
+                    public.as_deref().unwrap_or("/files"),
                 )));
             }
             "s3" => {

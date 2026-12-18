@@ -1,4 +1,5 @@
 //! shop·가맹점·어드민 HTTP API (axum). 라우터를 라이브러리로 두어 통합 테스트에서 그대로 쓴다.
+pub mod admin;
 pub mod auth;
 pub mod booking;
 pub mod catalog;
@@ -106,7 +107,8 @@ pub fn router(state: AppState, config: &Config) -> Router {
     let mut app = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/openapi.json", get(|| async { Json(openapi::spec()) }))
-        .nest("/api/v1", v1);
+        .nest("/api/v1", v1)
+        .nest("/api/admin/v1", admin::routes());
     if matches!(state.ctx.ext.storage.info().provider, "local" | "memory") {
         app = app.route("/files/{*key}", get(files::get));
     }
