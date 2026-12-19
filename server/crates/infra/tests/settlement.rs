@@ -238,7 +238,7 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
         d.items.iter().map(|i| i.commission).sum::<i64>(),
         surf.commission
     );
-    assert!(!d.items.iter().any(|i| i.coupon_id == this_month));
+    assert!(!d.items.iter().any(|i| i.coupon_id == Some(this_month)));
 
     // 한 장 더 사용 확인 → draft 다시 계산
     use_at(&t, s3, kst(start + Duration::days(10), 15)).await;
@@ -457,7 +457,7 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
     let flags: Vec<(Uuid, bool)> = d
         .items
         .iter()
-        .map(|i| (i.coupon_id, i.carried_over))
+        .map(|i| (i.coupon_id.unwrap(), i.carried_over))
         .collect();
     assert_eq!(flags, vec![(late, true), (this_month, false)]);
     let (_, csv2) = st::items_csv(&t.ctx, &ops, next.id).await.unwrap();

@@ -15,6 +15,7 @@ struct IssueRow {
     valid_days: i32,
     order_id: Uuid,
     purpose: String,
+    cost_price: Option<i64>,
 }
 
 /// 벤더 거래 ID (BR-21): 쿠폰 ID에서 만든다 → 재시도해도 같은 값
@@ -25,7 +26,7 @@ pub fn vendor_tr_id(coupon_id: Uuid) -> String {
 pub async fn issue(ctx: &Ctx, coupon_id: Uuid) -> PResult<()> {
     let row: Option<IssueRow> = sqlx::query_as(
         "SELECT c.status, c.source, v.code AS vendor_code, p.vendor_goods_code AS goods_code, p.valid_days,
-                oi.order_id, o.purpose
+                oi.order_id, o.purpose, p.cost_price
          FROM coupons c JOIN products p ON p.id = c.product_id LEFT JOIN vendors v ON v.id = p.vendor_id
          JOIN order_items oi ON oi.id = c.order_item_id JOIN orders o ON o.id = oi.order_id
          WHERE c.id = $1",
@@ -97,6 +98,17 @@ pub async fn issue(ctx: &Ctx, coupon_id: Uuid) -> PResult<()> {
         .bind(coupon_id)
         .execute(&mut *tx)
         .await?;
+        // 벤더 매입 대금 (BR-08·93): 발급 시점 원가. 벤더 정산 대사의 기준
+        if let (true, Some(cost)) = (row.source == "vendor", row.cost_price) {
+            sqlx::query(
+                "INSERT INTO ledger_entries (coupon_id, order_id, entry_type, amount, memo) VALUES ($1, $2, 'vendor_cost', $3, '벤더 쿠폰 매입')",
+            )
+            .bind(coupon_id)
+            .bind(row.order_id)
+            .bind(-cost)
+            .execute(&mut *tx)
+            .await?;
+        }
         notifications::enqueue_coupon_arrival(&mut tx, ctx, coupon_id, &row.purpose).await?;
         if row.purpose == "gift" {
             notifications::enqueue_order_notice(&mut tx, ctx, row.order_id, "M-03", 1).await?;
@@ -156,5 +168,24 @@ pub async fn on_issue_dead(ctx: &Ctx, coupon_id: Uuid, last_error: &str) -> PRes
     .await?;
     tx.commit().await?;
     tracing::error!(%coupon_id, "쿠폰 발급 실패 → 자동 환불 적재");
+    Ok(())
+}
+
+/// 벤더 취소 성공 → 매입 대금 회수 (`vendor_recovery`). 발급 때 남긴 원가만큼, 한 번만
+pub async fn record_vendor_recovery(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    refund_id: Uuid,
+) -> PResult<()> {
+    sqlx::query(
+        "INSERT INTO ledger_entries (coupon_id, order_id, entry_type, amount, refund_id, memo)
+         SELECT l.coupon_id, l.order_id, 'vendor_recovery', -sum(l.amount), r.id, '벤더 쿠폰 취소 회수'
+         FROM refunds r JOIN ledger_entries l ON l.coupon_id = r.coupon_id AND l.entry_type = 'vendor_cost'
+         WHERE r.id = $1
+           AND NOT EXISTS (SELECT 1 FROM ledger_entries x WHERE x.coupon_id = r.coupon_id AND x.entry_type = 'vendor_recovery')
+         GROUP BY l.coupon_id, l.order_id, r.id",
+    )
+    .bind(refund_id)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }

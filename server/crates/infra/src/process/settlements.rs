@@ -220,15 +220,23 @@ pub struct SettlementSummary {
     pub created_at: DateTime<Utc>,
     /// 이월 쿠폰 수 (정산 기간 전에 사용, 늦게 확인)
     pub carried_count: i64,
+    /// 직접 계약 숙소 예약 건수 (`used_count`에 포함, BR-105)
+    pub booking_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SettlementItem {
-    pub coupon_id: Uuid,
+    /// coupon · booking
+    pub kind: String,
+    pub coupon_id: Option<Uuid>,
+    pub booking_id: Option<Uuid>,
+    pub booking_no: Option<String>,
+    /// 상품명 (예약은 숙소 · 객실)
     pub product_name: String,
+    /// 쿠폰 사용 시각 또는 예약 이용 완료 시각
     pub used_at: DateTime<Utc>,
-    /// 판매가
+    /// 판매가 (예약은 결제 금액 − 환불)
     pub amount: i64,
     pub commission: i64,
     pub payout: i64,
@@ -277,7 +285,8 @@ const SELECT: &str = "SELECT s.id, s.merchant_id, m.name AS merchant_name, s.per
         m.settle_verified_at AS account_changed_at, cha.email::text AS account_changed_by,
         ca.email::text AS confirmed_by, s.confirmed_at, pa.email::text AS paid_by, s.paid_at, s.created_at, s.bank_code,
         (SELECT count(*) FROM merchant_settlement_items ci
-          WHERE ci.settlement_id = s.id AND ci.used_at < (s.period_start::timestamp AT TIME ZONE 'Asia/Seoul')) AS carried_count
+          WHERE ci.settlement_id = s.id AND ci.used_at < (s.period_start::timestamp AT TIME ZONE 'Asia/Seoul')) AS carried_count,
+        (SELECT count(*) FROM merchant_settlement_items bi WHERE bi.settlement_id = s.id AND bi.booking_id IS NOT NULL) AS booking_count
    FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id
    LEFT JOIN admin_users ca ON ca.id = s.confirmed_by LEFT JOIN admin_users pa ON pa.id = s.paid_by
    LEFT JOIN admin_users cha ON cha.id = m.settle_changed_by";
@@ -397,11 +406,14 @@ async fn one(ctx: &Ctx, id: Uuid) -> PResult<SettlementSummary> {
 
 async fn items(ctx: &Ctx, id: Uuid) -> PResult<Vec<SettlementItem>> {
     Ok(sqlx::query_as(
-        "SELECT i.coupon_id, oi.product_name, i.used_at, i.amount, i.commission, i.amount - i.commission AS payout,
+        "SELECT CASE WHEN i.booking_id IS NULL THEN 'coupon' ELSE 'booking' END AS kind, i.coupon_id, i.booking_id,
+                b.booking_no, COALESCE(oi.product_name, b.item_name || ' · ' || b.option_name) AS product_name,
+                i.used_at, i.amount, i.commission, i.amount - i.commission AS payout,
                 i.used_at < (s.period_start::timestamp AT TIME ZONE 'Asia/Seoul') AS carried_over
          FROM merchant_settlement_items i JOIN merchant_settlements s ON s.id = i.settlement_id
-         JOIN coupons c ON c.id = i.coupon_id JOIN order_items oi ON oi.id = c.order_item_id
-         WHERE i.settlement_id = $1 ORDER BY i.used_at, i.coupon_id",
+         LEFT JOIN coupons c ON c.id = i.coupon_id LEFT JOIN order_items oi ON oi.id = c.order_item_id
+         LEFT JOIN bookings b ON b.id = i.booking_id
+         WHERE i.settlement_id = $1 ORDER BY i.used_at, i.id",
     )
     .bind(id)
     .fetch_all(&ctx.pool)
@@ -466,32 +478,46 @@ pub async fn generate(
     .await?;
     let locked: std::collections::HashSet<Uuid> = locked.into_iter().map(|r| r.0).collect();
 
-    // 사용 확인된 직접 발행 쿠폰 (아직 어느 정산에도 없는 것).
-    // 이 달에 사용된 쿠폰과, 이전 달에 사용됐지만 늦게 확인돼 아직 정산되지 않은 쿠폰(이월).
-    // 이월은 그 가맹점의 사용 달 정산이 작성 중이면 하지 않는다: 그 draft를 다시 만들 때 들어간다
-    let rows: Vec<(Uuid, Uuid, i64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT c.id, x.merchant_id, oi.unit_price, c.used_at
-         FROM coupons c JOIN products p ON p.id = c.product_id JOIN order_items oi ON oi.id = c.order_item_id
-         CROSS JOIN LATERAL (SELECT COALESCE(c.used_merchant_id, p.merchant_id) AS merchant_id) x
-         WHERE c.source = 'direct' AND c.status = 'used' AND c.used_at < $2
-           AND x.merchant_id IS NOT NULL
-           AND NOT EXISTS (SELECT 1 FROM merchant_settlement_items i WHERE i.coupon_id = c.id)
-           AND (c.used_at >= $1 OR NOT EXISTS (
+    // 정산할 항목 (아직 어느 정산에도 없는 것):
+    // - 사용 확인된 직접 발행 쿠폰 (판매가)
+    // - 직접 계약 숙소의 이용 완료·노쇼 예약 (결제 금액 − 환불, BR-105). 기준 시각은 이용 완료 시각
+    // 이 달 것과, 이전 달 것인데 늦게 확인돼 아직 정산되지 않은 것(이월).
+    // 이월은 그 가맹점의 그 달 정산이 작성 중이면 하지 않는다: 그 draft를 다시 만들 때 들어간다
+    let rows: Vec<(Option<Uuid>, Option<Uuid>, Uuid, i64, DateTime<Utc>)> = sqlx::query_as(
+        "WITH due AS (
+           SELECT c.id AS coupon_id, NULL::uuid AS booking_id, x.merchant_id, oi.unit_price::bigint AS amount, c.used_at AS at
+           FROM coupons c JOIN products p ON p.id = c.product_id JOIN order_items oi ON oi.id = c.order_item_id
+           CROSS JOIN LATERAL (SELECT COALESCE(c.used_merchant_id, p.merchant_id) AS merchant_id) x
+           WHERE c.source = 'direct' AND c.status = 'used' AND x.merchant_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM merchant_settlement_items i WHERE i.coupon_id = c.id)
+           UNION ALL
+           SELECT NULL, b.id, sp.merchant_id,
+                  (b.amount - COALESCE((SELECT sum(r.refund_amount) FROM refunds r
+                                        WHERE r.booking_id = b.id AND r.status = 'completed'), 0))::bigint,
+                  COALESCE(b.completed_at, b.end_at)
+           FROM bookings b JOIN suppliers sp ON sp.id = b.supplier_id
+           WHERE sp.mode = 'direct' AND b.status IN ('completed', 'no_show')
+             AND NOT EXISTS (SELECT 1 FROM merchant_settlement_items i WHERE i.booking_id = b.id)
+         )
+         SELECT coupon_id, booking_id, merchant_id, amount, at FROM due
+         WHERE at < $2 AND amount > 0
+           AND (at >= $1 OR NOT EXISTS (
                  SELECT 1 FROM merchant_settlements d
-                  WHERE d.merchant_id = x.merchant_id AND d.status = 'draft'
-                    AND d.period_start = date_trunc('month', c.used_at AT TIME ZONE 'Asia/Seoul')::date))
-         ORDER BY c.used_at, c.id",
+                  WHERE d.merchant_id = due.merchant_id AND d.status = 'draft'
+                    AND d.period_start = date_trunc('month', due.at AT TIME ZONE 'Asia/Seoul')::date))
+         ORDER BY at, coupon_id, booking_id",
     )
     .bind(from)
     .bind(to)
     .fetch_all(&mut *tx)
     .await?;
-    let mut by_merchant: BTreeMap<Uuid, Vec<(Uuid, i64, DateTime<Utc>)>> = BTreeMap::new();
-    for (coupon, merchant, amount, used_at) in rows {
+    type Item = (Option<Uuid>, Option<Uuid>, i64, DateTime<Utc>);
+    let mut by_merchant: BTreeMap<Uuid, Vec<Item>> = BTreeMap::new();
+    for (coupon, booking, merchant, amount, at) in rows {
         by_merchant
             .entry(merchant)
             .or_default()
-            .push((coupon, amount, used_at));
+            .push((coupon, booking, amount, at));
     }
     let previous: std::collections::HashSet<Uuid> = drafts.iter().map(|d| d.1).collect();
     let (mut created, mut regenerated, mut locked_n) = (0i64, 0i64, 0i64);
@@ -502,12 +528,12 @@ pub async fn generate(
             locked_n += 1;
             continue;
         }
-        carried += coupons.iter().filter(|c| c.2 < from).count() as i64;
+        carried += coupons.iter().filter(|c| c.3 < from).count() as i64;
         let (bps,): (i32,) = sqlx::query_as("SELECT commission_bps FROM merchants WHERE id = $1")
             .bind(merchant_id)
             .fetch_one(&mut *tx)
             .await?;
-        let amounts: Vec<i64> = coupons.iter().map(|c| c.1).collect();
+        let amounts: Vec<i64> = coupons.iter().map(|c| c.2).collect();
         let gross: i64 = amounts.iter().sum();
         let (commission, parts) = settlement::split_commission(&amounts, bps);
         let id = Uuid::now_v7();
@@ -528,12 +554,14 @@ pub async fn generate(
         .bind(admin.id)
         .execute(&mut *tx)
         .await?;
-        for ((coupon, amount, used_at), c) in coupons.iter().zip(parts) {
+        for ((coupon, booking, amount, used_at), c) in coupons.iter().zip(parts) {
             sqlx::query(
-                "INSERT INTO merchant_settlement_items (settlement_id, coupon_id, amount, commission, used_at) VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO merchant_settlement_items (settlement_id, coupon_id, booking_id, amount, commission, used_at)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
             )
             .bind(id)
             .bind(coupon)
+            .bind(booking)
             .bind(amount)
             .bind(c)
             .bind(used_at)
@@ -658,9 +686,12 @@ pub async fn mark_paid(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<Settle
         ));
     }
     sqlx::query(
-        "INSERT INTO ledger_entries (coupon_id, order_id, entry_type, amount, settlement_id, memo)
-         SELECT i.coupon_id, oi.order_id, 'merchant_payout', -(i.amount - i.commission), i.settlement_id, '가맹점 정산 지급'
-         FROM merchant_settlement_items i JOIN coupons c ON c.id = i.coupon_id JOIN order_items oi ON oi.id = c.order_item_id
+        "INSERT INTO ledger_entries (coupon_id, booking_id, order_id, entry_type, amount, settlement_id, memo)
+         SELECT i.coupon_id, i.booking_id, COALESCE(oi.order_id, b.order_id), 'merchant_payout', -(i.amount - i.commission),
+                i.settlement_id, '가맹점 정산 지급'
+         FROM merchant_settlement_items i
+         LEFT JOIN coupons c ON c.id = i.coupon_id LEFT JOIN order_items oi ON oi.id = c.order_item_id
+         LEFT JOIN bookings b ON b.id = i.booking_id
          WHERE i.settlement_id = $1",
     )
     .bind(id)
@@ -723,9 +754,9 @@ pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(Strin
         format!("{}%", f64::from(s.commission_bps) / 100.0),
     ]);
     out += &line(&[
-        "쿠폰".into(),
+        "쿠폰·예약".into(),
         "상품".into(),
-        "사용 일시(KST)".into(),
+        "사용·이용 완료(KST)".into(),
         "판매가".into(),
         "수수료".into(),
         "지급액".into(),
@@ -733,7 +764,11 @@ pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(Strin
     ]);
     for i in &d.items {
         out += &line(&[
-            i.coupon_id.to_string(),
+            match (&i.booking_no, i.coupon_id) {
+                (Some(no), _) => format!("예약 {no}"),
+                (None, Some(c)) => c.to_string(),
+                _ => String::new(),
+            },
             i.product_name.clone(),
             kst_str(i.used_at),
             i.amount.to_string(),

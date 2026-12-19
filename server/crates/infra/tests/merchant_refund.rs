@@ -262,14 +262,17 @@ async fn br43a_merchant_refund_all(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(vc, "succeeded", "벤더 쿠폰은 벤더 취소 후 카드 취소");
-    let (ledger,): (i64,) = sqlx::query_as(
-        "SELECT COALESCE(sum(amount), 0)::bigint FROM ledger_entries l JOIN refunds r ON r.id = l.refund_id WHERE r.batch_id = $1",
+    let (ledger, recovery): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(sum(amount) FILTER (WHERE l.entry_type <> 'vendor_recovery'), 0)::bigint,
+                COALESCE(sum(amount) FILTER (WHERE l.entry_type = 'vendor_recovery'), 0)::bigint
+         FROM ledger_entries l JOIN refunds r ON r.id = l.refund_id WHERE r.batch_id = $1",
     )
     .bind(b.id)
     .fetch_one(&t.ctx.pool)
     .await
     .unwrap();
     assert_eq!(ledger, -104_500);
+    assert_eq!(recovery, 13_000, "벤더 쿠폰 매입가 회수 (BR-93)");
 
     // 안내: 구매자 3건(M-08-merchant), 선물 받은 분 1건(M-11-merchant). 나에게 산 쿠폰은 구매자 안내만
     let new: Vec<(String, String)> = t.sms.sent()[before..]

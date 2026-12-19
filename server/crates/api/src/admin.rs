@@ -32,6 +32,10 @@ use infra::process::mms_templates::{
     VersionInfo,
 };
 use infra::process::paging::{Page, PageParams};
+use infra::process::partner_settlements::{
+    self as ps, AffiliateInput, AffiliateStatement, PartnerGenerateResult, PartnerSettlementDetail,
+    PartnerSettlementFilter, PartnerSettlementSummary,
+};
 use infra::process::product_delivery::{self, DeliveryConfig, DeliveryTest};
 use infra::process::product_detail::{self, DetailBlock};
 use infra::process::settlements::{
@@ -1165,6 +1169,134 @@ pub async fn republish(
     Ok(Json(tpl::republish(&s.ctx, &a, id, p.version).await?))
 }
 
+// ── 벤더·공급사 정산, 항공 제휴 (BR-93·95) ──
+
+/// 벤더·공급사 정산 목록
+#[utoipa::path(operation_id = "admin_partner_settlements", get, path = "/api/admin/v1/partner-settlements", tag = "admin", security(("bearer" = [])),
+    params(PartnerSettlementFilter, PageParams), responses((status = 200, body = Page<PartnerSettlementSummary>)))]
+pub async fn partner_settlements(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(f): Query<PartnerSettlementFilter>,
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<PartnerSettlementSummary>>, ApiError> {
+    Ok(Json(ps::list(&s.ctx, &a, &f, &pg).await?))
+}
+
+/// 벤더·공급사 월 정산 생성 (재무): 끝난 달 원장(매입 − 회수)을 상대별·건별로. draft는 다시 계산
+#[utoipa::path(operation_id = "admin_generate_partner_settlements", post, path = "/api/admin/v1/partner-settlements/generate", tag = "admin", security(("bearer" = [])),
+    params(MonthQuery),
+    responses((status = 200, body = PartnerGenerateResult),
+              (status = 422, body = crate::error::Problem, description = "INVALID_MONTH · MONTH_NOT_CLOSED")))]
+pub async fn generate_partner_settlements(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(q): Query<MonthQuery>,
+) -> Result<Json<PartnerGenerateResult>, ApiError> {
+    Ok(Json(
+        ps::generate(&s.ctx, &a, &q.month, chrono::Utc::now()).await?,
+    ))
+}
+
+#[utoipa::path(operation_id = "admin_partner_settlement", get, path = "/api/admin/v1/partner-settlements/{id}", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = PartnerSettlementDetail), (status = 404, body = crate::error::Problem)))]
+pub async fn partner_settlement(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<PartnerSettlementDetail>, ApiError> {
+    Ok(Json(ps::detail(&s.ctx, &a, id).await?))
+}
+
+/// 상대 정산서 올리기 (재무): 본문은 CSV 그대로 (`식별자,금액`, 머리줄 있어도 됨)
+#[utoipa::path(operation_id = "admin_partner_statement", post, path = "/api/admin/v1/partner-settlements/{id}/statement", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body(content = String, content_type = "text/csv"),
+    responses((status = 200, body = PartnerSettlementDetail),
+              (status = 422, body = crate::error::Problem, description = "STATEMENT_FORMAT"),
+              (status = 409, body = crate::error::Problem, description = "SETTLEMENT_STATE")))]
+pub async fn partner_statement(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    body: String,
+) -> Result<Json<PartnerSettlementDetail>, ApiError> {
+    Ok(Json(ps::upload_statement(&s.ctx, &a, id, &body).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerConfirmRequest {
+    /// 원장과 다른 건이 있으면 필수 (300자)
+    pub diff_reason: Option<String>,
+}
+
+/// 확정 (재무): 지급액 = 정산서 금액
+#[utoipa::path(operation_id = "admin_confirm_partner_settlement", post, path = "/api/admin/v1/partner-settlements/{id}/confirm", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = PartnerConfirmRequest,
+    responses((status = 200, body = PartnerSettlementDetail),
+              (status = 409, body = crate::error::Problem, description = "NO_STATEMENT · SETTLEMENT_STATE"),
+              (status = 422, body = crate::error::Problem, description = "DIFF_REASON_REQUIRED")))]
+pub async fn confirm_partner_settlement(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PartnerConfirmRequest>,
+) -> Result<Json<PartnerSettlementDetail>, ApiError> {
+    Ok(Json(
+        ps::confirm(&s.ctx, &a, id, b.diff_reason.as_deref()).await?,
+    ))
+}
+
+/// 지급 완료 (재무, 확정한 사람과 다른 사람)
+#[utoipa::path(operation_id = "admin_partner_settlement_paid", post, path = "/api/admin/v1/partner-settlements/{id}/paid", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = PartnerSettlementDetail), (status = 409, body = crate::error::Problem, description = "SAME_ADMIN · SETTLEMENT_STATE")))]
+pub async fn partner_settlement_paid(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<PartnerSettlementDetail>, ApiError> {
+    Ok(Json(ps::mark_paid(&s.ctx, &a, id).await?))
+}
+
+/// 그 달 항공 제휴 기록 (없으면 우리 이동 수만, status = none)
+#[utoipa::path(operation_id = "admin_flight_affiliate", get, path = "/api/admin/v1/affiliate/flight/{month}", tag = "admin", security(("bearer" = [])),
+    params(("month" = String, Path, description = "YYYY-MM")), responses((status = 200, body = AffiliateStatement)))]
+pub async fn flight_affiliate(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(month): Path<String>,
+) -> Result<Json<AffiliateStatement>, ApiError> {
+    Ok(Json(ps::affiliate_month(&s.ctx, &a, &month).await?))
+}
+
+/// 제휴처 월 보고 기록 (재무, 끝난 달, 입금 확인 전까지 고칠 수 있음)
+#[utoipa::path(operation_id = "admin_record_flight_affiliate", put, path = "/api/admin/v1/affiliate/flight/{month}", tag = "admin", security(("bearer" = [])),
+    params(("month" = String, Path)), request_body = AffiliateInput,
+    responses((status = 200, body = AffiliateStatement), (status = 422, body = crate::error::Problem, description = "MONTH_NOT_CLOSED")))]
+pub async fn record_flight_affiliate(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(month): Path<String>,
+    Json(b): Json<AffiliateInput>,
+) -> Result<Json<AffiliateStatement>, ApiError> {
+    Ok(Json(
+        ps::record_affiliate(&s.ctx, &a, &month, &b, chrono::Utc::now()).await?,
+    ))
+}
+
+/// 제휴 수수료 입금 확인 (재무, 기록한 사람과 다른 사람)
+#[utoipa::path(operation_id = "admin_flight_affiliate_received", post, path = "/api/admin/v1/affiliate/flight/{month}/received", tag = "admin", security(("bearer" = [])),
+    params(("month" = String, Path)),
+    responses((status = 200, body = AffiliateStatement), (status = 409, body = crate::error::Problem, description = "SAME_ADMIN")))]
+pub async fn flight_affiliate_received(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(month): Path<String>,
+) -> Result<Json<AffiliateStatement>, ApiError> {
+    Ok(Json(ps::affiliate_received(&s.ctx, &a, &month).await?))
+}
+
 pub fn routes() -> axum::Router<AppState> {
     use axum::routing::{delete, get, post, put};
     axum::Router::new()
@@ -1222,6 +1354,32 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/settlements/{id}/confirm", post(confirm_settlement))
         .route("/settlements/{id}/paid", post(mark_settlement_paid))
         .route("/settlements/{id}/export.csv", get(settlement_csv))
+        .route("/partner-settlements", get(partner_settlements))
+        .route(
+            "/partner-settlements/generate",
+            post(generate_partner_settlements),
+        )
+        .route("/partner-settlements/{id}", get(partner_settlement))
+        .route(
+            "/partner-settlements/{id}/statement",
+            post(partner_statement),
+        )
+        .route(
+            "/partner-settlements/{id}/confirm",
+            post(confirm_partner_settlement),
+        )
+        .route(
+            "/partner-settlements/{id}/paid",
+            post(partner_settlement_paid),
+        )
+        .route(
+            "/affiliate/flight/{month}",
+            get(flight_affiliate).put(record_flight_affiliate),
+        )
+        .route(
+            "/affiliate/flight/{month}/received",
+            post(flight_affiliate_received),
+        )
         .route(
             "/vendors/{id}/refund-all",
             get(vendor_refund_preview).post(vendor_refund_all),

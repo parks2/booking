@@ -14,7 +14,7 @@
 | BR-102 | 요금·재고는 `room_rates`(객실 타입 × 날짜)에 둔다. 견적(`booking_quotes`)은 숙박 날짜들의 요금 합계다. 예약할 때 해당 날짜 행들을 **날짜 순서로 `FOR UPDATE`** 잠그고 `sold + 1 <= allotment`이고 `closed = false`일 때만 `sold`를 올린다(DB 제약 `sold <= allotment`). 취소·거절·자동 거절 때는 같은 트랜잭션에서 `sold`를 내린다. 요금은 운영자만, 재고 수와 판매 중지는 가맹점도 바꿀 수 있다(`updated_by_type`) | F-1018, F-710 |
 | BR-103 | **승인형 흐름**: 결제 승인 → 재고 차감 → `awaiting_approval`(`approval_due_at = now + approval_minutes`) → 가맹점 승인 시 `confirmed`(`supplier_ref = booking_no`) / 거절 또는 마감 초과 시 `failed` → 재고 복구 → BR-84의 실패 환불(전액 PG 취소, M-13). 고객 화면은 "숙소 확인 중(최대 N분)"을 보여 준다. 마감 감시는 `bookings.watch_pending` 스케줄이 1분마다 한다 | F-708 |
 | BR-104 | 체크인 처리는 가맹점이 한다(`completed`는 체크아웃 다음 날 자동). 노쇼 신고는 체크인 다음 날 12시까지, 운영자가 확인하면 `no_show` | F-709 |
-| BR-105 | 직접 계약 숙소 정산은 이용 완료(`completed`)·노쇼 확정 건의 `amount - 수수료`로 월 단위 쿠폰 정산과 함께 낸다(`merchant_settlement_items`에 예약 행 추가) | F-703 |
+| BR-105 | 직접 계약 숙소 정산은 이용 완료(`completed`)·노쇼 확정 건의 `amount - 수수료`로 월 단위 쿠폰 정산과 함께 낸다(`merchant_settlement_items`에 예약 행 추가, 0017). 금액은 결제 금액 − 완료된 환불, 기준 시각은 이용 완료 시각(없으면 체크아웃). 확정된 달 뒤에 완료된 예약은 쿠폰처럼 다음 정산에 이월 | F-703 |
 
 ### 상담원 대리 예약
 

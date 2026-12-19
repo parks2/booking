@@ -158,6 +158,7 @@ pub async fn vendor_cancel(ctx: &Ctx, refund_id: Uuid) -> PResult<()> {
                 .await?
                 .rows_affected();
             if n == 1 {
+                super::coupons::record_vendor_recovery(&mut tx, refund_id).await?;
                 outbox::enqueue(
                     &mut *tx,
                     Topic::PaymentCancel,

@@ -46,6 +46,13 @@ FROM d, (VALUES
 ) AS v(id, source, vendor_id, goods, merchant_id, kind, cat, region, brand, name, summary, descr, list_price, sale_price, valid_days, stock, img, mode)
 ON CONFLICT (id) DO NOTHING;
 
+-- 벤더 매입가 (BR-93: 발행 때 원장 vendor_cost, 취소 때 vendor_recovery)
+UPDATE products SET cost_price = v.cost
+FROM (VALUES ('01940000-0000-7000-8004-000000000003', 13000),
+             ('01940000-0000-7000-8004-000000000004', 89000),
+             ('01940000-0000-7000-8004-000000000005', 13500)) AS v(id, cost)
+WHERE products.id = v.id::uuid AND products.cost_price IS NULL;
+
 -- 바코드 이미지 생성기 템플릿 (F-812). 레이아웃 = `cargo run -p mms_render --example preset_json -- image_top`
 -- 운영자 uuid 는 개발용 고정값 (admin_users 시드 없음)
 INSERT INTO mms_image_templates (id, name, status, draft_layout, published_version, created_by) VALUES

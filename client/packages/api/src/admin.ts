@@ -139,6 +139,10 @@ export const adminKeys = {
   settlements: (month: string, status: string, page = 1) => ["admin", "settlements", month, status, page] as const,
   settlement: (id: string) => ["admin", "settlement", id] as const,
   settleAccount: (id: string) => ["admin", "settle-account", id] as const,
+  partnerSettlements: (month: string, kind: string, status: string, page = 1) =>
+    ["admin", "partner-settlements", month, kind, status, page] as const,
+  partnerSettlement: (id: string) => ["admin", "partner-settlement", id] as const,
+  flightAffiliate: (month: string) => ["admin", "flight-affiliate", month] as const,
   expiryNotice: ["admin", "settings", "expiry-notice"] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
   versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
@@ -945,6 +949,98 @@ export function useAdminDownload() {
 export function useAdminBanks() {
   const { api } = useAdmin();
   return useQuery({ queryKey: ["admin", "banks"], staleTime: Infinity, queryFn: () => unwrap(api.GET("/api/v1/banks")) });
+}
+
+export type PartnerSettlementSummary = S["PartnerSettlementSummary"];
+export type PartnerSettlementLine = S["PartnerSettlementLine"];
+export type AffiliateStatement = S["AffiliateStatement"];
+export const PARTNER_KIND_LABELS: Record<string, string> = { vendor: "쿠폰 벤더", supplier: "숙소·렌터카 공급사" };
+export const RECONCILE_LABELS: Record<string, string> = {
+  pending: "정산서 전",
+  matched: "일치",
+  amount_diff: "금액 다름",
+  missing_in_statement: "정산서에 없음",
+  missing_in_ledger: "우리 원장에 없음",
+};
+
+/** 벤더·공급사 정산 목록 (BR-93): 원장의 매입 − 회수를 상대 정산서와 맞춘다 */
+export function usePartnerSettlements(month: string, kind = "", status = "", page = 1) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.partnerSettlements(month, kind, status, page),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/admin/v1/partner-settlements", {
+          params: { query: { month: month || undefined, kind: kind || undefined, status: status || undefined, page } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useGeneratePartnerSettlements() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (month: string) =>
+      unwrap(api.POST("/api/admin/v1/partner-settlements/generate", { params: { query: { month } } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "partner-settlements"] }),
+  });
+}
+
+export function usePartnerSettlement(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.partnerSettlement(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/partner-settlements/{id}", { params: { path: { id } } })),
+  });
+}
+
+/** 정산서 올리기(CSV 본문) · 확정(차이 사유) · 지급 완료 */
+export function usePartnerSettlementAction(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  const path = { params: { path: { id } } };
+  return useMutation({
+    mutationFn: (a: { action: "statement"; csv: string } | { action: "confirm"; diffReason?: string } | { action: "paid" }) =>
+      a.action === "statement"
+        ? unwrap(
+            api.POST("/api/admin/v1/partner-settlements/{id}/statement", {
+              ...path,
+              body: a.csv,
+              bodySerializer: (b: string) => b,
+              headers: { "Content-Type": "text/csv" },
+            }),
+          )
+        : a.action === "confirm"
+          ? unwrap(api.POST("/api/admin/v1/partner-settlements/{id}/confirm", { ...path, body: { diffReason: a.diffReason || null } }))
+          : unwrap(api.POST("/api/admin/v1/partner-settlements/{id}/paid", path)),
+    onSuccess: (d) => qc.setQueryData(adminKeys.partnerSettlement(id), d),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "partner-settlements"] }),
+  });
+}
+
+/** 항공 제휴 월 기록 (BR-95) */
+export function useFlightAffiliate(month: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.flightAffiliate(month),
+    enabled: /^\d{4}-\d{2}$/.test(month),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/affiliate/flight/{month}", { params: { path: { month } } })),
+  });
+}
+
+export function useFlightAffiliateAction(month: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  const path = { params: { path: { month } } };
+  return useMutation({
+    mutationFn: (a: { action: "record"; body: S["AffiliateInput"] } | { action: "received" }) =>
+      a.action === "record"
+        ? unwrap(api.PUT("/api/admin/v1/affiliate/flight/{month}", { ...path, body: a.body }))
+        : unwrap(api.POST("/api/admin/v1/affiliate/flight/{month}/received", path)),
+    onSuccess: (d) => qc.setQueryData(adminKeys.flightAffiliate(month), d),
+  });
 }
 
 export type OtpOverview = S["OtpOverview"];

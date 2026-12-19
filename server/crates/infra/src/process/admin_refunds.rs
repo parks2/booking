@@ -592,6 +592,7 @@ pub async fn resolve(
             .bind(id)
             .execute(&mut *tx)
             .await?;
+            super::coupons::record_vendor_recovery(&mut tx, id).await?;
             Topic::PaymentCancel
         }
         (ResolveAction::Retry, false) if r.method == "pg_cancel" => {

@@ -4,6 +4,41 @@
  */
 
 export interface paths {
+    "/api/admin/v1/affiliate/flight/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 그 달 항공 제휴 기록 (없으면 우리 이동 수만, status = none) */
+        get: operations["admin_flight_affiliate"];
+        /** 제휴처 월 보고 기록 (재무, 끝난 달, 입금 확인 전까지 고칠 수 있음) */
+        put: operations["admin_record_flight_affiliate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/affiliate/flight/{month}/received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 제휴 수수료 입금 확인 (재무, 기록한 사람과 다른 사람) */
+        post: operations["admin_flight_affiliate_received"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/auth/login": {
         parameters: {
             query?: never;
@@ -411,6 +446,107 @@ export interface paths {
         get: operations["admin_otp_overview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/partner-settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 벤더·공급사 정산 목록 */
+        get: operations["admin_partner_settlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/partner-settlements/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 벤더·공급사 월 정산 생성 (재무): 끝난 달 원장(매입 − 회수)을 상대별·건별로. draft는 다시 계산 */
+        post: operations["admin_generate_partner_settlements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/partner-settlements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_partner_settlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/partner-settlements/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 확정 (재무): 지급액 = 정산서 금액 */
+        post: operations["admin_confirm_partner_settlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/partner-settlements/{id}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 지급 완료 (재무, 확정한 사람과 다른 사람) */
+        post: operations["admin_partner_settlement_paid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/partner-settlements/{id}/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 상대 정산서 올리기 (재무): 본문은 CSV 그대로 (`식별자,금액`, 머리줄 있어도 됨) */
+        post: operations["admin_partner_statement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1665,6 +1801,43 @@ export interface components {
             id: string;
             role: components["schemas"]["Role"];
         };
+        AffiliateInput: {
+            /** Format: int64 */
+            commissionAmount: number;
+            memo?: string | null;
+            /** Format: int32 */
+            reportedBookings: number;
+            /**
+             * Format: int32
+             * @description 제휴처가 보고한 이동 수 (모르면 비움)
+             */
+            reportedClicks?: number | null;
+        };
+        AffiliateStatement: {
+            /**
+             * Format: int32
+             * @description 우리 기록 (항공 검색 → 제휴처 이동)
+             */
+            clicks: number;
+            /** Format: int64 */
+            commissionAmount: number;
+            memo?: string | null;
+            partner: string;
+            /** Format: date */
+            periodStart: string;
+            /** Format: date-time */
+            receivedAt?: string | null;
+            receivedBy?: string | null;
+            /** Format: date-time */
+            recordedAt?: string | null;
+            recordedBy?: string | null;
+            /** Format: int32 */
+            reportedBookings: number;
+            /** Format: int32 */
+            reportedClicks?: number | null;
+            /** @description recorded · received */
+            status: string;
+        };
         Bank: {
             code: string;
             name: string;
@@ -2543,6 +2716,144 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_PartnerSettlementSummary: {
+            items: {
+                /** Format: date-time */
+                confirmedAt?: string | null;
+                confirmedBy?: string | null;
+                diffReason?: string | null;
+                /**
+                 * Format: int64
+                 * @description 원장 기준 지급 예정액 (매입 − 회수)
+                 */
+                expectedAmount: number;
+                /** Format: int32 */
+                expectedCount: number;
+                /** Format: uuid */
+                id: string;
+                /**
+                 * Format: int32
+                 * @description 일치하지 않는 건수
+                 */
+                mismatchCount: number;
+                /** Format: date-time */
+                paidAt?: string | null;
+                paidBy?: string | null;
+                /** Format: uuid */
+                partnerId: string;
+                /** @description vendor(쿠폰 벤더) · supplier(숙소·렌터카 공급사) */
+                partnerKind: string;
+                partnerName: string;
+                /** Format: int64 */
+                payoutAmount?: number | null;
+                /** Format: date */
+                periodEnd: string;
+                /** Format: date */
+                periodStart: string;
+                /** Format: int64 */
+                statementAmount?: number | null;
+                /** Format: date-time */
+                statementAt?: string | null;
+                statementBy?: string | null;
+                /** Format: int32 */
+                statementCount?: number | null;
+                /** @description draft · confirmed · paid */
+                status: string;
+                /** @description stay · car (공급사만) */
+                supplierKind?: string | null;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        PartnerConfirmRequest: {
+            /** @description 원장과 다른 건이 있으면 필수 (300자) */
+            diffReason?: string | null;
+        };
+        PartnerGenerateResult: {
+            /** Format: int64 */
+            created: number;
+            /**
+             * Format: int64
+             * @description 확정·지급돼 그대로 둔 곳
+             */
+            locked: number;
+            month: string;
+            /** Format: int64 */
+            regenerated: number;
+            /**
+             * Format: int64
+             * @description 건이 없어져 지운 draft
+             */
+            removed: number;
+        };
+        PartnerSettlementDetail: components["schemas"]["PartnerSettlementSummary"] & {
+            lines: components["schemas"]["PartnerSettlementLine"][];
+        };
+        PartnerSettlementLine: {
+            bookingNo?: string | null;
+            /** Format: uuid */
+            couponId?: string | null;
+            /** @description 상품명 · 숙소/차종 */
+            itemName?: string | null;
+            /** Format: int64 */
+            ourAmount?: number | null;
+            /** @description 벤더 거래 ID · 공급사 예약번호 */
+            ref: string;
+            /** @description pending(정산서 전) · matched · amount_diff · missing_in_statement · missing_in_ledger */
+            result: string;
+            /** Format: int64 */
+            theirAmount?: number | null;
+        };
+        PartnerSettlementSummary: {
+            /** Format: date-time */
+            confirmedAt?: string | null;
+            confirmedBy?: string | null;
+            diffReason?: string | null;
+            /**
+             * Format: int64
+             * @description 원장 기준 지급 예정액 (매입 − 회수)
+             */
+            expectedAmount: number;
+            /** Format: int32 */
+            expectedCount: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description 일치하지 않는 건수
+             */
+            mismatchCount: number;
+            /** Format: date-time */
+            paidAt?: string | null;
+            paidBy?: string | null;
+            /** Format: uuid */
+            partnerId: string;
+            /** @description vendor(쿠폰 벤더) · supplier(숙소·렌터카 공급사) */
+            partnerKind: string;
+            partnerName: string;
+            /** Format: int64 */
+            payoutAmount?: number | null;
+            /** Format: date */
+            periodEnd: string;
+            /** Format: date */
+            periodStart: string;
+            /** Format: int64 */
+            statementAmount?: number | null;
+            /** Format: date-time */
+            statementAt?: string | null;
+            statementBy?: string | null;
+            /** Format: int32 */
+            statementCount?: number | null;
+            /** @description draft · confirmed · paid */
+            status: string;
+            /** @description stay · car (공급사만) */
+            supplierKind?: string | null;
+        };
         /** @description 취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불 */
         PolicyRuleView: {
             /** Format: int32 */
@@ -2862,19 +3173,28 @@ export interface components {
         SettlementItem: {
             /**
              * Format: int64
-             * @description 판매가
+             * @description 판매가 (예약은 결제 금액 − 환불)
              */
             amount: number;
+            /** Format: uuid */
+            bookingId?: string | null;
+            bookingNo?: string | null;
             /** @description 정산 기간 전에 사용됐는데 그 달 정산이 끝난 뒤 확인돼 이번 정산에 넣은 쿠폰 (이월) */
             carriedOver: boolean;
             /** Format: int64 */
             commission: number;
             /** Format: uuid */
-            couponId: string;
+            couponId?: string | null;
+            /** @description coupon · booking */
+            kind: string;
             /** Format: int64 */
             payout: number;
+            /** @description 상품명 (예약은 숙소 · 객실) */
             productName: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 쿠폰 사용 시각 또는 예약 이용 완료 시각
+             */
             usedAt: string;
         };
         /** @description 정산 목록 한 쪽 + 조건 전체 합계 (화면 위 합계 줄) */
@@ -2913,6 +3233,11 @@ export interface components {
             accountMasked?: string | null;
             /** @description 확정 때 남긴 계좌 (은행 이름·끝 4자리) */
             bankName?: string | null;
+            /**
+             * Format: int64
+             * @description 직접 계약 숙소 예약 건수 (`used_count`에 포함, BR-105)
+             */
+            bookingCount: number;
             /**
              * Format: int64
              * @description 이월 쿠폰 수 (정산 기간 전에 사용, 늦게 확인)
@@ -3126,6 +3451,92 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_flight_affiliate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description YYYY-MM */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AffiliateStatement"];
+                };
+            };
+        };
+    };
+    admin_record_flight_affiliate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AffiliateInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AffiliateStatement"];
+                };
+            };
+            /** @description MONTH_NOT_CLOSED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_flight_affiliate_received: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AffiliateStatement"];
+                };
+            };
+            /** @description SAME_ADMIN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_login: {
         parameters: {
             query?: never;
@@ -4032,6 +4443,212 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OtpOverview"];
+                };
+            };
+        };
+    };
+    admin_partner_settlements: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM */
+                month?: string;
+                /** @description draft · confirmed · paid */
+                status?: string;
+                /** @description vendor · supplier */
+                kind?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PartnerSettlementSummary"];
+                };
+            };
+        };
+    };
+    admin_generate_partner_settlements: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM (끝난 달) */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerGenerateResult"];
+                };
+            };
+            /** @description INVALID_MONTH · MONTH_NOT_CLOSED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_partner_settlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerSettlementDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_confirm_partner_settlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerConfirmRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerSettlementDetail"];
+                };
+            };
+            /** @description NO_STATEMENT · SETTLEMENT_STATE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description DIFF_REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_partner_settlement_paid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerSettlementDetail"];
+                };
+            };
+            /** @description SAME_ADMIN · SETTLEMENT_STATE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_partner_statement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerSettlementDetail"];
+                };
+            };
+            /** @description SETTLEMENT_STATE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description STATEMENT_FORMAT */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

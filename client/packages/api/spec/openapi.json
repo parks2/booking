@@ -9,6 +9,143 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/v1/affiliate/flight/{month}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "그 달 항공 제휴 기록 (없으면 우리 이동 수만, status = none)",
+        "operationId": "admin_flight_affiliate",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "description": "YYYY-MM",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateStatement"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "제휴처 월 보고 기록 (재무, 끝난 달, 입금 확인 전까지 고칠 수 있음)",
+        "operationId": "admin_record_flight_affiliate",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffiliateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateStatement"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "MONTH_NOT_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/affiliate/flight/{month}/received": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "제휴 수수료 입금 확인 (재무, 기록한 사람과 다른 사람)",
+        "operationId": "admin_flight_affiliate_received",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateStatement"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SAME_ADMIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/auth/login": {
       "post": {
         "tags": [
@@ -1480,6 +1617,357 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OtpOverview"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/partner-settlements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "벤더·공급사 정산 목록",
+        "operationId": "admin_partner_settlements",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "draft · confirmed · paid",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "vendor · supplier",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PartnerSettlementSummary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/partner-settlements/generate": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "벤더·공급사 월 정산 생성 (재무): 끝난 달 원장(매입 − 회수)을 상대별·건별로. draft는 다시 계산",
+        "operationId": "admin_generate_partner_settlements",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM (끝난 달)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerGenerateResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_MONTH · MONTH_NOT_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/partner-settlements/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_partner_settlement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerSettlementDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/partner-settlements/{id}/confirm": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "확정 (재무): 지급액 = 정산서 금액",
+        "operationId": "admin_confirm_partner_settlement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerSettlementDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NO_STATEMENT · SETTLEMENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "DIFF_REASON_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/partner-settlements/{id}/paid": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "지급 완료 (재무, 확정한 사람과 다른 사람)",
+        "operationId": "admin_partner_settlement_paid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerSettlementDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SAME_ADMIN · SETTLEMENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/partner-settlements/{id}/statement": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "상대 정산서 올리기 (재무): 본문은 CSV 그대로 (`식별자,금액`, 머리줄 있어도 됨)",
+        "operationId": "admin_partner_statement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerSettlementDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SETTLEMENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "STATEMENT_FORMAT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5469,6 +5957,113 @@
           }
         }
       },
+      "AffiliateInput": {
+        "type": "object",
+        "required": [
+          "reportedBookings",
+          "commissionAmount"
+        ],
+        "properties": {
+          "commissionAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reportedBookings": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reportedClicks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "제휴처가 보고한 이동 수 (모르면 비움)"
+          }
+        }
+      },
+      "AffiliateStatement": {
+        "type": "object",
+        "required": [
+          "partner",
+          "periodStart",
+          "clicks",
+          "reportedBookings",
+          "commissionAmount",
+          "status"
+        ],
+        "properties": {
+          "clicks": {
+            "type": "integer",
+            "format": "int32",
+            "description": "우리 기록 (항공 검색 → 제휴처 이동)"
+          },
+          "commissionAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partner": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "receivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "receivedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recordedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recordedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reportedBookings": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reportedClicks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "recorded · received"
+          }
+        }
+      },
       "Bank": {
         "type": "object",
         "required": [
@@ -8134,6 +8729,412 @@
           }
         }
       },
+      "Page_PartnerSettlementSummary": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "partnerKind",
+                "partnerId",
+                "partnerName",
+                "periodStart",
+                "periodEnd",
+                "expectedCount",
+                "expectedAmount",
+                "mismatchCount",
+                "status"
+              ],
+              "properties": {
+                "confirmedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "confirmedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "diffReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expectedAmount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "원장 기준 지급 예정액 (매입 − 회수)"
+                },
+                "expectedCount": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "mismatchCount": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "일치하지 않는 건수"
+                },
+                "paidAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "paidBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "partnerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "partnerKind": {
+                  "type": "string",
+                  "description": "vendor(쿠폰 벤더) · supplier(숙소·렌터카 공급사)"
+                },
+                "partnerName": {
+                  "type": "string"
+                },
+                "payoutAmount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "periodEnd": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "periodStart": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "statementAmount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "statementAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "statementBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "statementCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "draft · confirmed · paid"
+                },
+                "supplierKind": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "stay · car (공급사만)"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerConfirmRequest": {
+        "type": "object",
+        "properties": {
+          "diffReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "원장과 다른 건이 있으면 필수 (300자)"
+          }
+        }
+      },
+      "PartnerGenerateResult": {
+        "type": "object",
+        "required": [
+          "month",
+          "created",
+          "regenerated",
+          "locked",
+          "removed"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "locked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "확정·지급돼 그대로 둔 곳"
+          },
+          "month": {
+            "type": "string"
+          },
+          "regenerated": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "건이 없어져 지운 draft"
+          }
+        }
+      },
+      "PartnerSettlementDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PartnerSettlementSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "lines"
+            ],
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PartnerSettlementLine"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "PartnerSettlementLine": {
+        "type": "object",
+        "required": [
+          "ref",
+          "result"
+        ],
+        "properties": {
+          "bookingNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "couponId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "itemName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "상품명 · 숙소/차종"
+          },
+          "ourAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "ref": {
+            "type": "string",
+            "description": "벤더 거래 ID · 공급사 예약번호"
+          },
+          "result": {
+            "type": "string",
+            "description": "pending(정산서 전) · matched · amount_diff · missing_in_statement · missing_in_ledger"
+          },
+          "theirAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerSettlementSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "partnerKind",
+          "partnerId",
+          "partnerName",
+          "periodStart",
+          "periodEnd",
+          "expectedCount",
+          "expectedAmount",
+          "mismatchCount",
+          "status"
+        ],
+        "properties": {
+          "confirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "diffReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expectedAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "원장 기준 지급 예정액 (매입 − 회수)"
+          },
+          "expectedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mismatchCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "일치하지 않는 건수"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paidBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partnerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partnerKind": {
+            "type": "string",
+            "description": "vendor(쿠폰 벤더) · supplier(숙소·렌터카 공급사)"
+          },
+          "partnerName": {
+            "type": "string"
+          },
+          "payoutAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "statementAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "statementAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "statementBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statementCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "draft · confirmed · paid"
+          },
+          "supplierKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "stay · car (공급사만)"
+          }
+        }
+      },
       "PolicyRuleView": {
         "type": "object",
         "description": "취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불",
@@ -9113,7 +10114,7 @@
       "SettlementItem": {
         "type": "object",
         "required": [
-          "couponId",
+          "kind",
           "productName",
           "usedAt",
           "amount",
@@ -9125,7 +10126,20 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "판매가"
+            "description": "판매가 (예약은 결제 금액 − 환불)"
+          },
+          "bookingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "bookingNo": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "carriedOver": {
             "type": "boolean",
@@ -9136,19 +10150,28 @@
             "format": "int64"
           },
           "couponId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "coupon · booking"
           },
           "payout": {
             "type": "integer",
             "format": "int64"
           },
           "productName": {
-            "type": "string"
+            "type": "string",
+            "description": "상품명 (예약은 숙소 · 객실)"
           },
           "usedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "쿠폰 사용 시각 또는 예약 이용 완료 시각"
           }
         }
       },
@@ -9225,7 +10248,8 @@
           "status",
           "hasSettleAccount",
           "createdAt",
-          "carriedCount"
+          "carriedCount",
+          "bookingCount"
         ],
         "properties": {
           "accountChangedAt": {
@@ -9254,6 +10278,11 @@
               "null"
             ],
             "description": "확정 때 남긴 계좌 (은행 이름·끝 4자리)"
+          },
+          "bookingCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "직접 계약 숙소 예약 건수 (`used_count`에 포함, BR-105)"
           },
           "carriedCount": {
             "type": "integer",

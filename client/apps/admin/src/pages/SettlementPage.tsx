@@ -12,7 +12,7 @@ import { useCan } from "../Shell";
 import { fmtKst } from "./BulkRefund";
 
 /**
- * 정산 상세: 사용 확인된 쿠폰 명세. 재무가 확정하면 그때의 정산 계좌가 남고(이체 목록 CSV에 포함),
+ * 정산 상세: 사용 확인된 쿠폰과 이용 완료된 직접 계약 숙소 예약(BR-105) 명세. 재무가 확정하면 그때의 정산 계좌가 남고(이체 목록 CSV에 포함),
  * 이체 뒤 확정한 사람이 아닌 다른 재무 담당이 지급 완료를 누르면 원장에 지급이 기록돼요.
  */
 export function SettlementPage() {
@@ -44,18 +44,19 @@ export function SettlementPage() {
       <div className="grid2">
         <section className="stack" aria-label="정산 명세">
           <div className="toolbar" style={{ marginBottom: 0 }}>
-            <h2 style={{ margin: 0 }}>사용 쿠폰 {s.usedCount}장{s.carriedCount > 0 && <span className="small muted"> (이월 {s.carriedCount}장 포함)</span>}</h2>
+            <h2 style={{ margin: 0 }}>정산 {s.usedCount}건{s.bookingCount > 0 && <span className="small muted"> (숙박 예약 {s.bookingCount}건)</span>}{s.carriedCount > 0 && <span className="small muted"> (이월 {s.carriedCount}건 포함)</span>}</h2>
             <button className="btn" disabled={dl.isPending} onClick={() => dl.mutate(`/api/admin/v1/settlements/${s.id}/export.csv`)}>명세 CSV</button>
           </div>
           {dl.isError && <p className="err" role="alert">{errorMessage(dl.error)}</p>}
-          <table aria-label="정산 쿠폰">
-            <thead><tr><th>사용 시각</th><th>상품</th><th>판매가</th><th>수수료</th><th>지급</th></tr></thead>
+          <table aria-label="정산 명세 항목">
+            <thead><tr><th>사용·이용 완료</th><th>상품</th><th>판매가</th><th>수수료</th><th>지급</th></tr></thead>
             <tbody>
               {s.items.map((it) => (
-                <tr key={it.couponId}>
+                <tr key={it.couponId ?? it.bookingId}>
                   <td className="small num">{fmtKst(it.usedAt)}</td>
                   <td>
-                    {it.productName}<br /><span className="small muted mono">{it.couponId.slice(0, 8)}</span>
+                    {it.productName}<br />
+                    {it.kind === "booking" ? <span className="small muted">예약 <span className="mono">{it.bookingNo}</span></span> : <span className="small muted mono">{it.couponId?.slice(0, 8)}</span>}
                     {it.carriedOver && <span className="badge warn small" style={{ marginLeft: 6 }} title="이전 달에 사용됐지만 그 달 정산 뒤에 확인돼 이번 정산에 넣었어요">이월</span>}
                   </td>
                   <td className="mono num">{won(it.amount)}</td>
