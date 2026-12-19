@@ -16,6 +16,7 @@ pub mod payment;
 pub mod storage;
 pub mod supplier;
 pub mod voucher;
+pub mod webhook;
 
 mod http;
 

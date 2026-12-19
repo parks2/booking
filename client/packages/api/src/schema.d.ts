@@ -2573,8 +2573,13 @@ export interface components {
             accountMasked: string;
             bankCode: string;
             bankName: string;
+            /** @description 마지막으로 바꾼 운영자 */
+            changedBy?: string | null;
             holder: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 예금주 확인·등록 시각 (= 마지막 변경 시각)
+             */
             verifiedAt: string;
         };
         SettlementDetail: components["schemas"]["SettlementSummary"] & {
@@ -2599,6 +2604,12 @@ export interface components {
             usedAt: string;
         };
         SettlementSummary: {
+            /**
+             * Format: date-time
+             * @description 가맹점 정산 계좌를 마지막으로 바꾼 시각·운영자 (작성 중 정산에서 최근 변경 경고)
+             */
+            accountChangedAt?: string | null;
+            accountChangedBy?: string | null;
             accountMasked?: string | null;
             /** @description 확정 때 남긴 계좌 (은행 이름·끝 4자리) */
             bankName?: string | null;

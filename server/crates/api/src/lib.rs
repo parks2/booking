@@ -54,6 +54,8 @@ impl AppState {
 pub struct Config {
     /// CORS 허용 목록 (웹 앱 주소). 앱(React Native)은 브라우저가 아니라 CORS와 관계없다.
     pub cors_origins: Vec<String>,
+    /// HTTPS 뒤에서 운영할 때 HSTS 헤더 (`APP_ENV`가 local이 아니면 켠다)
+    pub hsts: bool,
 }
 
 pub fn router(state: AppState, config: &Config) -> Router {
@@ -126,11 +128,39 @@ pub fn router(state: AppState, config: &Config) -> Router {
     if matches!(state.ctx.ext.storage.info().provider, "local" | "memory") {
         app = app.route("/files/{*key}", get(files::get));
     }
-    app.with_state(state)
-        .layer(cors)
+    let mut app = app
+        .with_state(state)
+        .layer(security_header(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
+        .layer(security_header(header::X_FRAME_OPTIONS, "DENY"))
+        .layer(security_header(header::REFERRER_POLICY, "no-referrer"))
+        // API는 HTML을 내지 않는다: 응답이 문서로 열려도 스크립트·프레임 금지
+        .layer(security_header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; frame-ancestors 'none'",
+        ))
+        // 개인정보가 섞인 응답이 중간 캐시·브라우저에 남지 않게. 이미지(/files)·CSV처럼 직접 정한 응답은 그대로
+        .layer(security_header(header::CACHE_CONTROL, "no-store"));
+    if config.hsts {
+        app = app.layer(security_header(
+            header::STRICT_TRANSPORT_SECURITY,
+            "max-age=31536000; includeSubDomains",
+        ));
+    }
+    app.layer(cors)
         .layer(PropagateRequestIdLayer::new(x_request_id.clone()))
         .layer(TraceLayer::new_for_http())
         .layer(SetRequestIdLayer::new(x_request_id, MakeRequestUuid))
+}
+
+/// 응답에 이미 없을 때만 붙이는 보안 헤더
+fn security_header(
+    name: http::HeaderName,
+    value: &'static str,
+) -> tower_http::set_header::SetResponseHeaderLayer<HeaderValue> {
+    tower_http::set_header::SetResponseHeaderLayer::if_not_present(
+        name,
+        HeaderValue::from_static(value),
+    )
 }
 
 async fn healthz(

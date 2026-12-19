@@ -24,6 +24,8 @@ async fn main() -> anyhow::Result<()> {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     }
 
+    let app_env = infra::env::check()?;
+    tracing::info!(?app_env, "실행 환경");
     let database_url =
         std::env::var("DATABASE_URL").context("DATABASE_URL 환경 변수가 필요해요")?;
     let port: u16 = std::env::var("PORT")
@@ -37,6 +39,7 @@ async fn main() -> anyhow::Result<()> {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect(),
+        hsts: app_env != infra::env::AppEnv::Local,
     };
 
     let pool = infra::db::connect(&database_url).await?;

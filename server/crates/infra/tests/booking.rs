@@ -673,7 +673,39 @@ async fn br87_supplier_side_cancel_by_webhook_and_reconcile(pool: PgPool) {
         .await
         .unwrap_err();
     assert_eq!(rule_code(bad), "BAD_SIGNATURE");
-    let h = vec![("x-mock-signature".to_string(), "ok".to_string())];
+    // 예전 고정 헤더, 다른 본문에 대한 서명, 5분 지난 서명은 모두 거절
+    let fixed = vec![("x-mock-signature".to_string(), "ok".to_string())];
+    assert_eq!(
+        rule_code(
+            bookings::webhook(&t.ctx, "mock_stay", &fixed, body.as_bytes())
+                .await
+                .unwrap_err()
+        ),
+        "BAD_SIGNATURE"
+    );
+    let other = t.stay.webhook_headers(b"{}");
+    assert_eq!(
+        rule_code(
+            bookings::webhook(&t.ctx, "mock_stay", &other, body.as_bytes())
+                .await
+                .unwrap_err()
+        ),
+        "BAD_SIGNATURE"
+    );
+    let old = integrations::webhook::signed_headers(
+        integrations::supplier::MOCK_WEBHOOK_SECRET,
+        body.as_bytes(),
+        chrono::Utc::now().timestamp() - 600,
+    );
+    assert_eq!(
+        rule_code(
+            bookings::webhook(&t.ctx, "mock_stay", &old, body.as_bytes())
+                .await
+                .unwrap_err()
+        ),
+        "BAD_SIGNATURE"
+    );
+    let h = t.stay.webhook_headers(body.as_bytes());
     bookings::webhook(&t.ctx, "mock_stay", &h, body.as_bytes())
         .await
         .unwrap();

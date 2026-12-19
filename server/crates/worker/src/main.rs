@@ -58,6 +58,8 @@ async fn main() -> anyhow::Result<()> {
     } else {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     }
+    let app_env = infra::env::check()?;
+    tracing::info!(?app_env, "실행 환경");
     let pool = infra::db::connect(
         &std::env::var("DATABASE_URL").context("DATABASE_URL 환경 변수가 필요해요")?,
     )

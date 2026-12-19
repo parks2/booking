@@ -24,7 +24,12 @@ pub struct MockSupplier {
     price_drift: Mutex<i64>,
     faults: Mutex<VecDeque<SupplierFault>>,
     book_calls: Mutex<usize>,
+    /// 웹훅 서명 비밀값 (실제 공급사는 계약 때 받는 값)
+    webhook_secret: Vec<u8>,
 }
+
+/// mock 공급사의 기본 웹훅 비밀값 (개발·테스트 전용)
+pub const MOCK_WEBHOOK_SECRET: &[u8] = b"mock-supplier-webhook-secret";
 
 impl MockSupplier {
     pub fn new(kind: SupplierKind, caps: Capabilities) -> Self {
@@ -35,7 +40,13 @@ impl MockSupplier {
             price_drift: Mutex::new(0),
             faults: Mutex::default(),
             book_calls: Mutex::new(0),
+            webhook_secret: MOCK_WEBHOOK_SECRET.to_vec(),
         }
+    }
+
+    /// 이 mock에 보낼 웹훅의 서명 헤더 (지금 시각)
+    pub fn webhook_headers(&self, body: &[u8]) -> Vec<(String, String)> {
+        crate::webhook::signed_headers(&self.webhook_secret, body, chrono::Utc::now().timestamp())
     }
     pub fn push_fault(&self, f: SupplierFault) {
         self.faults.lock().unwrap().push_back(f);
@@ -204,20 +215,22 @@ impl BookingSupplier for MockSupplier {
         Ok(b.clone())
     }
 
-    /// mock 웹훅 본문: `{"eventKey": "...", "bookingId": "..."}`, 헤더 `x-mock-signature: ok`
+    /// mock 웹훅 본문: `{"eventKey": "...", "bookingId": "..."}`, 서명은 [`crate::webhook`] 형식 (HMAC·5분 창)
     fn parse_webhook(
         &self,
         headers: &[(String, String)],
         body: &[u8],
     ) -> Result<Option<WebhookEvent>> {
-        if !headers
-            .iter()
-            .any(|(k, v)| k.eq_ignore_ascii_case("x-mock-signature") && v == "ok")
-        {
+        if let Err(e) = crate::webhook::verify(
+            &self.webhook_secret,
+            headers,
+            body,
+            chrono::Utc::now().timestamp(),
+        ) {
             return Err(IntegrationError::permanent(
                 PROVIDER,
                 "BAD_SIGNATURE",
-                "서명이 맞지 않아요",
+                e.to_string(),
             ));
         }
         let v: serde_json::Value = serde_json::from_slice(body)

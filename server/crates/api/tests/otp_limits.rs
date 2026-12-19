@@ -166,3 +166,131 @@ async fn otp_global_limit_and_ipv6_grouping(pool: PgPool) {
     let (s, b) = t.otp("8.8.8.8", "010-2000-0005").await;
     assert_eq!((s, b["code"].as_str()), (429, Some("OTP_BUSY")), "{b}");
 }
+
+impl T {
+    async fn admin_login(&self, xff: &str, email: &str, pw: &str, otp: &str) -> (u16, Value) {
+        self.call(
+            Request::post("/api/admin/v1/auth/login")
+                .header("content-type", "application/json")
+                .header("x-forwarded-for", xff)
+                .body(Body::from(
+                    json!({ "email": email, "password": pw, "otp": otp }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+    }
+}
+
+/// 운영자 로그인 잠금: 계정+IP 5번(다른 IP의 운영자는 계속 로그인), IP 전체 20번, 계정 전체 20번
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn admin_login_lock_per_ip_and_account(pool: PgPool) {
+    let t = T::new(pool, OtpLimits::default());
+    let ops = create_admin(&t.st.ctx, "ops@example.com", Role::Ops)
+        .await
+        .unwrap();
+    let good = totp(
+        &base32_decode(&ops.totp_secret).unwrap(),
+        chrono::Utc::now().timestamp(),
+    );
+    // 공격자 IP에서 5번 틀리면 그 IP에서는 맞아도 잠김
+    for _ in 0..5 {
+        assert_eq!(
+            t.admin_login("6.6.6.6", "ops@example.com", "wrong", &good)
+                .await
+                .0,
+            401
+        );
+    }
+    assert_eq!(
+        t.admin_login("6.6.6.6", "ops@example.com", &ops.password, &good)
+            .await
+            .1["code"],
+        "LOGIN_LOCKED"
+    );
+    // 운영자 본인은 다른 IP에서 로그인된다
+    assert_eq!(
+        t.admin_login("1.2.3.4", "ops@example.com", &ops.password, &good)
+            .await
+            .0,
+        200
+    );
+
+    // IP 하나에서 없는 이메일·여러 계정으로 20번 → 그 IP 전체 잠금
+    for i in 0..20 {
+        let (s, _) = t
+            .admin_login("7.7.7.7", &format!("nobody{i}@example.com"), "x", "123456")
+            .await;
+        assert_eq!(s, 401);
+    }
+    assert_eq!(
+        t.admin_login("7.7.7.7", "ops@example.com", &ops.password, "000000")
+            .await
+            .1["code"],
+        "LOGIN_LOCKED"
+    );
+
+    // 계정 하나에 여러 IP로 20번 (IP마다 5번 미만) → 계정 전체 잠금
+    let fin = create_admin(&t.st.ctx, "fin@example.com", Role::Finance)
+        .await
+        .unwrap();
+    for i in 0..20 {
+        let ip = format!("10.0.{}.{}", i / 4, i % 4);
+        assert_eq!(
+            t.admin_login(&ip, "fin@example.com", "wrong", "000000")
+                .await
+                .0,
+            401
+        );
+    }
+    let fin_otp = totp(
+        &base32_decode(&fin.totp_secret).unwrap(),
+        chrono::Utc::now().timestamp(),
+    );
+    assert_eq!(
+        t.admin_login("9.9.9.9", "fin@example.com", &fin.password, &fin_otp)
+            .await
+            .1["code"],
+        "LOGIN_LOCKED"
+    );
+}
+
+/// API 응답 보안 헤더: nosniff·프레임 금지·CSP·no-store, HSTS는 설정할 때만
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn security_headers_on_api_responses(pool: PgPool) {
+    let t = T::new(pool, OtpLimits::default());
+    let get = |cfg: Config, uri: &'static str| {
+        let st = t.st.clone();
+        async move {
+            router(st, &cfg)
+                .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+    for uri in ["/api/v1/terms/current", "/api/admin/v1/me"] {
+        let r = get(Config::default(), uri).await;
+        let h = r.headers();
+        assert_eq!(h["x-content-type-options"], "nosniff", "{uri}");
+        assert_eq!(h["x-frame-options"], "DENY", "{uri}");
+        assert_eq!(h["referrer-policy"], "no-referrer", "{uri}");
+        assert!(h["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("default-src 'none'"));
+        assert_eq!(h["cache-control"], "no-store", "{uri}");
+        assert!(h.get("strict-transport-security").is_none());
+    }
+    let r = get(
+        Config {
+            hsts: true,
+            ..Default::default()
+        },
+        "/api/v1/terms/current",
+    )
+    .await;
+    assert!(r.headers()["strict-transport-security"]
+        .to_str()
+        .unwrap()
+        .starts_with("max-age="));
+}

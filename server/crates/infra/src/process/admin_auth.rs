@@ -1,5 +1,6 @@
 //! 운영자 계정: 비밀번호(Argon2id) + TOTP(RFC 6238) 로그인, 역할(RBAC), 감사 로그(BR-54).
-//! 로그인 실패는 감사 로그에 남기고, 15분 안에 5번 틀리면 잠근다.
+//! 로그인 시도는 `admin_login_attempts`(IP는 키 해시)와 감사 로그에 남긴다. 15분 안에 같은 계정·같은 IP 5번,
+//! 계정 전체 20번, IP 전체 20번 틀리면 잠근다.
 use super::{Ctx, PResult, ProcessError};
 use argon2::password_hash::{
     rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
@@ -223,33 +224,87 @@ fn bad_login() -> ProcessError {
     )
 }
 
-/// 비밀번호 + TOTP 확인. 어떤 것이 틀렸는지는 알려 주지 않는다
-pub async fn login(ctx: &Ctx, email: &str, password: &str, otp: &str) -> PResult<AdminUser> {
+/// 같은 계정·같은 IP에서 15분 안에 이만큼 틀리면 잠금
+pub const MAX_FAILS_PER_IP: i64 = MAX_FAILS;
+/// 계정 하나에 여러 IP에서 15분 안에 이만큼 틀리면 잠금 (분산 시도)
+pub const MAX_FAILS_PER_ACCOUNT: i64 = 20;
+/// IP 하나에서 여러 계정·없는 이메일로 15분 안에 이만큼 틀리면 그 IP 잠금
+pub const MAX_FAILS_FROM_IP: i64 = 20;
+
+fn locked() -> ProcessError {
+    ProcessError::rule(
+        429,
+        "LOGIN_LOCKED",
+        "로그인을 여러 번 실패했어요. 15분 뒤 다시 시도해 주세요",
+    )
+}
+
+/// 비밀번호 + TOTP 확인. 어떤 것이 틀렸는지는 알려 주지 않는다.
+/// 잠금은 계정+IP 단위(5번)가 기본이라, 이메일만 아는 다른 사람이 일부러 틀려도 다른 IP의 운영자는 잠기지 않는다.
+/// 대신 계정 전체(20번)·IP 전체(20번) 한도로 분산·대량 시도를 막는다. 판단과 기록은 잠금 안에서 해 동시 시도도 한도를 넘지 않는다
+pub async fn login(
+    ctx: &Ctx,
+    email: &str,
+    password: &str,
+    otp: &str,
+    ip: Option<std::net::IpAddr>,
+) -> PResult<AdminUser> {
+    let ip_hash = ip.map(|ip| {
+        ctx.crypto
+            .hash(&format!("admin-ip:{}", super::auth::ip_key(ip)))
+    });
     let row: Option<(Uuid, String, String, Vec<u8>, String, bool)> = sqlx::query_as(
         "SELECT id, email::text, password_hash, totp_secret_enc, role, active FROM admin_users WHERE email = $1",
     )
     .bind(email.trim().to_lowercase())
     .fetch_optional(&ctx.pool)
     .await?;
+    let mut tx = ctx.pool.begin().await?;
+    if let Some(h) = &ip_hash {
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtext('admin-login-ip:' || encode($1, 'hex')))",
+        )
+        .bind(h)
+        .execute(&mut *tx)
+        .await?;
+        let (from_ip,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM admin_login_attempts WHERE ip_hash = $1 AND NOT ok AND created_at > now() - interval '15 minutes'",
+        )
+        .bind(h)
+        .fetch_one(&mut *tx)
+        .await?;
+        if from_ip >= MAX_FAILS_FROM_IP {
+            tracing::warn!(ip = %hex::encode(&h[..4]), "운영자 로그인 IP 잠금");
+            return Err(locked());
+        }
+    }
     let Some((id, email, hash, secret_enc, role, active)) = row else {
         // 없는 이메일도 같은 시간이 걸리게 해시 한 번
         let _ = verify_password(password, "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+        sqlx::query("INSERT INTO admin_login_attempts (admin_user_id, ip_hash, ok) VALUES (NULL, $1, false)")
+            .bind(ip_hash.as_deref())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         return Err(bad_login());
     };
-    let (fails,): (i64,) = sqlx::query_as(
-        "SELECT count(*) FROM admin_audit_logs WHERE admin_user_id = $1 AND action = 'login_failed'
-           AND created_at > now() - interval '15 minutes'
-           AND created_at > COALESCE((SELECT max(created_at) FROM admin_audit_logs WHERE admin_user_id = $1 AND action = 'login'), '-infinity')",
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('admin-login:' || $1::text))")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    // 마지막 성공 뒤의 실패만 센다
+    let (same_ip, account): (i64, i64) = sqlx::query_as(
+        "WITH last_ok AS (SELECT COALESCE(max(created_at), '-infinity') AS t FROM admin_login_attempts WHERE admin_user_id = $1 AND ok)
+         SELECT count(*) FILTER (WHERE ip_hash IS NOT DISTINCT FROM $2), count(*)
+         FROM admin_login_attempts, last_ok
+         WHERE admin_user_id = $1 AND NOT ok AND created_at > now() - interval '15 minutes' AND created_at > last_ok.t",
     )
     .bind(id)
-    .fetch_one(&ctx.pool)
+    .bind(ip_hash.as_deref())
+    .fetch_one(&mut *tx)
     .await?;
-    if fails >= MAX_FAILS {
-        return Err(ProcessError::rule(
-            429,
-            "LOGIN_LOCKED",
-            "로그인을 여러 번 실패했어요. 15분 뒤 다시 시도해 주세요",
-        ));
+    if same_ip >= MAX_FAILS_PER_IP || account >= MAX_FAILS_PER_ACCOUNT {
+        return Err(locked());
     }
     let secret = ctx
         .crypto
@@ -265,33 +320,33 @@ pub async fn login(ctx: &Ctx, email: &str, password: &str, otp: &str) -> PResult
         )
         .bind(id)
         .bind(step)
-        .execute(&ctx.pool)
+        .execute(&mut *tx)
         .await?
         .rows_affected()
             == 1,
         None => false,
     };
-    if !ok {
-        audit(
-            ctx,
-            id,
-            "login_failed",
-            "admin_user",
-            &id.to_string(),
-            serde_json::json!({}),
-        )
-        .await?;
-        return Err(bad_login());
-    }
+    sqlx::query(
+        "INSERT INTO admin_login_attempts (admin_user_id, ip_hash, ok) VALUES ($1, $2, $3)",
+    )
+    .bind(id)
+    .bind(ip_hash.as_deref())
+    .bind(ok)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     audit(
         ctx,
         id,
-        "login",
+        if ok { "login" } else { "login_failed" },
         "admin_user",
         &id.to_string(),
         serde_json::json!({}),
     )
     .await?;
+    if !ok {
+        return Err(bad_login());
+    }
     Ok(AdminUser {
         id,
         email,

@@ -119,9 +119,10 @@ pub struct LoginResponse {
               (status = 429, body = crate::error::Problem, description = "LOGIN_LOCKED")))]
 pub async fn login(
     State(s): State<AppState>,
+    ip: crate::client_ip::ClientIp,
     Json(r): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, ApiError> {
-    let admin = admin_auth::login(&s.ctx, &r.email, &r.password, &r.otp).await?;
+    let admin = admin_auth::login(&s.ctx, &r.email, &r.password, &r.otp, ip.0).await?;
     let sid = admin_auth::create_session(&s.ctx, admin.id).await?;
     Ok(Json(LoginResponse {
         token: s.jwt.admin(admin.id, sid),

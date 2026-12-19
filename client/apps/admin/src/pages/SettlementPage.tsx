@@ -27,6 +27,10 @@ export function SettlementPage() {
   const s = q.data;
   const month = s.periodStart.slice(0, 7);
   const sameAdmin = s.status === "confirmed" && !!me.data && s.confirmedBy === me.data.email;
+  // 정산 계좌가 최근(7일) 바뀌었으면 확정 전에 경고. 바꾼 본인은 24시간 동안 확정 불가 (서버도 막음)
+  const changedAt = s.accountChangedAt ? new Date(s.accountChangedAt).getTime() : 0;
+  const recentChange = s.status === "draft" && changedAt > Date.now() - 7 * 86_400_000;
+  const changedByMe = recentChange && !!me.data && s.accountChangedBy === me.data.email && changedAt > Date.now() - 86_400_000;
   return (
     <>
       <p className="small"><Link to={`/settlements?month=${month}`}>← {month} 정산</Link></p>
@@ -75,10 +79,19 @@ export function SettlementPage() {
             {s.paidAt && (<><dt>지급 완료</dt><dd className="small">{fmtKst(s.paidAt)} · {s.paidBy}</dd></>)}
           </dl>
           {act.isError && <p className="err" role="alert">{errorMessage(act.error)}</p>}
+          {recentChange && s.accountChangedAt && (
+            <p className="err small" role="note">
+              정산 계좌가 {fmtKst(s.accountChangedAt)}에 바뀌었어요{s.accountChangedBy ? ` (${s.accountChangedBy})` : ""}. 확정 전에 가맹점에 계좌가 맞는지 확인해 주세요.
+            </p>
+          )}
           {canFinance && s.status === "draft" && (
             <>
-              <p className="small muted">확정하면 이 정산은 다시 계산되지 않고, 이체 목록 CSV에 들어가요.</p>
-              <button className="btn primary" disabled={act.isPending || !s.hasSettleAccount} onClick={() => act.mutate("confirm")}>
+              <p className="small muted">
+                {changedByMe
+                  ? "계좌를 직접 바꾼 지 24시간이 안 돼 확정할 수 없어요. 다른 재무 담당이 확인하고 확정해 주세요."
+                  : "확정하면 이 정산은 다시 계산되지 않고, 이체 목록 CSV에 들어가요."}
+              </p>
+              <button className="btn primary" disabled={act.isPending || !s.hasSettleAccount || changedByMe} onClick={() => act.mutate("confirm")}>
                 정산 확정
               </button>
             </>

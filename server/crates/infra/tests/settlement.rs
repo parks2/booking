@@ -285,13 +285,28 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
         ),
         "ACCOUNT_NOT_FOUND"
     );
-    let v = st::set_settle_account(&t.ctx, &fin1, id(SURF_SCHOOL), &acct("110-1234-5678"))
+    let v = st::set_settle_account(&t.ctx, &fin2, id(SURF_SCHOOL), &acct("110-1234-5678"))
         .await
         .unwrap();
     assert_eq!(
-        (v.bank_name.as_str(), v.account_masked.as_str()),
-        ("KB국민은행", "*******5678")
+        (
+            v.bank_name.as_str(),
+            v.account_masked.as_str(),
+            v.changed_by.as_deref()
+        ),
+        ("KB국민은행", "*******5678", Some("fin2@example.com"))
     );
+    // 계좌를 바꾼 사람은 24시간 동안 확정하지 못한다 (다른 재무가 확인하고 확정). 작성 중 정산에 최근 변경이 보인다
+    assert_eq!(
+        code(st::confirm(&t.ctx, &fin2, surf.id).await.unwrap_err()),
+        "ACCOUNT_CHANGED_BY_SELF"
+    );
+    let d = st::detail(&t.ctx, &ops, surf.id).await.unwrap();
+    assert_eq!(
+        d.summary.account_changed_by.as_deref(),
+        Some("fin2@example.com")
+    );
+    assert!(d.summary.account_changed_at.is_some());
     let c = st::confirm(&t.ctx, &fin1, surf.id).await.unwrap();
     assert_eq!(c.summary.status, "confirmed");
     assert_eq!(c.summary.confirmed_by.as_deref(), Some("fin1@example.com"));

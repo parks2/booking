@@ -24,7 +24,7 @@ export function SettleAccountPanel({ merchantId, canEdit }: { merchantId: string
           <dt>은행</dt><dd>{cur.bankName}</dd>
           <dt>계좌</dt><dd className="mono">{cur.accountMasked}</dd>
           <dt>예금주</dt><dd>{cur.holder}</dd>
-          <dt>확인</dt><dd className="small">{fmtKst(cur.verifiedAt)} 예금주 확인</dd>
+          <dt>확인</dt><dd className="small">{fmtKst(cur.verifiedAt)} 예금주 확인{cur.changedBy ? ` · ${cur.changedBy}` : ""}</dd>
         </dl>
       ) : (
         <p className="muted">등록된 정산 계좌가 없어요. 계좌가 있어야 정산을 확정할 수 있어요.</p>
@@ -51,6 +51,7 @@ export function SettleAccountPanel({ merchantId, canEdit }: { merchantId: string
           </select>
           <input value={account} onChange={(e) => setAccount(e.target.value)} placeholder="계좌번호 (숫자만)" inputMode="numeric" aria-label="정산 계좌번호" required />
           <input value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="예금주 (사업자명)" aria-label="정산 예금주" required />
+          <p className="small muted" style={{ margin: 0 }}>바꾼 사람은 24시간 동안 이 가맹점 정산을 확정할 수 없어요 (다른 재무 담당이 확인).</p>
           {save.isError && <p className="err" role="alert">{errorMessage(save.error)}</p>}
           <div className="toolbar" style={{ marginBottom: 0 }}>
             <button className="btn primary" disabled={save.isPending || !bankCode || !account || holder.trim().length < 2}>

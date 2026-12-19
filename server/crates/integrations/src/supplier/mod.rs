@@ -3,7 +3,7 @@
 //! 우리 DB 재고를 쓰고 재고 차감과 예약 상태를 한 트랜잭션으로 바꿔야 해서 infra `process::direct`가 같은 흐름(검색·견적·예약·취소)을 맡는다.
 mod mock;
 
-pub use mock::{MockSupplier, SupplierFault};
+pub use mock::{MockSupplier, SupplierFault, MOCK_WEBHOOK_SECRET};
 
 use crate::{AdapterInfo, Result};
 use async_trait::async_trait;

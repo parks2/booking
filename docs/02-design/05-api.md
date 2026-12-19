@@ -201,7 +201,7 @@
 
 | 영역 | 주요 엔드포인트 |
 |---|---|
-| 인증 | `POST /auth/login` (비밀번호 + TOTP, 같은 코드 재사용 거절 → 세션 토큰), `POST /auth/logout?all=` (이 기기 또는 모든 기기 세션 끊기). 유휴 60분·8시간이면 401 |
+| 인증 | `POST /auth/login` (비밀번호 + TOTP, 같은 코드 재사용 거절 → 세션 토큰), `POST /auth/logout?all=` (이 기기 또는 모든 기기 세션 끊기). 유휴 60분·8시간이면 401. 15분 안에 계정+IP 5번·계정 20번·IP 20번 틀리면 429 `LOGIN_LOCKED` |
 | 대시보드 | `GET /dashboard` |
 | 주문·쿠폰 | `POST /coupons/{id}/reissue-link` (token_version 올림, 사유 필수), `GET /orders?q=`, `GET /orders/{orderNo}`, `GET /coupons?phone=&code=`, `GET /coupons/{id}` (번호 원문 열람 시 감사 로그), `GET /coupons/{id}/events` |
 | 발송 | `GET /notifications?status=failed`, `POST /notifications/{id}/retry`, `GET/PUT /message-templates` |
@@ -214,7 +214,7 @@
 | 바코드 이미지 생성기 (F-812) | `GET/POST /mms-templates`, `PUT /mms-templates/{id}` (초안 저장: 프리셋, 칸별 on/off·변수/고정 문구·크기·색, 바코드 크기 검사 → `422 BARCODE_TOO_SMALL`·`ELEMENT_OVERLAP`), `POST /mms-templates/{id}/preview` (초안 + 상품 ID 또는 샘플 값 → JPG, 용량 표시), `POST /mms-templates/{id}/test-send` (운영자 번호), `POST /mms-templates/{id}/publish` (스캔 확인 체크 필수, 관리자만), `GET /mms-templates/{id}/versions`, `POST /mms-templates/{id}/republish?version=` (되돌리기), `PUT /vendors/{code}` (`barcodeFormat`, `defaultMmsTemplateId`) |
 | 발송 방식 (D8) | `POST /products/{id}/mms-image` (이미지 업로드, 형식·용량 검사), `POST /products/{id}/mms-preview` (샘플 바코드로 합성한 이미지 + SMS 대체 문구·바이트 수 반환), `POST /products/{id}/test-send` (로그인한 운영자 번호로만), `PUT /vendors/{code}/delivery-mode` (벤더 상품 일괄 변경, 변경 건수 반환), `GET /notifications/stats?from=&to=` (방식·채널별 건수, 도달률, 대체 비율, 발송비) |
 | 가맹점 | `GET/POST/PUT /merchants`, `POST /merchants/{id}/users`, `POST /merchants/{id}/users/{uid}/reset-pin`, `POST /merchants/{id}/unlock-pin`, `GET /merchants/{id}/access-logs` |
-| 정산 | `GET /settlements?month=&status=&merchant=`, `POST /settlements/generate?month=`(재무, 끝난 달만 — 아니면 422 `MONTH_NOT_CLOSED`. 작성 중은 다시 계산, 확정·지급은 그대로. 확정된 달의 늦게 확인된 쿠폰은 이월해 `carriedOver`·항목 `carriedOver`로 표시), `GET /settlements/{id}`(쿠폰 명세 포함), `POST /settlements/{id}/confirm`(재무, 정산 계좌 없으면 409 `NO_SETTLE_ACCOUNT`, 계좌 스냅샷), `GET /settlements/{id}/export.csv`(명세), `GET /settlements/transfers.csv?month=`(재무, 확정된 정산의 이체 목록 — 계좌 원문, 감사 로그), `POST /settlements/{id}/paid`(확정한 사람과 다른 재무만 — 409 `SAME_ADMIN`, 원장 `merchant_payout`), `GET·PUT /merchants/{id}/settle-account`(재무가 등록, 예금주 확인 통과해야 저장 — 422 `HOLDER_MISMATCH`·`ACCOUNT_NOT_FOUND`) |
+| 정산 | `GET /settlements?month=&status=&merchant=`, `POST /settlements/generate?month=`(재무, 끝난 달만 — 아니면 422 `MONTH_NOT_CLOSED`. 작성 중은 다시 계산, 확정·지급은 그대로. 확정된 달의 늦게 확인된 쿠폰은 이월해 `carriedOver`·항목 `carriedOver`로 표시), `GET /settlements/{id}`(쿠폰 명세 포함), `POST /settlements/{id}/confirm`(재무, 정산 계좌 없으면 409 `NO_SETTLE_ACCOUNT`, 계좌를 바꾼 지 24시간 안 된 본인은 409 `ACCOUNT_CHANGED_BY_SELF`, 계좌 스냅샷), `GET /settlements/{id}/export.csv`(명세), `GET /settlements/transfers.csv?month=`(재무, 확정된 정산의 이체 목록 — 계좌 원문, 감사 로그), `POST /settlements/{id}/paid`(확정한 사람과 다른 재무만 — 409 `SAME_ADMIN`, 원장 `merchant_payout`), `GET·PUT /merchants/{id}/settle-account`(재무가 등록, 예금주 확인 통과해야 저장 — 422 `HOLDER_MISMATCH`·`ACCOUNT_NOT_FOUND`) |
 | B2B | `GET/POST /b2b/clients`, `POST /b2b/campaigns` (상품, 고객사, `deliveryMode` 선택 — 비우면 상품 설정), `POST /b2b/campaigns/{id}/recipients` (CSV 업로드 → 검증 결과), `POST /b2b/campaigns/{id}/confirm` (선결제 입금 확인), `POST /b2b/campaigns/{id}/send` (08~21시 밖이면 예약), `POST /b2b/campaigns/{id}/resume` (중단된 청크부터 이어서), `GET /b2b/campaigns/{id}/report.csv` |
 | 운영자 | `GET/POST/PUT /admin-users`, `GET /audit-logs` |
 

@@ -47,8 +47,14 @@ pub struct SettleAccountView {
     pub bank_name: String,
     pub account_masked: String,
     pub holder: String,
+    /// 예금주 확인·등록 시각 (= 마지막 변경 시각)
     pub verified_at: DateTime<Utc>,
+    /// 마지막으로 바꾼 운영자
+    pub changed_by: Option<String>,
 }
+
+/// 계좌를 바꾼 사람이 그 가맹점 정산을 확정하지 못하는 시간
+pub const SELF_CONFIRM_BLOCK_HOURS: i64 = 24;
 
 /// 가맹점 정산 계좌 (없으면 None)
 pub async fn settle_account(
@@ -61,9 +67,11 @@ pub async fn settle_account(
 }
 
 async fn account_view(ctx: &Ctx, merchant_id: Uuid) -> PResult<Option<SettleAccountView>> {
-    let row: Option<(Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>)> =
+    #[allow(clippy::type_complexity)]
+    let row: Option<(Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<String>)> =
         sqlx::query_as(
-            "SELECT settle_bank_code, settle_account_masked, settle_holder, settle_verified_at FROM merchants WHERE id = $1",
+            "SELECT m.settle_bank_code, m.settle_account_masked, m.settle_holder, m.settle_verified_at, a.email::text
+             FROM merchants m LEFT JOIN admin_users a ON a.id = m.settle_changed_by WHERE m.id = $1",
         )
         .bind(merchant_id)
         .fetch_optional(&ctx.pool)
@@ -76,12 +84,13 @@ async fn account_view(ctx: &Ctx, merchant_id: Uuid) -> PResult<Option<SettleAcco
         ));
     };
     Ok(match row {
-        (Some(code), Some(masked), Some(holder), Some(at)) => Some(SettleAccountView {
+        (Some(code), Some(masked), Some(holder), Some(at), changed_by) => Some(SettleAccountView {
             bank_name: bank::bank_name(&code).unwrap_or("").to_string(),
             bank_code: code,
             account_masked: masked,
             holder,
             verified_at: at,
+            changed_by,
         }),
         _ => None,
     })
@@ -147,13 +156,14 @@ pub async fn set_settle_account(
     let masked = bank::mask_account(&digits);
     let n = sqlx::query(
         "UPDATE merchants SET settle_bank_enc = $2, settle_bank_code = $3, settle_account_masked = $4,
-                settle_holder = $5, settle_verified_at = now() WHERE id = $1",
+                settle_holder = $5, settle_verified_at = now(), settle_changed_by = $6 WHERE id = $1",
     )
     .bind(merchant_id)
     .bind(ctx.crypto.encrypt_str(&digits))
     .bind(&input.bank_code)
     .bind(&masked)
     .bind(&holder)
+    .bind(admin.id)
     .execute(&ctx.pool)
     .await?
     .rows_affected();
@@ -199,6 +209,9 @@ pub struct SettlementSummary {
     pub account_masked: Option<String>,
     /// 가맹점에 정산 계좌가 등록돼 있는지 (확정 가능 여부)
     pub has_settle_account: bool,
+    /// 가맹점 정산 계좌를 마지막으로 바꾼 시각·운영자 (작성 중 정산에서 최근 변경 경고)
+    pub account_changed_at: Option<DateTime<Utc>>,
+    pub account_changed_by: Option<String>,
     pub confirmed_by: Option<String>,
     pub confirmed_at: Option<DateTime<Utc>>,
     pub paid_by: Option<String>,
@@ -260,11 +273,13 @@ pub struct SettlementFilter {
 const SELECT: &str = "SELECT s.id, s.merchant_id, m.name AS merchant_name, s.period_start, s.period_end, s.used_count,
         s.gross_amount, s.commission_bps, s.commission, s.payout_amount, s.status,
         NULL::text AS bank_name, s.account_masked, (m.settle_bank_code IS NOT NULL) AS has_settle_account,
+        m.settle_verified_at AS account_changed_at, cha.email::text AS account_changed_by,
         ca.email::text AS confirmed_by, s.confirmed_at, pa.email::text AS paid_by, s.paid_at, s.created_at, s.bank_code,
         (SELECT count(*) FROM merchant_settlement_items ci
           WHERE ci.settlement_id = s.id AND ci.used_at < (s.period_start::timestamp AT TIME ZONE 'Asia/Seoul')) AS carried_count
    FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id
-   LEFT JOIN admin_users ca ON ca.id = s.confirmed_by LEFT JOIN admin_users pa ON pa.id = s.paid_by";
+   LEFT JOIN admin_users ca ON ca.id = s.confirmed_by LEFT JOIN admin_users pa ON pa.id = s.paid_by
+   LEFT JOIN admin_users cha ON cha.id = m.settle_changed_by";
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -511,14 +526,18 @@ pub async fn confirm(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<Settleme
     admin.require(FINANCE)?;
     let mut tx = ctx.pool.begin().await?;
     // 가맹점 행도 잠가 확정하는 동안 계좌가 바뀌지 않게
-    let row: Option<(String, Option<String>, Option<String>, Option<Vec<u8>>, Option<String>)> = sqlx::query_as(
-        "SELECT s.status, m.settle_bank_code, m.settle_account_masked, m.settle_bank_enc, m.settle_holder
+    #[allow(clippy::type_complexity)]
+    let row: Option<(String, Option<String>, Option<String>, Option<Vec<u8>>, Option<String>, bool)> = sqlx::query_as(
+        "SELECT s.status, m.settle_bank_code, m.settle_account_masked, m.settle_bank_enc, m.settle_holder,
+                (m.settle_changed_by = $2 AND m.settle_verified_at > now() - make_interval(hours => $3)) IS TRUE
          FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id WHERE s.id = $1 FOR UPDATE",
     )
     .bind(id)
+    .bind(admin.id)
+    .bind(SELF_CONFIRM_BLOCK_HOURS as i32)
     .fetch_optional(&mut *tx)
     .await?;
-    let (status, code, masked, enc, holder) = row.ok_or_else(not_found)?;
+    let (status, code, masked, enc, holder, changed_by_me) = row.ok_or_else(not_found)?;
     if status != "draft" {
         return Err(state_error("작성 중인 정산만 확정할 수 있어요"));
     }
@@ -529,6 +548,13 @@ pub async fn confirm(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<Settleme
             "가맹점 정산 계좌를 먼저 등록해 주세요",
         ));
     };
+    if changed_by_me {
+        return Err(ProcessError::rule(
+            409,
+            "ACCOUNT_CHANGED_BY_SELF",
+            "정산 계좌를 직접 바꾼 지 24시간이 안 돼 확정할 수 없어요. 다른 재무 담당이 계좌를 확인하고 확정해 주세요",
+        ));
+    }
     sqlx::query(
         "UPDATE merchant_settlements SET status = 'confirmed', confirmed_by = $2, confirmed_at = now(), bank_code = $3, account_masked = $4,
                 account_enc = $5, account_holder = $6

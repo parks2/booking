@@ -4,6 +4,7 @@
 pub mod catalog;
 pub mod crypto;
 pub mod db;
+pub mod env;
 pub mod idempotency;
 pub mod outbox;
 pub mod process;

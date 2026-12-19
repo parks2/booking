@@ -108,6 +108,13 @@ pub async fn upload_product_image(
     bytes: Vec<u8>,
 ) -> PResult<Uploaded> {
     let (ext, content_type, width, height) = inspect(&bytes, slot)?;
+    // 촬영 위치 등 메타데이터는 저장하지 않는다 (세로 사진 회전은 적용)
+    let bytes = super::image_meta::strip_metadata(ext, bytes);
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_dimensions().ok())
+        .unwrap_or((width, height));
     let exists: Option<(Option<String>, Option<String>, i32)> = sqlx::query_as(
         "SELECT image_url, mms_image_key, jsonb_array_length(gallery) FROM products WHERE id = $1",
     )
