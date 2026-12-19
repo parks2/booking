@@ -3,6 +3,7 @@ import { errorMessage, MERCHANT_STATUS_LABELS, useMerchantRefundAll, useMerchant
 import { useCan } from "../Shell";
 import { BatchesTable, ProductsTable, RefundPanel } from "./BulkRefund";
 import { SettleAccountPanel } from "./SettleAccountPanel";
+import { MerchantAccountsPanel } from "./MerchantAccountsPanel";
 
 /**
  * 가맹점 사용 불가 일괄 환불 (BR-43a): 폐업 등으로 쓸 수 없는 쿠폰을 한 번에 100% 카드 취소한다.
@@ -12,6 +13,7 @@ export function MerchantPage() {
   const { id = "" } = useParams();
   const canRefund = useCan("ops", "finance");
   const canFinance = useCan("finance");
+  const canOps = useCan("ops");
   const q = useMerchantRefundPreview(id);
   const run = useMerchantRefundAll(id);
   if (q.isPending) return <p className="muted">불러오는 중…</p>;
@@ -35,6 +37,7 @@ export function MerchantPage() {
         </section>
         <div className="stack">
           <SettleAccountPanel merchantId={m.id} canEdit={canFinance} />
+          <MerchantAccountsPanel merchantId={m.id} canEdit={canOps} />
           <RefundPanel
             name={m.name}
             couponCount={p.couponCount}

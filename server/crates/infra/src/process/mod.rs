@@ -20,6 +20,7 @@ pub mod mms_templates;
 pub mod notifications;
 pub mod orders;
 pub mod paging;
+pub mod partner_auth;
 pub mod partner_settlements;
 pub mod payments;
 pub mod product_delivery;

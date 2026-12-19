@@ -32,6 +32,9 @@ use infra::process::mms_templates::{
     VersionInfo,
 };
 use infra::process::paging::{Page, PageParams};
+use infra::process::partner_auth::{
+    self as pa, IssuedPassword, MerchantAccount, NewMerchantAccount,
+};
 use infra::process::partner_settlements::{
     self as ps, AffiliateInput, AffiliateStatement, PartnerGenerateResult, PartnerSettlementDetail,
     PartnerSettlementFilter, PartnerSettlementSummary,
@@ -814,7 +817,7 @@ pub async fn vendor_refund_all(
 }
 
 /// CSV 내려받기 응답 (엑셀이 한글을 읽도록 BOM)
-fn csv_response((name, body): (String, String)) -> axum::response::Response {
+pub(crate) fn csv_response((name, body): (String, String)) -> axum::response::Response {
     use axum::http::header;
     use axum::response::IntoResponse;
     (
@@ -1297,6 +1300,62 @@ pub async fn flight_affiliate_received(
     Ok(Json(ps::affiliate_received(&s.ctx, &a, &month).await?))
 }
 
+// ── 가맹점 어드민 계정 (운영·관리자가 만들고 임시 비밀번호 전달) ──
+
+#[utoipa::path(operation_id = "admin_merchant_accounts", get, path = "/api/admin/v1/merchants/{id}/accounts", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = Vec<MerchantAccount>)))]
+pub async fn merchant_accounts(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<MerchantAccount>>, ApiError> {
+    Ok(Json(pa::list_accounts(&s.ctx, &a, id).await?))
+}
+
+/// 가맹점 계정 만들기: 임시 비밀번호는 이 응답에만 있다 (가맹점은 첫 로그인에서 바꾼다)
+#[utoipa::path(operation_id = "admin_create_merchant_account", post, path = "/api/admin/v1/merchants/{id}/accounts", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = NewMerchantAccount,
+    responses((status = 200, body = IssuedPassword), (status = 409, body = crate::error::Problem, description = "LOGIN_ID_TAKEN"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_LOGIN_ID · INVALID_NAME")))]
+pub async fn create_merchant_account(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(input): Json<NewMerchantAccount>,
+) -> Result<Json<IssuedPassword>, ApiError> {
+    Ok(Json(pa::create_account(&s.ctx, &a, id, &input).await?))
+}
+
+/// 비밀번호 초기화: 새 임시 비밀번호, 그 계정의 모든 세션이 끊긴다
+#[utoipa::path(operation_id = "admin_reset_merchant_password", post, path = "/api/admin/v1/merchants/{id}/accounts/{account_id}/reset-password", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path), ("account_id" = Uuid, Path)), responses((status = 200, body = IssuedPassword)))]
+pub async fn reset_merchant_password(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path((id, account_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<IssuedPassword>, ApiError> {
+    Ok(Json(pa::reset_password(&s.ctx, &a, id, account_id).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ActiveRequest {
+    pub active: bool,
+}
+
+/// 계정 정지·다시 쓰기. 정지하면 세션이 바로 끊긴다
+#[utoipa::path(operation_id = "admin_set_merchant_account_active", put, path = "/api/admin/v1/merchants/{id}/accounts/{account_id}/active", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path), ("account_id" = Uuid, Path)), request_body = ActiveRequest, responses((status = 200, body = MerchantAccount)))]
+pub async fn set_merchant_account_active(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path((id, account_id)): Path<(Uuid, Uuid)>,
+    Json(r): Json<ActiveRequest>,
+) -> Result<Json<MerchantAccount>, ApiError> {
+    Ok(Json(
+        pa::set_active(&s.ctx, &a, id, account_id, r.active).await?,
+    ))
+}
+
 pub fn routes() -> axum::Router<AppState> {
     use axum::routing::{delete, get, post, put};
     axum::Router::new()
@@ -1354,6 +1413,18 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/settlements/{id}/confirm", post(confirm_settlement))
         .route("/settlements/{id}/paid", post(mark_settlement_paid))
         .route("/settlements/{id}/export.csv", get(settlement_csv))
+        .route(
+            "/merchants/{id}/accounts",
+            get(merchant_accounts).post(create_merchant_account),
+        )
+        .route(
+            "/merchants/{id}/accounts/{account_id}/reset-password",
+            post(reset_merchant_password),
+        )
+        .route(
+            "/merchants/{id}/accounts/{account_id}/active",
+            put(set_merchant_account_active),
+        )
         .route("/partner-settlements", get(partner_settlements))
         .route(
             "/partner-settlements/generate",

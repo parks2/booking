@@ -8,7 +8,8 @@
     "gen:api": "pnpm --filter @yeogi/api gen",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "build": "pnpm --filter @yeogi/shop --filter @yeogi/admin build",
-    "dev:admin": "pnpm --filter @yeogi/admin dev"
+    "build": "pnpm --filter @yeogi/shop --filter @yeogi/admin --filter @yeogi/partner build",
+    "dev:admin": "pnpm --filter @yeogi/admin dev",
+    "dev:partner": "pnpm --filter @yeogi/partner dev"
   }
 }

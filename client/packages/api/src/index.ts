@@ -9,3 +9,4 @@ export * from "./mine";
 export * from "./usePhoneAuth";
 export * from "./barcode";
 export * from "./admin";
+export * from "./partner";

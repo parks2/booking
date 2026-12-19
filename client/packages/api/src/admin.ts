@@ -143,6 +143,7 @@ export const adminKeys = {
     ["admin", "partner-settlements", month, kind, status, page] as const,
   partnerSettlement: (id: string) => ["admin", "partner-settlement", id] as const,
   flightAffiliate: (month: string) => ["admin", "flight-affiliate", month] as const,
+  merchantAccounts: (id: string) => ["admin", "merchant-accounts", id] as const,
   expiryNotice: ["admin", "settings", "expiry-notice"] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
   versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
@@ -1040,6 +1041,47 @@ export function useFlightAffiliateAction(month: string) {
         ? unwrap(api.PUT("/api/admin/v1/affiliate/flight/{month}", { ...path, body: a.body }))
         : unwrap(api.POST("/api/admin/v1/affiliate/flight/{month}/received", path)),
     onSuccess: (d) => qc.setQueryData(adminKeys.flightAffiliate(month), d),
+  });
+}
+
+export type MerchantAccount = S["MerchantAccount"];
+export type IssuedPassword = S["IssuedPassword"];
+
+/** 가맹점 어드민 계정 (대표·직원) */
+export function useMerchantAccounts(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.merchantAccounts(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/merchants/{id}/accounts", { params: { path: { id } } })),
+  });
+}
+
+/** 계정 만들기 · 비밀번호 초기화 (임시 비밀번호는 응답에만) · 정지/다시 쓰기 */
+export function useMerchantAccountAction(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      a:
+        | { action: "create"; body: S["NewMerchantAccount"] }
+        | { action: "reset"; accountId: string }
+        | { action: "active"; accountId: string; active: boolean },
+    ): Promise<IssuedPassword | MerchantAccount> =>
+      a.action === "create"
+        ? unwrap(api.POST("/api/admin/v1/merchants/{id}/accounts", { params: { path: { id } }, body: a.body }))
+        : a.action === "reset"
+          ? unwrap(
+              api.POST("/api/admin/v1/merchants/{id}/accounts/{account_id}/reset-password", {
+                params: { path: { id, account_id: a.accountId } },
+              }),
+            )
+          : unwrap(
+              api.PUT("/api/admin/v1/merchants/{id}/accounts/{account_id}/active", {
+                params: { path: { id, account_id: a.accountId } },
+                body: { active: a.active },
+              }),
+            ),
+    onSettled: () => qc.invalidateQueries({ queryKey: adminKeys.merchantAccounts(id) }),
   });
 }
 

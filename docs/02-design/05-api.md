@@ -187,13 +187,17 @@
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/auth/login` | `{ loginId, password }` |
+| POST | `/auth/login` | `{ loginId, password }` → 가맹점 토큰(`kind=partner`, 서버 세션 12시간·2시간 미사용이면 끊김). 401 `LOGIN_FAILED`(어느 쪽이 틀렸는지 말하지 않음), 429 `LOGIN_LOCKED`(15분 안에 계정+IP 5번·계정 20번·IP 20번). 운영자 토큰과 서로 쓸 수 없다 ✅ |
+| POST | `/auth/logout?all=` | 이 기기만 또는 모든 기기 ✅ |
+| GET | `/me` | 계정·가맹점 이름·역할(owner 대표 · staff 직원)·`mustChangePassword` ✅ |
+| PUT | `/me/password` | `{ currentPassword, newPassword }` — 10자 이상·문자와 숫자·아이디 넣지 않기(422 `WEAK_PASSWORD`), 지금 비밀번호 틀림 422 `WRONG_PASSWORD`. 다른 기기 세션은 끊긴다. 임시 비밀번호인 동안 다른 API는 403 `PASSWORD_CHANGE_REQUIRED` ✅ |
 | PUT | `/me/pin` | 직원별 확인 PIN 변경(BR-45) |
 | GET | `/coupons/lookup?code=` 또는 `?qr=` | 쿠폰번호나 쿠폰 QR로 조회. 이 가맹점 상품만 보이고, 다른 가맹점 상품이면 404. 모든 조회를 `merchant_access_logs`에 남긴다 |
 | POST | `/coupons/{id}/redeem` | 사용 처리(Idem). 상태가 `active`일 때만 가능 |
 | POST | `/coupons/{id}/redeem-cancel` | 당일 취소(BR-46) |
 | GET | `/redemptions?date=` | 사용 내역 |
-| GET | `/settlements` | 정산 내역 |
+| GET | `/settlements?year=&page=&size=` | 내 가맹점 정산(대표만 — 직원은 403 `FORBIDDEN`). 확정·지급분만, 최근 달부터. 운영자 이메일 같은 내부 정보는 빼고 지급 계좌는 은행·끝 4자리 ✅ |
+| GET | `/settlements/{id}`, `/settlements/{id}/export.csv` | 정산 상세(쿠폰·예약 명세)와 명세 CSV. 다른 가맹점·작성 중인 정산은 404 ✅ |
 
 ## 4. 어드민 API (`/api/admin/v1`)
 
@@ -215,6 +219,7 @@
 | 발송 방식 (D8) | `POST /products/{id}/mms-image` (이미지 업로드, 형식·용량 검사), `POST /products/{id}/mms-preview` (샘플 바코드로 합성한 이미지 + SMS 대체 문구·바이트 수 반환), `POST /products/{id}/test-send` (로그인한 운영자 번호로만), `PUT /vendors/{code}/delivery-mode` (벤더 상품 일괄 변경, 변경 건수 반환), `GET /notifications/stats?from=&to=` (방식·채널별 건수, 도달률, 대체 비율, 발송비) |
 | 가맹점 | `GET/POST/PUT /merchants`, `POST /merchants/{id}/users`, `POST /merchants/{id}/users/{uid}/reset-pin`, `POST /merchants/{id}/unlock-pin`, `GET /merchants/{id}/access-logs` |
 | 정산 | `GET /settlements?month=&status=&merchant=`, `POST /settlements/generate?month=`(재무, 끝난 달만 — 아니면 422 `MONTH_NOT_CLOSED`. 작성 중은 다시 계산, 확정·지급은 그대로. 확정된 달의 늦게 확인된 쿠폰은 이월해 `carriedOver`·항목 `carriedOver`로 표시), `GET /settlements/{id}`(쿠폰 명세 포함), `POST /settlements/{id}/confirm`(재무, 정산 계좌 없으면 409 `NO_SETTLE_ACCOUNT`, 계좌를 바꾼 지 24시간 안 된 본인은 409 `ACCOUNT_CHANGED_BY_SELF`, 계좌 스냅샷), `GET /settlements/{id}/export.csv`(명세), `GET /settlements/transfers.csv?month=`(재무, 확정된 정산의 이체 목록 — 계좌 원문, 감사 로그), `POST /settlements/{id}/paid`(확정한 사람과 다른 재무만 — 409 `SAME_ADMIN`, 원장 `merchant_payout`), `GET·PUT /merchants/{id}/settle-account`(재무가 등록, 예금주 확인 통과해야 저장 — 422 `HOLDER_MISMATCH`·`ACCOUNT_NOT_FOUND`) |
+| 가맹점 어드민 계정 | `GET /merchants/{id}/accounts`, `POST /merchants/{id}/accounts` `{loginId, name, role: owner\|staff}`(운영, 임시 비밀번호는 응답에만 — 409 `LOGIN_ID_TAKEN`, 422 `INVALID_LOGIN_ID`), `POST /merchants/{id}/accounts/{accountId}/reset-password`(새 임시 비밀번호, 모든 세션 끊김), `PUT /merchants/{id}/accounts/{accountId}/active` `{active}`(정지하면 바로 끊김). 모두 감사 로그 |
 | 벤더·공급사 정산 (BR-93) | `GET /partner-settlements?month=&kind=vendor\|supplier&status=&page=`, `POST /partner-settlements/generate?month=`(재무, 끝난 달만, 원장 `vendor_cost`+`vendor_recovery` → 상대별 작성 중 정산), `GET /partner-settlements/{id}`(건별 대사, 다른 건 먼저), `POST /partner-settlements/{id}/statement`(본문 `text/csv` `거래ID,금액`, 작성 중만 — 422 `STATEMENT_FORMAT` 줄 번호), `POST /partner-settlements/{id}/confirm` `{diffReason}`(409 `NO_STATEMENT`, 다른 건이 있으면 422 `DIFF_REASON_REQUIRED`), `POST /partner-settlements/{id}/paid`(409 `SAME_ADMIN`) |
 | 항공 제휴 (BR-95) | `GET /affiliate/flight/{month}`(우리 이동 수, 기록 없으면 `status=none`), `PUT /affiliate/flight/{month}` `{reportedClicks, reportedBookings, commissionAmount, memo}`(재무, 끝난 달만 — 422 `MONTH_NOT_CLOSED`, 입금 확인 뒤 409 `SETTLEMENT_STATE`), `POST /affiliate/flight/{month}/received`(기록한 사람과 다른 재무 — 409 `SAME_ADMIN`) |
 | B2B | `GET/POST /b2b/clients`, `POST /b2b/campaigns` (상품, 고객사, `deliveryMode` 선택 — 비우면 상품 설정), `POST /b2b/campaigns/{id}/recipients` (CSV 업로드 → 검증 결과), `POST /b2b/campaigns/{id}/confirm` (선결제 입금 확인), `POST /b2b/campaigns/{id}/send` (08~21시 밖이면 예약), `POST /b2b/campaigns/{id}/resume` (중단된 청크부터 이어서), `GET /b2b/campaigns/{id}/report.csv` |

@@ -8,7 +8,8 @@
 //! - 지급 완료(재무): **확정한 사람과 다른 사람**만. 원장 merchant_payout(−지급액)을 쿠폰마다 기록
 //! - CSV: 정산 명세(쿠폰별), 이체 목록(확정분, 계좌 원문 — 재무만, 감사 로그)
 use super::admin_auth::{audit, AdminUser, Role};
-use super::paging::PageParams;
+use super::paging::{Page, PageParams};
+use super::partner_auth::MerchantUser;
 use super::{Ctx, PResult, ProcessError};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use domain::{bank, settlement};
@@ -743,7 +744,10 @@ fn kst_str(t: DateTime<Utc>) -> String {
 
 /// 정산 명세 CSV (쿠폰별). 개인정보 없음
 pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(String, String)> {
-    let d = detail(ctx, admin, id).await?;
+    Ok(csv_of(&detail(ctx, admin, id).await?))
+}
+
+fn csv_of(d: &SettlementDetail) -> (String, String) {
     let s = &d.summary;
     let mut out = line(&[
         "가맹점".into(),
@@ -799,7 +803,7 @@ pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(Strin
         s.period_start.format("%Y-%m"),
         &s.id.simple().to_string()[..8]
     );
-    Ok((name, out))
+    (name, out)
 }
 
 /// 이체 목록 CSV (재무): 그 달의 확정된 정산과 **확정 때 남긴** 계좌 원문. 내려받을 때마다 감사 로그
@@ -863,4 +867,124 @@ pub async fn transfers_csv(ctx: &Ctx, admin: &AdminUser, month: &str) -> PResult
     )
     .await?;
     Ok((format!("settlement-transfers-{month}.csv"), out))
+}
+
+// ── 가맹점 어드민: 자기 정산 보기 (대표 계정, 확정·지급분만) ──
+
+/// 가맹점에게 보여 주는 정산 (운영자 이메일·계좌 변경 이력 같은 내부 정보는 빼고)
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerSettlement {
+    pub id: Uuid,
+    pub period_start: NaiveDate,
+    pub period_end: NaiveDate,
+    /// 쿠폰 + 예약 건수
+    pub used_count: i32,
+    /// 그중 숙소 예약 (BR-105)
+    pub booking_count: i64,
+    /// 그중 이월 (지난 기간에 사용, 늦게 확인)
+    pub carried_count: i64,
+    pub gross_amount: i64,
+    pub commission_bps: i32,
+    pub commission: i64,
+    pub payout_amount: i64,
+    /// confirmed(지급 예정) · paid(지급 완료)
+    pub status: String,
+    /// 지급 계좌 (확정 때 남긴 은행·끝 4자리)
+    pub bank_name: Option<String>,
+    pub account_masked: Option<String>,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    pub paid_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerSettlementView {
+    #[serde(flatten)]
+    pub summary: PartnerSettlement,
+    pub items: Vec<SettlementItem>,
+}
+
+fn for_partner(s: SettlementSummary) -> PartnerSettlement {
+    PartnerSettlement {
+        id: s.id,
+        period_start: s.period_start,
+        period_end: s.period_end,
+        used_count: s.used_count,
+        booking_count: s.booking_count,
+        carried_count: s.carried_count,
+        gross_amount: s.gross_amount,
+        commission_bps: s.commission_bps,
+        commission: s.commission,
+        payout_amount: s.payout_amount,
+        status: s.status,
+        bank_name: s.bank_name,
+        account_masked: s.account_masked,
+        confirmed_at: s.confirmed_at,
+        paid_at: s.paid_at,
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct PartnerRow {
+    #[sqlx(flatten)]
+    r: Row,
+    total: i64,
+}
+
+/// 내 가맹점 정산 목록 (최근 달부터). 작성 중(draft)은 금액이 바뀔 수 있어 보여 주지 않는다
+pub async fn partner_list(
+    ctx: &Ctx,
+    user: &MerchantUser,
+    year: Option<i32>,
+    page: &PageParams,
+) -> PResult<Page<PartnerSettlement>> {
+    user.require_ready()?;
+    user.require_owner()?;
+    let select = super::paging::counted(SELECT, "FROM merchant_settlements s");
+    let rows: Vec<PartnerRow> = sqlx::query_as(&format!(
+        "{select} WHERE s.merchant_id = $1 AND s.status <> 'draft'
+           AND ($2::int IS NULL OR extract(year FROM s.period_start)::int = $2)
+         ORDER BY s.period_start DESC, s.id LIMIT $3 OFFSET $4"
+    ))
+    .bind(user.merchant_id)
+    .bind(year)
+    .bind(page.size())
+    .bind(page.offset())
+    .fetch_all(&ctx.pool)
+    .await?;
+    Ok(Page {
+        total: rows.first().map(|r| r.total).unwrap_or(0),
+        page: page.page(),
+        size: page.size(),
+        items: rows.into_iter().map(|r| for_partner(finish(r.r))).collect(),
+    })
+}
+
+/// 내 가맹점 정산 상세. 다른 가맹점 것이나 작성 중인 것은 없는 것처럼 404
+pub async fn partner_detail(
+    ctx: &Ctx,
+    user: &MerchantUser,
+    id: Uuid,
+) -> PResult<PartnerSettlementView> {
+    user.require_ready()?;
+    user.require_owner()?;
+    let s = one(ctx, id).await?;
+    if s.merchant_id != user.merchant_id || s.status == "draft" {
+        return Err(not_found());
+    }
+    Ok(PartnerSettlementView {
+        summary: for_partner(s),
+        items: items(ctx, id).await?,
+    })
+}
+
+/// 내 가맹점 정산 명세 CSV (운영 어드민과 같은 형식)
+pub async fn partner_csv(ctx: &Ctx, user: &MerchantUser, id: Uuid) -> PResult<(String, String)> {
+    let v = partner_detail(ctx, user, id).await?;
+    let s = one(ctx, id).await?;
+    Ok(csv_of(&SettlementDetail {
+        summary: s,
+        items: v.items,
+    }))
 }

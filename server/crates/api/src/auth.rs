@@ -8,6 +8,8 @@ pub const GUEST_TTL_SECS: i64 = 30 * 60;
 pub const ORDER_TTL_SECS: i64 = 24 * 3600;
 /// 운영자 토큰: 근무 시간 하루 (03-architecture 보안)
 pub const ADMIN_TTL_SECS: i64 = 8 * 3600;
+/// 가맹점 토큰: 매장 영업일 하루 (세션 수명과 같음)
+pub const PARTNER_TTL_SECS: i64 = infra::process::partner_auth::SESSION_TTL_SECS;
 
 #[derive(Clone)]
 pub struct Jwt {
@@ -73,6 +75,18 @@ impl Jwt {
         })
     }
 
+    /// 가맹점 토큰: 서버 세션(`merchant_sessions`)과 묶인다
+    pub fn partner(&self, user_id: uuid::Uuid, sid: uuid::Uuid) -> String {
+        self.issue(&Claims {
+            kind: Kind::Partner,
+            ph: None,
+            ord: None,
+            sub: Some(user_id.to_string()),
+            sid: Some(sid.to_string()),
+            exp: chrono::Utc::now().timestamp() + PARTNER_TTL_SECS,
+        })
+    }
+
     /// 세션을 만들고 운영자 토큰 발급 (로그인 뒤, 테스트)
     pub async fn admin_token(
         &self,
@@ -97,6 +111,8 @@ pub enum Kind {
     Order,
     /// 운영 어드민 (`/api/admin/v1`만)
     Admin,
+    /// 가맹점 어드민 (`/api/partner/v1`만)
+    Partner,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

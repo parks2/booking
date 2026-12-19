@@ -10,6 +10,7 @@ pub mod error;
 pub mod files;
 pub mod mine;
 pub mod openapi;
+pub mod partner;
 
 use axum::{
     routing::{get, post, put},
@@ -124,7 +125,8 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/openapi.json", get(|| async { Json(openapi::spec()) }))
         .nest("/api/v1", v1)
-        .nest("/api/admin/v1", admin::routes());
+        .nest("/api/admin/v1", admin::routes())
+        .nest("/api/partner/v1", partner::routes());
     if matches!(state.ctx.ext.storage.info().provider, "local" | "memory") {
         app = app.route("/files/{*key}", get(files::get));
     }

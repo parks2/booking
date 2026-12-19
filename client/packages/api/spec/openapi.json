@@ -779,6 +779,212 @@
         ]
       }
     },
+    "/api/admin/v1/merchants/{id}/accounts": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_merchant_accounts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MerchantAccount"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "가맹점 계정 만들기: 임시 비밀번호는 이 응답에만 있다 (가맹점은 첫 로그인에서 바꾼다)",
+        "operationId": "admin_create_merchant_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMerchantAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedPassword"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LOGIN_ID_TAKEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_LOGIN_ID · INVALID_NAME",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/merchants/{id}/accounts/{account_id}/active": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "계정 정지·다시 쓰기. 정지하면 세션이 바로 끊긴다",
+        "operationId": "admin_set_merchant_account_active",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantAccount"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/merchants/{id}/accounts/{account_id}/reset-password": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "비밀번호 초기화: 새 임시 비밀번호, 그 계정의 모든 세션이 끊긴다",
+        "operationId": "admin_reset_merchant_password",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedPassword"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/merchants/{id}/refund-all": {
       "get": {
         "tags": [
@@ -3653,6 +3859,325 @@
         ]
       }
     },
+    "/api/partner/v1/auth/login": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "LOGIN_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LOGIN_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/partner/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_logout",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "true면 이 계정의 모든 기기에서 로그아웃",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerLogoutResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/me": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_me",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/me/password": {
+      "put": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "비밀번호 바꾸기 (임시 비밀번호도). 지금 기기만 남기고 다른 세션은 끊는다",
+        "operationId": "partner_change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantUser"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "WRONG_PASSWORD · WEAK_PASSWORD",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/settlements": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "내 가맹점 정산 목록 (대표 계정, 확정·지급분)",
+        "operationId": "partner_settlements",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "description": "연도 (예: 2026). 비우면 전체",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PartnerSettlement"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN(직원 계정) · PASSWORD_CHANGE_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/settlements/{id}": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_settlement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerSettlementView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/settlements/{id}/export.csv": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_settlement_csv",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/otp": {
       "post": {
         "tags": [
@@ -5105,6 +5630,17 @@
           }
         }
       },
+      "ActiveRequest": {
+        "type": "object",
+        "required": [
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
       "AdminCouponDetail": {
         "allOf": [
           {
@@ -6442,6 +6978,22 @@
           }
         }
       },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string",
+            "description": "10자 이상, 문자와 숫자 섞기, 아이디 넣지 않기"
+          }
+        }
+      },
       "ConfirmRequest": {
         "type": "object",
         "required": [
@@ -7555,6 +8107,22 @@
           }
         }
       },
+      "IssuedPassword": {
+        "type": "object",
+        "description": "만든 계정과 임시 비밀번호 (이때 한 번만 보여 준다)",
+        "required": [
+          "account",
+          "temporaryPassword"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MerchantAccount"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "required": [
@@ -7620,6 +8188,52 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "MerchantAccount": {
+        "type": "object",
+        "description": "가맹점 계정 목록 행 (운영 어드민)",
+        "required": [
+          "id",
+          "loginId",
+          "name",
+          "role",
+          "active",
+          "mustChangePassword",
+          "createdAt"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastLoginAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "owner · staff"
           }
         }
       },
@@ -7747,6 +8361,46 @@
           }
         }
       },
+      "MerchantUser": {
+        "type": "object",
+        "description": "로그인한 가맹점 계정",
+        "required": [
+          "id",
+          "merchantId",
+          "merchantName",
+          "loginId",
+          "name",
+          "role",
+          "mustChangePassword"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "merchantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "merchantName": {
+            "type": "string"
+          },
+          "mustChangePassword": {
+            "type": "boolean",
+            "description": "true면 비밀번호를 바꾸기 전까지 다른 화면을 쓸 수 없다"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "owner(대표) · staff(직원)"
+          }
+        }
+      },
       "MessageCardIn": {
         "type": "object",
         "required": [
@@ -7763,6 +8417,26 @@
           },
           "templateCode": {
             "type": "string"
+          }
+        }
+      },
+      "NewMerchantAccount": {
+        "type": "object",
+        "required": [
+          "loginId",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "loginId": {
+            "type": "string",
+            "description": "영문 소문자·숫자·`.`·`_`·`-` 4~40자"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/PartnerRole"
           }
         }
       },
@@ -8729,6 +9403,126 @@
           }
         }
       },
+      "Page_PartnerSettlement": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "가맹점에게 보여 주는 정산 (운영자 이메일·계좌 변경 이력 같은 내부 정보는 빼고)",
+              "required": [
+                "id",
+                "periodStart",
+                "periodEnd",
+                "usedCount",
+                "bookingCount",
+                "carriedCount",
+                "grossAmount",
+                "commissionBps",
+                "commission",
+                "payoutAmount",
+                "status"
+              ],
+              "properties": {
+                "accountMasked": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "bankName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "지급 계좌 (확정 때 남긴 은행·끝 4자리)"
+                },
+                "bookingCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "그중 숙소 예약 (BR-105)"
+                },
+                "carriedCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "그중 이월 (지난 기간에 사용, 늦게 확인)"
+                },
+                "commission": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "commissionBps": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "confirmedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "grossAmount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "paidAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "payoutAmount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "periodEnd": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "periodStart": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "confirmed(지급 예정) · paid(지급 완료)"
+                },
+                "usedCount": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "쿠폰 + 예약 건수"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Page_PartnerSettlementSummary": {
         "type": "object",
         "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
@@ -8929,6 +9723,153 @@
             "type": "integer",
             "format": "int64",
             "description": "건이 없어져 지운 draft"
+          }
+        }
+      },
+      "PartnerLoginRequest": {
+        "type": "object",
+        "required": [
+          "loginId",
+          "password"
+        ],
+        "properties": {
+          "loginId": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "PartnerLoginResponse": {
+        "type": "object",
+        "required": [
+          "token",
+          "expiresIn",
+          "user"
+        ],
+        "properties": {
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "token": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/MerchantUser"
+          }
+        }
+      },
+      "PartnerLogoutResponse": {
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerRole": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "staff"
+        ]
+      },
+      "PartnerSettlement": {
+        "type": "object",
+        "description": "가맹점에게 보여 주는 정산 (운영자 이메일·계좌 변경 이력 같은 내부 정보는 빼고)",
+        "required": [
+          "id",
+          "periodStart",
+          "periodEnd",
+          "usedCount",
+          "bookingCount",
+          "carriedCount",
+          "grossAmount",
+          "commissionBps",
+          "commission",
+          "payoutAmount",
+          "status"
+        ],
+        "properties": {
+          "accountMasked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bankName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "지급 계좌 (확정 때 남긴 은행·끝 4자리)"
+          },
+          "bookingCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "그중 숙소 예약 (BR-105)"
+          },
+          "carriedCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "그중 이월 (지난 기간에 사용, 늦게 확인)"
+          },
+          "commission": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "commissionBps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "confirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "grossAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "payoutAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "description": "confirmed(지급 예정) · paid(지급 완료)"
+          },
+          "usedCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "쿠폰 + 예약 건수"
           }
         }
       },
@@ -9134,6 +10075,27 @@
             "description": "stay · car (공급사만)"
           }
         }
+      },
+      "PartnerSettlementView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PartnerSettlement"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SettlementItem"
+                }
+              }
+            }
+          }
+        ]
       },
       "PolicyRuleView": {
         "type": "object",

@@ -1,0 +1,27 @@
+{
+  "name": "@yeogi/partner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.108.8",
+    "@yeogi/api": "workspace:*",
+    "@yeogi/tokens": "workspace:*",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-router-dom": "7.18.8"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "~6.0.3",
+    "vite": "8.4.4"
+  }
+}

@@ -238,6 +238,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/merchants/{id}/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_merchant_accounts"];
+        put?: never;
+        /** 가맹점 계정 만들기: 임시 비밀번호는 이 응답에만 있다 (가맹점은 첫 로그인에서 바꾼다) */
+        post: operations["admin_create_merchant_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/merchants/{id}/accounts/{account_id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 계정 정지·다시 쓰기. 정지하면 세션이 바로 끊긴다 */
+        put: operations["admin_set_merchant_account_active"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/merchants/{id}/accounts/{account_id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 비밀번호 초기화: 새 임시 비밀번호, 그 계정의 모든 세션이 끊긴다 */
+        post: operations["admin_reset_merchant_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/merchants/{id}/refund-all": {
         parameters: {
             query?: never;
@@ -1063,6 +1114,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/partner/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["partner_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["partner_logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 비밀번호 바꾸기 (임시 비밀번호도). 지금 기기만 남기고 다른 세션은 끊는다 */
+        put: operations["partner_change_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 가맹점 정산 목록 (대표 계정, 확정·지급분) */
+        get: operations["partner_settlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/settlements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_settlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/settlements/{id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_settlement_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/otp": {
         parameters: {
             query?: never;
@@ -1543,6 +1708,9 @@ export interface components {
             /** @description 은행 코드 3자리 (`GET /banks`) */
             bankCode: string;
         };
+        ActiveRequest: {
+            active: boolean;
+        };
         AdminCouponDetail: components["schemas"]["AdminCouponSummary"] & {
             events: components["schemas"]["AdminCouponEventView"][];
             notifications: components["schemas"]["AdminNotificationView"][];
@@ -1953,6 +2121,11 @@ export interface components {
             code: string;
             name: string;
         };
+        ChangePasswordRequest: {
+            currentPassword: string;
+            /** @description 10자 이상, 문자와 숫자 섞기, 아이디 넣지 않기 */
+            newPassword: string;
+        };
         ConfirmRequest: {
             /** Format: int64 */
             amount: number;
@@ -2308,6 +2481,11 @@ export interface components {
             key: string;
             url: string;
         };
+        /** @description 만든 계정과 임시 비밀번호 (이때 한 번만 보여 준다) */
+        IssuedPassword: {
+            account: components["schemas"]["MerchantAccount"];
+            temporaryPassword: string;
+        };
         LoginRequest: {
             email: string;
             /** @description 인증 앱의 6자리 코드 */
@@ -2330,6 +2508,21 @@ export interface components {
         Merchant: {
             address: string;
             name: string;
+        };
+        /** @description 가맹점 계정 목록 행 (운영 어드민) */
+        MerchantAccount: {
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            lastLoginAt?: string | null;
+            loginId: string;
+            mustChangePassword: boolean;
+            name: string;
+            /** @description owner · staff */
+            role: string;
         };
         MerchantRefundPreview: {
             batches: components["schemas"]["RefundBatch"][];
@@ -2382,10 +2575,30 @@ export interface components {
             /** @description active · suspended · terminated */
             status: string;
         };
+        /** @description 로그인한 가맹점 계정 */
+        MerchantUser: {
+            /** Format: uuid */
+            id: string;
+            loginId: string;
+            /** Format: uuid */
+            merchantId: string;
+            merchantName: string;
+            /** @description true면 비밀번호를 바꾸기 전까지 다른 화면을 쓸 수 없다 */
+            mustChangePassword: boolean;
+            name: string;
+            /** @description owner(대표) · staff(직원) */
+            role: string;
+        };
         MessageCardIn: {
             message: string;
             senderName: string;
             templateCode: string;
+        };
+        NewMerchantAccount: {
+            /** @description 영문 소문자·숫자·`.`·`_`·`-` 4~40자 */
+            loginId: string;
+            name: string;
+            role: components["schemas"]["PartnerRole"];
         };
         OfferView: {
             /**
@@ -2717,6 +2930,55 @@ export interface components {
             total: number;
         };
         /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_PartnerSettlement: {
+            items: {
+                accountMasked?: string | null;
+                /** @description 지급 계좌 (확정 때 남긴 은행·끝 4자리) */
+                bankName?: string | null;
+                /**
+                 * Format: int64
+                 * @description 그중 숙소 예약 (BR-105)
+                 */
+                bookingCount: number;
+                /**
+                 * Format: int64
+                 * @description 그중 이월 (지난 기간에 사용, 늦게 확인)
+                 */
+                carriedCount: number;
+                /** Format: int64 */
+                commission: number;
+                /** Format: int32 */
+                commissionBps: number;
+                /** Format: date-time */
+                confirmedAt?: string | null;
+                /** Format: int64 */
+                grossAmount: number;
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                paidAt?: string | null;
+                /** Format: int64 */
+                payoutAmount: number;
+                /** Format: date */
+                periodEnd: string;
+                /** Format: date */
+                periodStart: string;
+                /** @description confirmed(지급 예정) · paid(지급 완료) */
+                status: string;
+                /**
+                 * Format: int32
+                 * @description 쿠폰 + 예약 건수
+                 */
+                usedCount: number;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
         Page_PartnerSettlementSummary: {
             items: {
                 /** Format: date-time */
@@ -2791,6 +3053,63 @@ export interface components {
              */
             removed: number;
         };
+        PartnerLoginRequest: {
+            loginId: string;
+            password: string;
+        };
+        PartnerLoginResponse: {
+            /** Format: int64 */
+            expiresIn: number;
+            token: string;
+            user: components["schemas"]["MerchantUser"];
+        };
+        PartnerLogoutResponse: {
+            /** Format: int64 */
+            revoked: number;
+        };
+        /** @enum {string} */
+        PartnerRole: "owner" | "staff";
+        /** @description 가맹점에게 보여 주는 정산 (운영자 이메일·계좌 변경 이력 같은 내부 정보는 빼고) */
+        PartnerSettlement: {
+            accountMasked?: string | null;
+            /** @description 지급 계좌 (확정 때 남긴 은행·끝 4자리) */
+            bankName?: string | null;
+            /**
+             * Format: int64
+             * @description 그중 숙소 예약 (BR-105)
+             */
+            bookingCount: number;
+            /**
+             * Format: int64
+             * @description 그중 이월 (지난 기간에 사용, 늦게 확인)
+             */
+            carriedCount: number;
+            /** Format: int64 */
+            commission: number;
+            /** Format: int32 */
+            commissionBps: number;
+            /** Format: date-time */
+            confirmedAt?: string | null;
+            /** Format: int64 */
+            grossAmount: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            paidAt?: string | null;
+            /** Format: int64 */
+            payoutAmount: number;
+            /** Format: date */
+            periodEnd: string;
+            /** Format: date */
+            periodStart: string;
+            /** @description confirmed(지급 예정) · paid(지급 완료) */
+            status: string;
+            /**
+             * Format: int32
+             * @description 쿠폰 + 예약 건수
+             */
+            usedCount: number;
+        };
         PartnerSettlementDetail: components["schemas"]["PartnerSettlementSummary"] & {
             lines: components["schemas"]["PartnerSettlementLine"][];
         };
@@ -2853,6 +3172,9 @@ export interface components {
             status: string;
             /** @description stay · car (공급사만) */
             supplierKind?: string | null;
+        };
+        PartnerSettlementView: components["schemas"]["PartnerSettlement"] & {
+            items: components["schemas"]["SettlementItem"][];
         };
         /** @description 취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불 */
         PolicyRuleView: {
@@ -3940,6 +4262,118 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_MerchantSummary"];
+                };
+            };
+        };
+    };
+    admin_merchant_accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantAccount"][];
+                };
+            };
+        };
+    };
+    admin_create_merchant_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMerchantAccount"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPassword"];
+                };
+            };
+            /** @description LOGIN_ID_TAKEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_LOGIN_ID · INVALID_NAME */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_set_merchant_account_active: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantAccount"];
+                };
+            };
+        };
+    };
+    admin_reset_merchant_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPassword"];
                 };
             };
         };
@@ -5636,6 +6070,213 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerLoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerLoginResponse"];
+                };
+            };
+            /** @description LOGIN_FAILED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description LOGIN_LOCKED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_logout: {
+        parameters: {
+            query?: {
+                /** @description true면 이 계정의 모든 기기에서 로그아웃 */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerLogoutResponse"];
+                };
+            };
+        };
+    };
+    partner_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantUser"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantUser"];
+                };
+            };
+            /** @description WRONG_PASSWORD · WEAK_PASSWORD */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_settlements: {
+        parameters: {
+            query?: {
+                /** @description 연도 (예: 2026). 비우면 전체 */
+                year?: number;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PartnerSettlement"];
+                };
+            };
+            /** @description FORBIDDEN(직원 계정) · PASSWORD_CHANGE_REQUIRED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_settlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerSettlementView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_settlement_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
         };
