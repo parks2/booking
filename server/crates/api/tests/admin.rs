@@ -1132,3 +1132,123 @@ async fn merchant_refund_routes_and_roles(pool: PgPool) {
         .await;
     assert_eq!((s, b["code"].as_str()), (409, Some("NOTHING_TO_REFUND")));
 }
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn settlement_routes_csv_and_roles(pool: PgPool) {
+    let t = T::new(pool).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+    let fin = t.admin("fin@example.com", Role::Finance).await;
+    let cs = t.admin("cs@example.com", Role::Cs).await;
+    let (s, _) = t
+        .call("GET", "/api/admin/v1/settlements", Some(&cs), None, "")
+        .await;
+    assert_eq!(s, 403, "상담은 정산을 보지 않는다");
+    let (s, list) = t
+        .call(
+            "GET",
+            "/api/admin/v1/settlements?month=2026-11",
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!((s, list.as_array().map(|a| a.len())), (200, Some(0)));
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/admin/v1/settlements/generate?month=2026-11",
+            Some(&viewer),
+            Value::Null,
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (403, Some("FORBIDDEN")));
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/admin/v1/settlements/generate?month=2999-01",
+            Some(&fin),
+            Value::Null,
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("MONTH_NOT_CLOSED")));
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/admin/v1/settlements/generate?month=2020-01",
+            Some(&fin),
+            Value::Null,
+        )
+        .await;
+    assert_eq!((s, b["created"].as_i64()), (200, Some(0)), "{b}");
+
+    // 이체 목록 CSV: 재무만, BOM·첨부 파일 이름
+    let (s, _) = t
+        .call(
+            "GET",
+            "/api/admin/v1/settlements/transfers.csv?month=2020-01",
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 403);
+    let res = api::router(t.st.clone(), &api::Config::default())
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/v1/settlements/transfers.csv?month=2020-01")
+                .header("authorization", format!("Bearer {fin}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.headers()["content-type"], "text/csv; charset=utf-8");
+    assert!(res.headers()["content-disposition"]
+        .to_str()
+        .unwrap()
+        .contains("settlement-transfers-2020-01.csv"));
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let body = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(
+        body.starts_with('\u{feff}') && body.contains("가맹점,사업자번호,은행,계좌번호"),
+        "{body}"
+    );
+
+    // 정산 계좌: 조회는 viewer, 등록은 재무
+    let m = "01940000-0000-7000-8003-000000000001";
+    let (s, v) = t
+        .call(
+            "GET",
+            &format!("/api/admin/v1/merchants/{m}/settle-account"),
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!((s, v.is_null()), (200, true));
+    let body =
+        json!({ "bankCode": "088", "account": "100-200-300400", "holder": "속초 서핑 스쿨" });
+    let (s, _) = t
+        .json(
+            "PUT",
+            &format!("/api/admin/v1/merchants/{m}/settle-account"),
+            Some(&viewer),
+            body.clone(),
+        )
+        .await;
+    assert_eq!(s, 403);
+    let (s, v) = t
+        .json(
+            "PUT",
+            &format!("/api/admin/v1/merchants/{m}/settle-account"),
+            Some(&fin),
+            body,
+        )
+        .await;
+    assert_eq!(
+        (s, v["accountMasked"].as_str()),
+        (200, Some("********0400")),
+        "{v}"
+    );
+}

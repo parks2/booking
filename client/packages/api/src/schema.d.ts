@@ -204,6 +204,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/merchants/{id}/settle-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 가맹점 정산 계좌 (등록 전이면 null) */
+        get: operations["admin_merchant_settle_account"];
+        /** 가맹점 정산 계좌 등록·변경 (재무, 예금주 확인 후 저장) */
+        put: operations["admin_set_merchant_settle_account"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/mms-templates": {
         parameters: {
             query?: never;
@@ -662,6 +680,124 @@ export interface paths {
         put?: never;
         /** 만료 통지 배치를 지금 실행 (ops). 꺼져 있으면 결과만 반영하고 새로 보내지 않는다 */
         post: operations["admin_run_expiry_notice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 정산 목록 (월·상태·가맹점) */
+        get: operations["admin_settlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settlements/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 월 정산 생성 (재무): 끝난 달의 사용 확인된 직접 발행 쿠폰을 가맹점별 draft로. draft는 다시 계산 (BR-60·61) */
+        post: operations["admin_generate_settlements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settlements/transfers.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 이체 목록 CSV (재무): 그 달의 확정된 정산과 계좌번호. 내려받을 때마다 감사 로그 */
+        get: operations["admin_settlement_transfers_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settlements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_settlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settlements/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 정산 확정 (재무): 정산 계좌를 스냅샷 */
+        post: operations["admin_confirm_settlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settlements/{id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 정산 명세 CSV (쿠폰별) */
+        get: operations["admin_settlement_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/settlements/{id}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 지급 완료 (재무, 확정자와 다른 사람): 원장 merchant_payout 기록 */
+        post: operations["admin_mark_settlement_paid"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1833,6 +1969,30 @@ export interface components {
             notice: string;
             url: string;
         };
+        GenerateResult: {
+            /**
+             * Format: int64
+             * @description 새로 만든 draft
+             */
+            created: number;
+            /**
+             * Format: int64
+             * @description 이미 확정·지급돼 건드리지 않은 가맹점
+             */
+            locked: number;
+            month: string;
+            /**
+             * Format: int64
+             * @description 다시 계산한 draft
+             */
+            regenerated: number;
+            /**
+             * Format: int64
+             * @description 쿠폰이 없어져 지운 draft
+             */
+            removed: number;
+            settlements: components["schemas"]["SettlementSummary"][];
+        };
         GuestIn: {
             name: string;
             phone?: string | null;
@@ -2306,6 +2466,79 @@ export interface components {
             resendRemaining: components["schemas"]["ResendRemaining"];
             /** @description 받는 분 번호 (마스킹) */
             toMasked: string;
+        };
+        SettleAccountInput: {
+            account: string;
+            /** @description 은행 코드 3자리 */
+            bankCode: string;
+            /** @description 예금주 (사업자명) */
+            holder: string;
+        };
+        SettleAccountView: {
+            accountMasked: string;
+            bankCode: string;
+            bankName: string;
+            holder: string;
+            /** Format: date-time */
+            verifiedAt: string;
+        };
+        SettlementDetail: components["schemas"]["SettlementSummary"] & {
+            items: components["schemas"]["SettlementItem"][];
+        };
+        SettlementItem: {
+            /**
+             * Format: int64
+             * @description 판매가
+             */
+            amount: number;
+            /** Format: int64 */
+            commission: number;
+            /** Format: uuid */
+            couponId: string;
+            /** Format: int64 */
+            payout: number;
+            productName: string;
+            /** Format: date-time */
+            usedAt: string;
+        };
+        SettlementSummary: {
+            accountMasked?: string | null;
+            /** @description 확정 때 남긴 계좌 (은행 이름·끝 4자리) */
+            bankName?: string | null;
+            /** Format: int64 */
+            commission: number;
+            /**
+             * Format: int32
+             * @description 생성 시점 수수료율
+             */
+            commissionBps: number;
+            /** Format: date-time */
+            confirmedAt?: string | null;
+            confirmedBy?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            grossAmount: number;
+            /** @description 가맹점에 정산 계좌가 등록돼 있는지 (확정 가능 여부) */
+            hasSettleAccount: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            merchantId: string;
+            merchantName: string;
+            /** Format: date-time */
+            paidAt?: string | null;
+            paidBy?: string | null;
+            /** Format: int64 */
+            payoutAmount: number;
+            /** Format: date */
+            periodEnd: string;
+            /** Format: date */
+            periodStart: string;
+            /** @description draft · confirmed · paid */
+            status: string;
+            /** Format: int32 */
+            usedCount: number;
         };
         StayGroup: {
             /** Format: date-time */
@@ -2915,6 +3148,61 @@ export interface operations {
                 };
             };
             /** @description REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_merchant_settle_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": null | components["schemas"]["SettleAccountView"];
+                };
+            };
+        };
+    };
+    admin_set_merchant_settle_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettleAccountInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettleAccountView"];
+                };
+            };
+            /** @description INVALID_BANK · INVALID_ACCOUNT · INVALID_HOLDER · HOLDER_MISMATCH · ACCOUNT_NOT_FOUND */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3845,6 +4133,194 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_settlements: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM */
+                month?: string;
+                /** @description draft · confirmed · paid */
+                status?: string;
+                merchant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSummary"][];
+                };
+            };
+        };
+    };
+    admin_generate_settlements: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM (끝난 달) */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateResult"];
+                };
+            };
+            /** @description INVALID_MONTH · MONTH_NOT_CLOSED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_settlement_transfers_csv: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM (끝난 달) */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+        };
+    };
+    admin_settlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_confirm_settlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementDetail"];
+                };
+            };
+            /** @description SETTLEMENT_STATE · NO_SETTLE_ACCOUNT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_settlement_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+        };
+    };
+    admin_mark_settlement_paid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementDetail"];
+                };
+            };
+            /** @description SETTLEMENT_STATE · SAME_ADMIN */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -7,6 +7,8 @@ import { MerchantPage } from "./pages/MerchantPage";
 import { MerchantsPage } from "./pages/MerchantsPage";
 import { VendorPage } from "./pages/VendorPage";
 import { VendorsPage } from "./pages/VendorsPage";
+import { SettlementPage } from "./pages/SettlementPage";
+import { SettlementsPage } from "./pages/SettlementsPage";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AdminProvider, createAdminClient, sessionTokenStore, setAssetBase } from "@yeogi/api";
@@ -64,6 +66,8 @@ createRoot(document.getElementById("root")!).render(
               <Route path="merchants/:id" element={<MerchantPage />} />
               <Route path="vendors" element={<VendorsPage />} />
               <Route path="vendors/:id" element={<VendorPage />} />
+              <Route path="settlements" element={<SettlementsPage />} />
+              <Route path="settlements/:id" element={<SettlementPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

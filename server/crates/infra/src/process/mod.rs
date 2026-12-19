@@ -22,6 +22,7 @@ pub mod payments;
 pub mod product_delivery;
 pub mod product_detail;
 pub mod refunds;
+pub mod settlements;
 
 use crate::crypto::Crypto;
 use integrations::Integrations;

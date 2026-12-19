@@ -688,6 +688,105 @@
         ]
       }
     },
+    "/api/admin/v1/merchants/{id}/settle-account": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "가맹점 정산 계좌 (등록 전이면 null)",
+        "operationId": "admin_merchant_settle_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettleAccountView"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "가맹점 정산 계좌 등록·변경 (재무, 예금주 확인 후 저장)",
+        "operationId": "admin_set_merchant_settle_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleAccountInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettleAccountView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_BANK · INVALID_ACCOUNT · INVALID_HOLDER · HOLDER_MISMATCH · ACCOUNT_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/mms-templates": {
       "get": {
         "tags": [
@@ -2222,6 +2321,325 @@
           },
           "403": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settlements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "정산 목록 (월·상태·가맹점)",
+        "operationId": "admin_settlements",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "draft · confirmed · paid",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SettlementSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settlements/generate": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "월 정산 생성 (재무): 끝난 달의 사용 확인된 직접 발행 쿠폰을 가맹점별 draft로. draft는 다시 계산 (BR-60·61)",
+        "operationId": "admin_generate_settlements",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM (끝난 달)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_MONTH · MONTH_NOT_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settlements/transfers.csv": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "이체 목록 CSV (재무): 그 달의 확정된 정산과 계좌번호. 내려받을 때마다 감사 로그",
+        "operationId": "admin_settlement_transfers_csv",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM (끝난 달)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settlements/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_settlement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settlements/{id}/confirm": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "정산 확정 (재무): 정산 계좌를 스냅샷",
+        "operationId": "admin_confirm_settlement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SETTLEMENT_STATE · NO_SETTLE_ACCOUNT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settlements/{id}/export.csv": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "정산 명세 CSV (쿠폰별)",
+        "operationId": "admin_settlement_csv",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/settlements/{id}/paid": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "지급 완료 (재무, 확정자와 다른 사람): 원장 merchant_payout 기록",
+        "operationId": "admin_mark_settlement_paid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SETTLEMENT_STATE · SAME_ADMIN",
             "content": {
               "application/json": {
                 "schema": {
@@ -5970,6 +6388,48 @@
           }
         }
       },
+      "GenerateResult": {
+        "type": "object",
+        "required": [
+          "month",
+          "created",
+          "regenerated",
+          "locked",
+          "removed",
+          "settlements"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int64",
+            "description": "새로 만든 draft"
+          },
+          "locked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "이미 확정·지급돼 건드리지 않은 가맹점"
+          },
+          "month": {
+            "type": "string"
+          },
+          "regenerated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "다시 계산한 draft"
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "쿠폰이 없어져 지운 draft"
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementSummary"
+            }
+          }
+        }
+      },
       "GuestIn": {
         "type": "object",
         "required": [
@@ -7404,6 +7864,224 @@
           "toMasked": {
             "type": "string",
             "description": "받는 분 번호 (마스킹)"
+          }
+        }
+      },
+      "SettleAccountInput": {
+        "type": "object",
+        "required": [
+          "bankCode",
+          "account",
+          "holder"
+        ],
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "bankCode": {
+            "type": "string",
+            "description": "은행 코드 3자리"
+          },
+          "holder": {
+            "type": "string",
+            "description": "예금주 (사업자명)"
+          }
+        }
+      },
+      "SettleAccountView": {
+        "type": "object",
+        "required": [
+          "bankCode",
+          "bankName",
+          "accountMasked",
+          "holder",
+          "verifiedAt"
+        ],
+        "properties": {
+          "accountMasked": {
+            "type": "string"
+          },
+          "bankCode": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "holder": {
+            "type": "string"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SettlementDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SettlementSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SettlementItem"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SettlementItem": {
+        "type": "object",
+        "required": [
+          "couponId",
+          "productName",
+          "usedAt",
+          "amount",
+          "commission",
+          "payout"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "판매가"
+          },
+          "commission": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "couponId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payout": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "usedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SettlementSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "merchantId",
+          "merchantName",
+          "periodStart",
+          "periodEnd",
+          "usedCount",
+          "grossAmount",
+          "commissionBps",
+          "commission",
+          "payoutAmount",
+          "status",
+          "hasSettleAccount",
+          "createdAt"
+        ],
+        "properties": {
+          "accountMasked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bankName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "확정 때 남긴 계좌 (은행 이름·끝 4자리)"
+          },
+          "commission": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "commissionBps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "생성 시점 수수료율"
+          },
+          "confirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grossAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hasSettleAccount": {
+            "type": "boolean",
+            "description": "가맹점에 정산 계좌가 등록돼 있는지 (확정 가능 여부)"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "merchantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "merchantName": {
+            "type": "string"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paidBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payoutAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "description": "draft · confirmed · paid"
+          },
+          "usedCount": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

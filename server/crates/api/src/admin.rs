@@ -33,6 +33,10 @@ use infra::process::mms_templates::{
 };
 use infra::process::product_delivery::{self, DeliveryConfig, DeliveryTest};
 use infra::process::product_detail::{self, DetailBlock};
+use infra::process::settlements::{
+    self as st, GenerateResult, SettleAccountInput, SettleAccountView, SettlementDetail,
+    SettlementFilter, SettlementSummary,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -686,6 +690,140 @@ pub async fn vendor_refund_all(
     Ok(Json(mr::vendor_refund_all(&s.ctx, &a, id, &b).await?))
 }
 
+/// CSV 내려받기 응답 (엑셀이 한글을 읽도록 BOM)
+fn csv_response((name, body): (String, String)) -> axum::response::Response {
+    use axum::http::header;
+    use axum::response::IntoResponse;
+    (
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        format!("\u{feff}{body}"),
+    )
+        .into_response()
+}
+
+/// 가맹점 정산 계좌 (등록 전이면 null)
+#[utoipa::path(operation_id = "admin_merchant_settle_account", get, path = "/api/admin/v1/merchants/{id}/settle-account", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = Option<SettleAccountView>)))]
+pub async fn merchant_settle_account(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Option<SettleAccountView>>, ApiError> {
+    Ok(Json(st::settle_account(&s.ctx, &a, id).await?))
+}
+
+/// 가맹점 정산 계좌 등록·변경 (재무, 예금주 확인 후 저장)
+#[utoipa::path(operation_id = "admin_set_merchant_settle_account", put, path = "/api/admin/v1/merchants/{id}/settle-account", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = SettleAccountInput,
+    responses((status = 200, body = SettleAccountView),
+              (status = 422, body = crate::error::Problem, description = "INVALID_BANK · INVALID_ACCOUNT · INVALID_HOLDER · HOLDER_MISMATCH · ACCOUNT_NOT_FOUND")))]
+pub async fn set_merchant_settle_account(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SettleAccountInput>,
+) -> Result<Json<SettleAccountView>, ApiError> {
+    Ok(Json(st::set_settle_account(&s.ctx, &a, id, &b).await?))
+}
+
+/// 정산 목록 (월·상태·가맹점)
+#[utoipa::path(operation_id = "admin_settlements", get, path = "/api/admin/v1/settlements", tag = "admin", security(("bearer" = [])),
+    params(SettlementFilter), responses((status = 200, body = Vec<SettlementSummary>)))]
+pub async fn settlements(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(f): Query<SettlementFilter>,
+) -> Result<Json<Vec<SettlementSummary>>, ApiError> {
+    Ok(Json(st::list(&s.ctx, &a, &f).await?))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MonthQuery {
+    /// YYYY-MM (끝난 달)
+    pub month: String,
+}
+
+/// 월 정산 생성 (재무): 끝난 달의 사용 확인된 직접 발행 쿠폰을 가맹점별 draft로. draft는 다시 계산 (BR-60·61)
+#[utoipa::path(operation_id = "admin_generate_settlements", post, path = "/api/admin/v1/settlements/generate", tag = "admin", security(("bearer" = [])),
+    params(MonthQuery),
+    responses((status = 200, body = GenerateResult),
+              (status = 422, body = crate::error::Problem, description = "INVALID_MONTH · MONTH_NOT_CLOSED")))]
+pub async fn generate_settlements(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(q): Query<MonthQuery>,
+) -> Result<Json<GenerateResult>, ApiError> {
+    Ok(Json(
+        st::generate(&s.ctx, &a, &q.month, chrono::Utc::now()).await?,
+    ))
+}
+
+#[utoipa::path(operation_id = "admin_settlement", get, path = "/api/admin/v1/settlements/{id}", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = SettlementDetail), (status = 404, body = crate::error::Problem)))]
+pub async fn settlement(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<SettlementDetail>, ApiError> {
+    Ok(Json(st::detail(&s.ctx, &a, id).await?))
+}
+
+/// 정산 확정 (재무): 정산 계좌를 스냅샷
+#[utoipa::path(operation_id = "admin_confirm_settlement", post, path = "/api/admin/v1/settlements/{id}/confirm", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = SettlementDetail),
+              (status = 409, body = crate::error::Problem, description = "SETTLEMENT_STATE · NO_SETTLE_ACCOUNT")))]
+pub async fn confirm_settlement(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<SettlementDetail>, ApiError> {
+    Ok(Json(st::confirm(&s.ctx, &a, id).await?))
+}
+
+/// 지급 완료 (재무, 확정자와 다른 사람): 원장 merchant_payout 기록
+#[utoipa::path(operation_id = "admin_mark_settlement_paid", post, path = "/api/admin/v1/settlements/{id}/paid", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = SettlementDetail),
+              (status = 409, body = crate::error::Problem, description = "SETTLEMENT_STATE · SAME_ADMIN")))]
+pub async fn mark_settlement_paid(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<SettlementDetail>, ApiError> {
+    Ok(Json(st::mark_paid(&s.ctx, &a, id).await?))
+}
+
+/// 정산 명세 CSV (쿠폰별)
+#[utoipa::path(operation_id = "admin_settlement_csv", get, path = "/api/admin/v1/settlements/{id}/export.csv", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, content_type = "text/csv", body = String)))]
+pub async fn settlement_csv(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<axum::response::Response, ApiError> {
+    Ok(csv_response(st::items_csv(&s.ctx, &a, id).await?))
+}
+
+/// 이체 목록 CSV (재무): 그 달의 확정된 정산과 계좌번호. 내려받을 때마다 감사 로그
+#[utoipa::path(operation_id = "admin_settlement_transfers_csv", get, path = "/api/admin/v1/settlements/transfers.csv", tag = "admin", security(("bearer" = [])),
+    params(MonthQuery), responses((status = 200, content_type = "text/csv", body = String)))]
+pub async fn settlement_transfers_csv(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(q): Query<MonthQuery>,
+) -> Result<axum::response::Response, ApiError> {
+    Ok(csv_response(st::transfers_csv(&s.ctx, &a, &q.month).await?))
+}
+
 /// 만료 통지 설정·최근 실적·지금 실행 시 대상 수 (BR-50)
 #[utoipa::path(operation_id = "admin_expiry_notice_settings", get, path = "/api/admin/v1/settings/expiry-notice", tag = "admin", security(("bearer" = [])),
     responses((status = 200, body = ExpiryNoticeOverview)))]
@@ -935,6 +1073,17 @@ pub fn routes() -> axum::Router<AppState> {
             get(merchant_refund_preview).post(merchant_refund_all),
         )
         .route("/vendors", get(vendors))
+        .route(
+            "/merchants/{id}/settle-account",
+            get(merchant_settle_account).put(set_merchant_settle_account),
+        )
+        .route("/settlements", get(settlements))
+        .route("/settlements/generate", post(generate_settlements))
+        .route("/settlements/transfers.csv", get(settlement_transfers_csv))
+        .route("/settlements/{id}", get(settlement))
+        .route("/settlements/{id}/confirm", post(confirm_settlement))
+        .route("/settlements/{id}/paid", post(mark_settlement_paid))
+        .route("/settlements/{id}/export.csv", get(settlement_csv))
         .route(
             "/vendors/{id}/refund-all",
             get(vendor_refund_preview).post(vendor_refund_all),

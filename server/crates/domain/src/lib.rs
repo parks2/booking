@@ -7,5 +7,6 @@ pub mod money;
 pub mod order;
 pub mod outbox;
 pub mod phone;
+pub mod settlement;
 pub mod template;
 pub mod time;

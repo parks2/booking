@@ -88,7 +88,20 @@ export function createAdminClient(baseUrl: string, tokens: TokenStore, onUnautho
     if (!res.ok) throw new ApiError(res.status, body);
     return body as Uploaded;
   }
-  return { api, tokens, upload };
+  /** CSV 같은 첨부 파일 받기: 인증 헤더를 붙여 blob으로 받고 파일 이름은 Content-Disposition에서 */
+  async function download(path: string): Promise<{ blob: Blob; filename: string }> {
+    const t = tokens.get();
+    const res = await fetch(baseUrl + path, { headers: t ? { Authorization: `Bearer ${t}` } : {} });
+    if (res.status === 401) {
+      tokens.set(null);
+      onUnauthorized?.();
+    }
+    if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+    const cd = res.headers.get("Content-Disposition") ?? "";
+    const m = /filename="?([^";]+)"?/.exec(cd);
+    return { blob: await res.blob(), filename: m?.[1] ?? "download.csv" };
+  }
+  return { api, tokens, upload, download };
 }
 
 export type AdminClient = ReturnType<typeof createAdminClient>;
@@ -122,6 +135,9 @@ export const adminKeys = {
   vendors: ["admin", "vendors"] as const,
   vendorRefund: (id: string) => ["admin", "vendor-refund", id] as const,
   refund: (id: string) => ["admin", "refund", id] as const,
+  settlements: (month: string, status: string) => ["admin", "settlements", month, status] as const,
+  settlement: (id: string) => ["admin", "settlement", id] as const,
+  settleAccount: (id: string) => ["admin", "settle-account", id] as const,
   expiryNotice: ["admin", "settings", "expiry-notice"] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
   versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
@@ -790,3 +806,103 @@ export function useVendorRefundAll(id: string) {
 export const MERCHANT_STATUS_LABELS: Record<string, string> = { active: "영업 중", suspended: "정지", terminated: "계약 종료" };
 
 export const PRODUCT_STATUS_LABELS: Record<string, string> = { draft: "작성 중", on_sale: "판매 중", paused: "판매 중지", ended: "판매 종료" };
+
+export type SettlementSummary = S["SettlementSummary"];
+export type SettlementDetail = S["SettlementDetail"];
+export type SettlementItem = S["SettlementItem"];
+export type SettlementGenerateResult = S["GenerateResult"];
+export type SettleAccountView = S["SettleAccountView"];
+
+export const SETTLEMENT_STATUS_LABELS: Record<string, string> = { draft: "작성 중", confirmed: "확정", paid: "지급 완료" };
+
+export function useSettlements(month: string, status = "") {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.settlements(month, status),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/admin/v1/settlements", {
+          params: { query: { month: month || undefined, status: status || undefined } },
+        }),
+      ),
+  });
+}
+
+export function useSettlement(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.settlement(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/settlements/{id}", { params: { path: { id } } })),
+  });
+}
+
+export function useGenerateSettlements() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (month: string) =>
+      unwrap(api.POST("/api/admin/v1/settlements/generate", { params: { query: { month } } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "settlements"] }),
+  });
+}
+
+/** 확정(confirm) · 지급 완료(paid) */
+export function useSettlementAction(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (action: "confirm" | "paid") =>
+      action === "confirm"
+        ? unwrap(api.POST("/api/admin/v1/settlements/{id}/confirm", { params: { path: { id } } }))
+        : unwrap(api.POST("/api/admin/v1/settlements/{id}/paid", { params: { path: { id } } })),
+    onSuccess: (d) => qc.setQueryData(adminKeys.settlement(id), d),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "settlements"] }),
+  });
+}
+
+export function useMerchantSettleAccount(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.settleAccount(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/merchants/{id}/settle-account", { params: { path: { id } } })),
+  });
+}
+
+export function useSetSettleAccount(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { bankCode: string; account: string; holder: string }) =>
+      unwrap(api.PUT("/api/admin/v1/merchants/{id}/settle-account", { params: { path: { id } }, body })),
+    onSuccess: (d) => {
+      qc.setQueryData(adminKeys.settleAccount(id), d);
+      qc.invalidateQueries({ queryKey: ["admin", "settlements"] });
+      qc.invalidateQueries({ queryKey: ["admin", "settlement"] });
+    },
+  });
+}
+
+/** 인증이 필요한 파일을 받아 브라우저 저장으로 넘김 */
+export function useAdminDownload() {
+  const { download } = useAdmin();
+  return useMutation({
+    mutationFn: async (path: string) => {
+      const { blob, filename } = await download(path);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return filename;
+    },
+  });
+}
+
+/** 정산 계좌 은행 목록 (공개 API를 어드민 클라이언트로) */
+export function useAdminBanks() {
+  const { api } = useAdmin();
+  return useQuery({ queryKey: ["admin", "banks"], staleTime: Infinity, queryFn: () => unwrap(api.GET("/api/v1/banks")) });
+}

@@ -22,6 +22,7 @@ export function Shell() {
         <NavLink to="/expiry-notice">만료 통지</NavLink>
         <NavLink to="/merchants">가맹점</NavLink>
         <NavLink to="/vendors">벤더</NavLink>
+        <NavLink to="/settlements">정산</NavLink>
         <NavLink to="/products">상품</NavLink>
         <NavLink to="/mms-templates">바코드 이미지 생성기</NavLink>
         <NavLink to="/banned-words">금칙어</NavLink>

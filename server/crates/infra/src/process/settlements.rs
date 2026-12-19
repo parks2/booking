@@ -1,0 +1,715 @@
+//! 가맹점 월 정산 (BR-60·61, F-807, 05-api §4 정산).
+//! - 생성(재무): 끝난 달(KST)만. 그 달에 **사용된 직접 발행 쿠폰**을 가맹점별로 묶어 draft를 만든다.
+//!   벤더 쿠폰은 벤더와 따로 정산하므로 넣지 않는다. 쿠폰 하나는 한 번만(items.coupon_id UNIQUE),
+//!   같은 가맹점의 기간은 겹치지 않는다(EXCLUDE). draft는 다시 만들면 새로 계산하고, 확정·지급된 정산은 건드리지 않는다
+//! - 금액은 판매가(order_items.unit_price) — 할인은 우리 부담이라 가맹점 정산에 반영하지 않는다
+//! - 수수료 = 총액 × 수수료율(생성 시점 값을 남김), 원 미만 버림. 쿠폰별로 비례 배분해 합을 맞춘다
+//! - 확정(재무): 가맹점 정산 계좌가 있어야 한다(예금주 확인 후 등록). 계좌는 은행·끝 4자리를 스냅샷
+//! - 지급 완료(재무): **확정한 사람과 다른 사람**만. 원장 merchant_payout(−지급액)을 쿠폰마다 기록
+//! - CSV: 정산 명세(쿠폰별), 이체 목록(확정분, 계좌 원문 — 재무만, 감사 로그)
+use super::admin_auth::{audit, AdminUser, Role};
+use super::{Ctx, PResult, ProcessError};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use domain::{bank, settlement};
+use integrations::bank::{HolderQuery, HolderResult};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+const READERS: &[Role] = &[Role::Finance, Role::Ops, Role::Viewer];
+const FINANCE: &[Role] = &[Role::Finance];
+
+fn not_found() -> ProcessError {
+    ProcessError::rule(404, "NOT_FOUND", "정산을 찾을 수 없어요")
+}
+
+fn state_error(msg: &str) -> ProcessError {
+    ProcessError::rule(409, "SETTLEMENT_STATE", msg.to_string())
+}
+
+// ── 정산 계좌 ──
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettleAccountInput {
+    /// 은행 코드 3자리
+    pub bank_code: String,
+    pub account: String,
+    /// 예금주 (사업자명)
+    pub holder: String,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettleAccountView {
+    pub bank_code: String,
+    pub bank_name: String,
+    pub account_masked: String,
+    pub holder: String,
+    pub verified_at: DateTime<Utc>,
+}
+
+/// 가맹점 정산 계좌 (없으면 None)
+pub async fn settle_account(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    merchant_id: Uuid,
+) -> PResult<Option<SettleAccountView>> {
+    admin.require(READERS)?;
+    account_view(ctx, merchant_id).await
+}
+
+async fn account_view(ctx: &Ctx, merchant_id: Uuid) -> PResult<Option<SettleAccountView>> {
+    let row: Option<(Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>)> =
+        sqlx::query_as(
+            "SELECT settle_bank_code, settle_account_masked, settle_holder, settle_verified_at FROM merchants WHERE id = $1",
+        )
+        .bind(merchant_id)
+        .fetch_optional(&ctx.pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(ProcessError::rule(
+            404,
+            "NOT_FOUND",
+            "가맹점을 찾을 수 없어요",
+        ));
+    };
+    Ok(match row {
+        (Some(code), Some(masked), Some(holder), Some(at)) => Some(SettleAccountView {
+            bank_name: bank::bank_name(&code).unwrap_or("").to_string(),
+            bank_code: code,
+            account_masked: masked,
+            holder,
+            verified_at: at,
+        }),
+        _ => None,
+    })
+}
+
+/// 정산 계좌 등록·변경 (재무). 예금주가 맞아야 저장한다. 원문은 암호화, 감사 로그에는 끝 4자리만
+pub async fn set_settle_account(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    merchant_id: Uuid,
+    input: &SettleAccountInput,
+) -> PResult<SettleAccountView> {
+    admin.require(FINANCE)?;
+    if bank::bank_name(&input.bank_code).is_none() {
+        return Err(ProcessError::rule(
+            422,
+            "INVALID_BANK",
+            "은행을 다시 골라 주세요",
+        ));
+    }
+    let digits = bank::normalize_account(&input.account).ok_or_else(|| {
+        ProcessError::rule(422, "INVALID_ACCOUNT", "계좌번호를 다시 확인해 주세요")
+    })?;
+    let holder = input.holder.trim().to_string();
+    if holder.chars().count() < 2 || holder.chars().count() > 40 {
+        return Err(ProcessError::rule(
+            422,
+            "INVALID_HOLDER",
+            "예금주를 2~40자로 적어 주세요",
+        ));
+    }
+    let key = hex::encode(
+        &ctx.crypto
+            .hash(&format!("settle:{}:{digits}:{holder}", input.bank_code))[..8],
+    );
+    let result = ctx
+        .ext
+        .accounts
+        .verify_holder(&HolderQuery {
+            bank_code: input.bank_code.clone(),
+            account_no: digits.clone(),
+            holder_name: holder.clone(),
+            idempotency_key: format!("{merchant_id}:{key}"),
+        })
+        .await?;
+    match result {
+        HolderResult::Matched => {}
+        HolderResult::Mismatch => {
+            return Err(ProcessError::rule(
+                422,
+                "HOLDER_MISMATCH",
+                "예금주가 계좌와 맞지 않아요",
+            ))
+        }
+        HolderResult::AccountNotFound => {
+            return Err(ProcessError::rule(
+                422,
+                "ACCOUNT_NOT_FOUND",
+                "없는 계좌예요",
+            ))
+        }
+    }
+    let masked = bank::mask_account(&digits);
+    let n = sqlx::query(
+        "UPDATE merchants SET settle_bank_enc = $2, settle_bank_code = $3, settle_account_masked = $4,
+                settle_holder = $5, settle_verified_at = now() WHERE id = $1",
+    )
+    .bind(merchant_id)
+    .bind(ctx.crypto.encrypt_str(&digits))
+    .bind(&input.bank_code)
+    .bind(&masked)
+    .bind(&holder)
+    .execute(&ctx.pool)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(ProcessError::rule(
+            404,
+            "NOT_FOUND",
+            "가맹점을 찾을 수 없어요",
+        ));
+    }
+    audit(
+        ctx,
+        admin.id,
+        "merchant.settle_account",
+        "merchant",
+        &merchant_id.to_string(),
+        json!({ "bankCode": input.bank_code, "accountMasked": masked, "holder": holder }),
+    )
+    .await?;
+    account_view(ctx, merchant_id).await?.ok_or_else(not_found)
+}
+
+// ── 정산 ──
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementSummary {
+    pub id: Uuid,
+    pub merchant_id: Uuid,
+    pub merchant_name: String,
+    pub period_start: NaiveDate,
+    pub period_end: NaiveDate,
+    pub used_count: i32,
+    pub gross_amount: i64,
+    /// 생성 시점 수수료율
+    pub commission_bps: i32,
+    pub commission: i64,
+    pub payout_amount: i64,
+    /// draft · confirmed · paid
+    pub status: String,
+    /// 확정 때 남긴 계좌 (은행 이름·끝 4자리)
+    pub bank_name: Option<String>,
+    pub account_masked: Option<String>,
+    /// 가맹점에 정산 계좌가 등록돼 있는지 (확정 가능 여부)
+    pub has_settle_account: bool,
+    pub confirmed_by: Option<String>,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    pub paid_by: Option<String>,
+    pub paid_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementItem {
+    pub coupon_id: Uuid,
+    pub product_name: String,
+    pub used_at: DateTime<Utc>,
+    /// 판매가
+    pub amount: i64,
+    pub commission: i64,
+    pub payout: i64,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementDetail {
+    #[serde(flatten)]
+    pub summary: SettlementSummary,
+    pub items: Vec<SettlementItem>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateResult {
+    pub month: String,
+    /// 새로 만든 draft
+    pub created: i64,
+    /// 다시 계산한 draft
+    pub regenerated: i64,
+    /// 이미 확정·지급돼 건드리지 않은 가맹점
+    pub locked: i64,
+    /// 쿠폰이 없어져 지운 draft
+    pub removed: i64,
+    pub settlements: Vec<SettlementSummary>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SettlementFilter {
+    /// YYYY-MM
+    pub month: Option<String>,
+    /// draft · confirmed · paid
+    pub status: Option<String>,
+    pub merchant: Option<Uuid>,
+}
+
+const SELECT: &str = "SELECT s.id, s.merchant_id, m.name AS merchant_name, s.period_start, s.period_end, s.used_count,
+        s.gross_amount, s.commission_bps, s.commission, s.payout_amount, s.status,
+        NULL::text AS bank_name, s.account_masked, (m.settle_bank_code IS NOT NULL) AS has_settle_account,
+        ca.email::text AS confirmed_by, s.confirmed_at, pa.email::text AS paid_by, s.paid_at, s.created_at, s.bank_code
+   FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id
+   LEFT JOIN admin_users ca ON ca.id = s.confirmed_by LEFT JOIN admin_users pa ON pa.id = s.paid_by";
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    #[sqlx(flatten)]
+    s: SettlementSummary,
+    bank_code: Option<String>,
+}
+
+fn finish(r: Row) -> SettlementSummary {
+    let mut s = r.s;
+    s.bank_name = r
+        .bank_code
+        .as_deref()
+        .and_then(bank::bank_name)
+        .map(str::to_string);
+    s
+}
+
+fn parse_month(month: &str) -> PResult<(NaiveDate, NaiveDate)> {
+    settlement::month_bounds(month)
+        .ok_or_else(|| ProcessError::rule(422, "INVALID_MONTH", "월을 YYYY-MM으로 적어 주세요"))
+}
+
+/// KST 날짜 0시 → UTC
+fn kst_midnight(d: NaiveDate) -> DateTime<Utc> {
+    (d.and_hms_opt(0, 0, 0).unwrap() - Duration::hours(9)).and_utc()
+}
+
+pub async fn list(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    f: &SettlementFilter,
+) -> PResult<Vec<SettlementSummary>> {
+    admin.require(READERS)?;
+    let start = match f.month.as_deref().filter(|m| !m.is_empty()) {
+        Some(m) => Some(parse_month(m)?.0),
+        None => None,
+    };
+    let rows: Vec<Row> = sqlx::query_as(&format!(
+        "{SELECT} WHERE ($1::date IS NULL OR s.period_start = $1) AND ($2::text IS NULL OR s.status = $2)
+           AND ($3::uuid IS NULL OR s.merchant_id = $3)
+         ORDER BY s.period_start DESC, m.name LIMIT 500"
+    ))
+    .bind(start)
+    .bind(f.status.as_deref().filter(|s| !s.is_empty()))
+    .bind(f.merchant)
+    .fetch_all(&ctx.pool)
+    .await?;
+    Ok(rows.into_iter().map(finish).collect())
+}
+
+async fn one(ctx: &Ctx, id: Uuid) -> PResult<SettlementSummary> {
+    let r: Row = sqlx::query_as(&format!("{SELECT} WHERE s.id = $1"))
+        .bind(id)
+        .fetch_optional(&ctx.pool)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(finish(r))
+}
+
+async fn items(ctx: &Ctx, id: Uuid) -> PResult<Vec<SettlementItem>> {
+    Ok(sqlx::query_as(
+        "SELECT i.coupon_id, oi.product_name, i.used_at, i.amount, i.commission, i.amount - i.commission AS payout
+         FROM merchant_settlement_items i JOIN coupons c ON c.id = i.coupon_id JOIN order_items oi ON oi.id = c.order_item_id
+         WHERE i.settlement_id = $1 ORDER BY i.used_at, i.coupon_id",
+    )
+    .bind(id)
+    .fetch_all(&ctx.pool)
+    .await?)
+}
+
+pub async fn detail(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<SettlementDetail> {
+    admin.require(READERS)?;
+    Ok(SettlementDetail {
+        summary: one(ctx, id).await?,
+        items: items(ctx, id).await?,
+    })
+}
+
+/// 월 정산 생성 (재무). `now`는 끝난 달인지 판단하는 기준 (테스트에서 고정)
+pub async fn generate(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    month: &str,
+    now: DateTime<Utc>,
+) -> PResult<GenerateResult> {
+    admin.require(FINANCE)?;
+    let (start, end) = parse_month(month)?;
+    if !settlement::month_closed(end, domain::time::kst_date(now)) {
+        return Err(ProcessError::rule(
+            422,
+            "MONTH_NOT_CLOSED",
+            "끝난 달만 정산할 수 있어요",
+        ));
+    }
+    let from = kst_midnight(start);
+    let to = kst_midnight(end + Duration::days(1));
+    let mut tx = ctx.pool.begin().await?;
+    // 같은 달을 두 사람이 동시에 만들지 않게
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("settlement:{month}"))
+        .execute(&mut *tx)
+        .await?;
+    // 이 달의 draft는 지우고 다시 계산한다 (확정·지급분은 그대로)
+    let drafts: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, merchant_id FROM merchant_settlements WHERE period_start = $1 AND period_end = $2 AND status = 'draft'",
+    )
+    .bind(start)
+    .bind(end)
+    .fetch_all(&mut *tx)
+    .await?;
+    let draft_ids: Vec<Uuid> = drafts.iter().map(|d| d.0).collect();
+    sqlx::query("DELETE FROM merchant_settlement_items WHERE settlement_id = ANY($1)")
+        .bind(&draft_ids)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM merchant_settlements WHERE id = ANY($1)")
+        .bind(&draft_ids)
+        .execute(&mut *tx)
+        .await?;
+    let locked: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT merchant_id FROM merchant_settlements WHERE period_start = $1 AND period_end = $2 AND status <> 'draft'",
+    )
+    .bind(start)
+    .bind(end)
+    .fetch_all(&mut *tx)
+    .await?;
+    let locked: std::collections::HashSet<Uuid> = locked.into_iter().map(|r| r.0).collect();
+
+    // 사용 확인된 직접 발행 쿠폰 (아직 다른 정산에 없는 것)
+    let rows: Vec<(Uuid, Uuid, i64, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT c.id, COALESCE(c.used_merchant_id, p.merchant_id), oi.unit_price, c.used_at
+         FROM coupons c JOIN products p ON p.id = c.product_id JOIN order_items oi ON oi.id = c.order_item_id
+         WHERE c.source = 'direct' AND c.status = 'used' AND c.used_at >= $1 AND c.used_at < $2
+           AND COALESCE(c.used_merchant_id, p.merchant_id) IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM merchant_settlement_items i WHERE i.coupon_id = c.id)
+         ORDER BY c.used_at, c.id",
+    )
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut by_merchant: BTreeMap<Uuid, Vec<(Uuid, i64, DateTime<Utc>)>> = BTreeMap::new();
+    for (coupon, merchant, amount, used_at) in rows {
+        by_merchant
+            .entry(merchant)
+            .or_default()
+            .push((coupon, amount, used_at));
+    }
+    let previous: std::collections::HashSet<Uuid> = drafts.iter().map(|d| d.1).collect();
+    let (mut created, mut regenerated, mut locked_n) = (0i64, 0i64, 0i64);
+    let mut ids = vec![];
+    for (merchant_id, coupons) in &by_merchant {
+        if locked.contains(merchant_id) {
+            locked_n += 1;
+            continue;
+        }
+        let (bps,): (i32,) = sqlx::query_as("SELECT commission_bps FROM merchants WHERE id = $1")
+            .bind(merchant_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let amounts: Vec<i64> = coupons.iter().map(|c| c.1).collect();
+        let gross: i64 = amounts.iter().sum();
+        let (commission, parts) = settlement::split_commission(&amounts, bps);
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO merchant_settlements (id, merchant_id, period_start, period_end, used_count, gross_amount, commission,
+                                               payout_amount, status, commission_bps, generated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)",
+        )
+        .bind(id)
+        .bind(merchant_id)
+        .bind(start)
+        .bind(end)
+        .bind(coupons.len() as i32)
+        .bind(gross)
+        .bind(commission)
+        .bind(gross - commission)
+        .bind(bps)
+        .bind(admin.id)
+        .execute(&mut *tx)
+        .await?;
+        for ((coupon, amount, used_at), c) in coupons.iter().zip(parts) {
+            sqlx::query(
+                "INSERT INTO merchant_settlement_items (settlement_id, coupon_id, amount, commission, used_at) VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(id)
+            .bind(coupon)
+            .bind(amount)
+            .bind(c)
+            .bind(used_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if previous.contains(merchant_id) {
+            regenerated += 1;
+        } else {
+            created += 1;
+        }
+        ids.push(id);
+    }
+    let removed = previous
+        .iter()
+        .filter(|m| !by_merchant.contains_key(m))
+        .count() as i64;
+    tx.commit().await?;
+    audit(
+        ctx,
+        admin.id,
+        "settlement.generate",
+        "settlement_month",
+        month,
+        json!({ "created": created, "regenerated": regenerated, "locked": locked_n, "removed": removed }),
+    )
+    .await?;
+    let mut settlements = vec![];
+    for id in ids {
+        settlements.push(one(ctx, id).await?);
+    }
+    Ok(GenerateResult {
+        month: month.to_string(),
+        created,
+        regenerated,
+        locked: locked_n,
+        removed,
+        settlements,
+    })
+}
+
+/// 확정 (재무): 정산 계좌를 스냅샷한다. 계좌가 없으면 409 NO_SETTLE_ACCOUNT
+pub async fn confirm(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<SettlementDetail> {
+    admin.require(FINANCE)?;
+    let mut tx = ctx.pool.begin().await?;
+    let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT s.status, m.settle_bank_code, m.settle_account_masked FROM merchant_settlements s
+         JOIN merchants m ON m.id = s.merchant_id WHERE s.id = $1 FOR UPDATE OF s",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (status, code, masked) = row.ok_or_else(not_found)?;
+    if status != "draft" {
+        return Err(state_error("작성 중인 정산만 확정할 수 있어요"));
+    }
+    let (Some(code), Some(masked)) = (code, masked) else {
+        return Err(ProcessError::rule(
+            409,
+            "NO_SETTLE_ACCOUNT",
+            "가맹점 정산 계좌를 먼저 등록해 주세요",
+        ));
+    };
+    sqlx::query(
+        "UPDATE merchant_settlements SET status = 'confirmed', confirmed_by = $2, confirmed_at = now(), bank_code = $3, account_masked = $4
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(admin.id)
+    .bind(&code)
+    .bind(&masked)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    audit(
+        ctx,
+        admin.id,
+        "settlement.confirm",
+        "settlement",
+        &id.to_string(),
+        json!({ "accountMasked": masked }),
+    )
+    .await?;
+    detail(ctx, admin, id).await
+}
+
+/// 지급 완료 (재무, 확정자와 다른 사람). 원장 merchant_payout을 쿠폰마다 남긴다
+pub async fn mark_paid(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<SettlementDetail> {
+    admin.require(FINANCE)?;
+    let mut tx = ctx.pool.begin().await?;
+    let row: Option<(String, Option<Uuid>, i64)> = sqlx::query_as(
+        "SELECT status, confirmed_by, payout_amount FROM merchant_settlements WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (status, confirmed_by, payout) = row.ok_or_else(not_found)?;
+    if status != "confirmed" {
+        return Err(state_error("확정된 정산만 지급 완료로 바꿀 수 있어요"));
+    }
+    if confirmed_by == Some(admin.id) {
+        return Err(ProcessError::rule(
+            409,
+            "SAME_ADMIN",
+            "확정한 사람과 다른 사람이 지급 완료를 눌러야 해요",
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO ledger_entries (coupon_id, order_id, entry_type, amount, settlement_id, memo)
+         SELECT i.coupon_id, oi.order_id, 'merchant_payout', -(i.amount - i.commission), i.settlement_id, '가맹점 정산 지급'
+         FROM merchant_settlement_items i JOIN coupons c ON c.id = i.coupon_id JOIN order_items oi ON oi.id = c.order_item_id
+         WHERE i.settlement_id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE merchant_settlements SET status = 'paid', paid_by = $2, paid_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(admin.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    audit(
+        ctx,
+        admin.id,
+        "settlement.paid",
+        "settlement",
+        &id.to_string(),
+        json!({ "payoutAmount": payout }),
+    )
+    .await?;
+    detail(ctx, admin, id).await
+}
+
+// ── CSV ──
+
+/// CSV 칸: 따옴표 처리 + 수식으로 읽히는 첫 글자 막기
+fn cell(s: &str) -> String {
+    let s = if s.starts_with(['=', '+', '-', '@']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s
+    }
+}
+
+fn line(cells: &[String]) -> String {
+    let mut l = cells.iter().map(|c| cell(c)).collect::<Vec<_>>().join(",");
+    l.push_str("\r\n");
+    l
+}
+
+fn kst_str(t: DateTime<Utc>) -> String {
+    domain::time::to_kst(t).format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// 정산 명세 CSV (쿠폰별). 개인정보 없음
+pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(String, String)> {
+    let d = detail(ctx, admin, id).await?;
+    let s = &d.summary;
+    let mut out = line(&[
+        "가맹점".into(),
+        s.merchant_name.clone(),
+        "기간".into(),
+        format!("{} ~ {}", s.period_start, s.period_end),
+        "수수료율".into(),
+        format!("{}%", f64::from(s.commission_bps) / 100.0),
+    ]);
+    out += &line(&[
+        "쿠폰".into(),
+        "상품".into(),
+        "사용 일시(KST)".into(),
+        "판매가".into(),
+        "수수료".into(),
+        "지급액".into(),
+    ]);
+    for i in &d.items {
+        out += &line(&[
+            i.coupon_id.to_string(),
+            i.product_name.clone(),
+            kst_str(i.used_at),
+            i.amount.to_string(),
+            i.commission.to_string(),
+            i.payout.to_string(),
+        ]);
+    }
+    out += &line(&[
+        "합계".into(),
+        format!("{}건", s.used_count),
+        String::new(),
+        s.gross_amount.to_string(),
+        s.commission.to_string(),
+        s.payout_amount.to_string(),
+    ]);
+    let name = format!(
+        "settlement-{}-{}.csv",
+        s.period_start.format("%Y-%m"),
+        &s.id.simple().to_string()[..8]
+    );
+    Ok((name, out))
+}
+
+/// 이체 목록 CSV (재무): 그 달의 확정된 정산과 계좌 원문. 내려받을 때마다 감사 로그
+pub async fn transfers_csv(ctx: &Ctx, admin: &AdminUser, month: &str) -> PResult<(String, String)> {
+    admin.require(FINANCE)?;
+    let (start, _) = parse_month(month)?;
+    let rows: Vec<(Uuid, String, String, Option<String>, Option<Vec<u8>>, Option<String>, i64)> = sqlx::query_as(
+        "SELECT s.id, m.name, m.business_no, m.settle_bank_code, m.settle_bank_enc, m.settle_holder, s.payout_amount
+         FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id
+         WHERE s.period_start = $1 AND s.status = 'confirmed' ORDER BY m.name",
+    )
+    .bind(start)
+    .fetch_all(&ctx.pool)
+    .await?;
+    let mut out = line(&[
+        "가맹점".into(),
+        "사업자번호".into(),
+        "은행".into(),
+        "계좌번호".into(),
+        "예금주".into(),
+        "지급액".into(),
+        "정산 ID".into(),
+    ]);
+    let mut total = 0i64;
+    for (id, name, biz, code, enc, holder, payout) in &rows {
+        let account = match enc {
+            Some(e) => ctx
+                .crypto
+                .decrypt_str(e)
+                .map_err(|e| ProcessError::Other(e.into()))?,
+            None => String::new(),
+        };
+        let code = code.clone().unwrap_or_default();
+        out += &line(&[
+            name.clone(),
+            biz.clone(),
+            bank::bank_name(&code).unwrap_or(&code).to_string(),
+            account,
+            holder.clone().unwrap_or_default(),
+            payout.to_string(),
+            id.to_string(),
+        ]);
+        total += payout;
+    }
+    out += &line(&[
+        "합계".into(),
+        format!("{}곳", rows.len()),
+        String::new(),
+        String::new(),
+        String::new(),
+        total.to_string(),
+        String::new(),
+    ]);
+    audit(
+        ctx,
+        admin.id,
+        "settlement.export_transfers",
+        "settlement_month",
+        month,
+        json!({ "count": rows.len(), "total": total }),
+    )
+    .await?;
+    Ok((format!("settlement-transfers-{month}.csv"), out))
+}
