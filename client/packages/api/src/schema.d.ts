@@ -383,6 +383,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/otp-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 인증 문자 현황: 최근 1시간 발송·차단(사유별), 24시간 차단 많은 IP(해시 앞자리), 한도 */
+        get: operations["admin_otp_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/products": {
         parameters: {
             query?: never;
@@ -2166,6 +2183,55 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        OtpIpStat: {
+            /** Format: int64 */
+            blocked: number;
+            /** @description IP 해시 앞 8자리 (원문 IP는 저장하지 않음) */
+            ip: string;
+            /** Format: int64 */
+            sent: number;
+        };
+        /** @description 인증 문자 한도 (환경 변수로 바꿀 수 있음). 통신사 NAT로 여러 사람이 한 IP를 쓰는 것을 감안해 넉넉히 잡는다 */
+        OtpLimits: {
+            /**
+             * Format: int64
+             * @description 전체 1분 (`OTP_GLOBAL_PER_MINUTE`)
+             */
+            globalPerMinute: number;
+            /**
+             * Format: int64
+             * @description IP당 10분 (`OTP_IP_PER_10MIN`)
+             */
+            ipPer10min: number;
+            /**
+             * Format: int64
+             * @description IP당 하루(KST) (`OTP_IP_PER_DAY`)
+             */
+            ipPerDay: number;
+            /**
+             * Format: int64
+             * @description IP당 1시간 안 서로 다른 번호 (`OTP_IP_PHONES_PER_HOUR`)
+             */
+            ipPhonesPerHour: number;
+        };
+        OtpOverview: {
+            blockedByReason: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int64
+             * @description 최근 1시간 차단 (사유별: ip_burst · ip_phones · ip_daily · global)
+             */
+            blockedLastHour: number;
+            limits: components["schemas"]["OtpLimits"];
+            /**
+             * Format: int64
+             * @description 최근 1시간 발송
+             */
+            sentLastHour: number;
+            /** @description 최근 24시간 차단이 많은 IP 상위 10 */
+            topIps: components["schemas"]["OtpIpStat"][];
+        };
         OtpRequest: {
             phone: string;
             /** @description purchase | order_lookup | refund | member_phone */
@@ -3570,6 +3636,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_otp_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtpOverview"];
                 };
             };
         };

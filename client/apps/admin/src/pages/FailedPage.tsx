@@ -1,8 +1,9 @@
 import { useSearchParams } from "react-router-dom";
 import { errorMessage, NOTIFICATION_STATUS_LABELS, useAdminNotifications } from "@yeogi/api";
 import { NotificationTable } from "./Notifications";
+import { OtpPanel } from "./OtpPanel";
 
-/** 발송 목록 (F-802): 기본은 실패. 쿠폰 상세에서 다시 보낸다 */
+/** 발송 목록 (F-802): 기본은 실패. 쿠폰 상세에서 다시 보낸다. 위에 인증 문자 남용 현황 */
 export function FailedPage() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "failed";
@@ -10,6 +11,7 @@ export function FailedPage() {
   return (
     <>
       <h1>발송</h1>
+      <OtpPanel />
       <div className="toolbar">
         <select value={status} onChange={(e) => setParams({ status: e.target.value })} aria-label="발송 상태">
           {Object.entries(NOTIFICATION_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

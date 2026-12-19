@@ -863,6 +863,16 @@ pub struct NotificationParams {
     pub status: Option<String>,
 }
 
+/// 인증 문자 현황: 최근 1시간 발송·차단(사유별), 24시간 차단 많은 IP(해시 앞자리), 한도
+#[utoipa::path(operation_id = "admin_otp_overview", get, path = "/api/admin/v1/otp-overview", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = infra::process::auth::OtpOverview)))]
+pub async fn otp_overview(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<infra::process::auth::OtpOverview>, ApiError> {
+    Ok(Json(infra::process::auth::otp_overview(&s.ctx, &a).await?))
+}
+
 /// 발송 목록 — 기본은 발송 실패 (F-802)
 #[utoipa::path(operation_id = "admin_notifications", get, path = "/api/admin/v1/notifications", tag = "admin", security(("bearer" = [])),
     params(NotificationParams), responses((status = 200, body = Vec<NotificationView>)))]
@@ -1089,6 +1099,7 @@ pub fn routes() -> axum::Router<AppState> {
             get(vendor_refund_preview).post(vendor_refund_all),
         )
         .route("/notifications", get(notifications))
+        .route("/otp-overview", get(otp_overview))
         .route("/banned-words", get(banned_word_list).post(banned_word_add))
         .route("/banned-words/check", post(banned_word_check))
         .route(

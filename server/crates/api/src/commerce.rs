@@ -37,6 +37,7 @@ pub struct OtpResponse {
     responses((status = 200, body = OtpResponse), (status = 400, body = crate::error::Problem), (status = 429, body = crate::error::Problem)))]
 pub async fn send_otp(
     State(s): State<AppState>,
+    ip: crate::client_ip::ClientIp,
     Json(req): Json<OtpRequest>,
 ) -> Result<Json<OtpResponse>, ApiError> {
     let phone = domain::phone::Phone::parse(&req.phone)
@@ -44,7 +45,7 @@ pub async fn send_otp(
     let purpose = auth::Purpose::parse(&req.purpose).ok_or_else(|| {
         ApiError::BadRequest("INVALID_PURPOSE", "purpose 값을 확인해 주세요".into())
     })?;
-    let sent = auth::send_otp(&s.ctx, &phone, purpose).await?;
+    let sent = auth::send_otp_from(&s.ctx, &phone, purpose, ip.0).await?;
     Ok(Json(OtpResponse {
         verification_id: sent.verification_id,
         expires_in: auth::OTP_TTL_SECS,

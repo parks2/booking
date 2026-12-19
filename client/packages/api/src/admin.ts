@@ -906,3 +906,22 @@ export function useAdminBanks() {
   const { api } = useAdmin();
   return useQuery({ queryKey: ["admin", "banks"], staleTime: Infinity, queryFn: () => unwrap(api.GET("/api/v1/banks")) });
 }
+
+export type OtpOverview = S["OtpOverview"];
+
+export const OTP_BLOCK_REASON_LABELS: Record<string, string> = {
+  ip_burst: "IP 10분 건수",
+  ip_phones: "IP 여러 번호",
+  ip_daily: "IP 하루 건수",
+  global: "전체 분당 한도",
+};
+
+/** 인증 문자 현황 (1분마다 새로고침) */
+export function useOtpOverview() {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: ["admin", "otp-overview"],
+    refetchInterval: 60_000,
+    queryFn: () => unwrap(api.GET("/api/admin/v1/otp-overview")),
+  });
+}

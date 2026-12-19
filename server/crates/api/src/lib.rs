@@ -3,6 +3,7 @@ pub mod admin;
 pub mod auth;
 pub mod booking;
 pub mod catalog;
+pub mod client_ip;
 pub mod commerce;
 pub mod coupon;
 pub mod error;
@@ -29,6 +30,8 @@ pub struct AppState {
     pub pool: PgPool,
     pub ctx: infra::Ctx,
     pub jwt: auth::Jwt,
+    /// 믿는 프록시 수 (`X-Forwarded-For`, [`client_ip`])
+    pub trusted_proxy_hops: usize,
 }
 
 impl AppState {
@@ -37,7 +40,13 @@ impl AppState {
             pool: ctx.pool.clone(),
             ctx,
             jwt,
+            trusted_proxy_hops: 0,
         }
+    }
+
+    pub fn with_trusted_proxy_hops(mut self, hops: usize) -> Self {
+        self.trusted_proxy_hops = hops;
+        self
     }
 }
 

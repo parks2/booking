@@ -38,6 +38,8 @@ pub struct Settings {
     pub payment_window_minutes: i64,
     /// 항공 제휴처 검색 주소 (BR-95)
     pub flight_affiliate_url: String,
+    /// 인증 문자 남용 방지 한도
+    pub otp_limits: auth::OtpLimits,
 }
 
 impl Default for Settings {
@@ -47,6 +49,7 @@ impl Default for Settings {
             shop_base_url: "http://localhost:5173".into(),
             payment_window_minutes: 30,
             flight_affiliate_url: "https://flights.example.com/search".into(),
+            otp_limits: auth::OtpLimits::default(),
         }
     }
 }
@@ -60,6 +63,7 @@ impl Settings {
             payment_window_minutes: d.payment_window_minutes,
             flight_affiliate_url: std::env::var("FLIGHT_AFFILIATE_URL")
                 .unwrap_or(d.flight_affiliate_url),
+            otp_limits: auth::OtpLimits::from_env(),
         }
     }
 }

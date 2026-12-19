@@ -46,7 +46,7 @@
 
 | 메서드 | 경로 | 인증 | 설명 |
 |---|---|---|---|
-| POST | `/auth/otp` | – | OTP 발송 `{ phone, purpose }` (BR-10, BR-11) |
+| POST | `/auth/otp` | – | OTP 발송 `{ phone, purpose }` (BR-10, BR-11). 429 `OTP_TOO_SOON`·`OTP_DAILY_LIMIT`(번호), `OTP_IP_LIMIT`(IP), `OTP_BUSY`(전체) |
 | POST | `/auth/otp/verify` | – | `{ verificationId, code }` → `{ guestToken, expiresIn }` (BR-12). 회원이 호출하면 `users.phone_verified_at`을 기록한다 |
 | GET | `/auth/kakao/start` | – | 카카오 로그인 리다이렉트 |
 | GET | `/auth/kakao/callback` | – | `{ accessToken }` 반환, refresh 토큰은 쿠키로 설정 |
@@ -207,6 +207,7 @@
 | 발송 | `GET /notifications?status=failed`, `POST /notifications/{id}/retry`, `GET/PUT /message-templates` |
 | 비동기 | `GET /outbox?status=dead`, `POST /outbox/{id}/retry` |
 | 대사·재무 | `GET /reconciliation?date=`, `GET /ledger?orderNo=`, `GET /reports/liability?month=`, `GET /payments?status=confirming` (장기 건), `POST /payments/{orderNo}/recover` |
+| 인증 문자 | `GET /otp-overview`(최근 1시간 발송·차단 사유별, 24시간 차단 많은 IP 해시 앞자리, 한도) |
 | 환불 | `GET /refunds?status=&kind=&overdue=`, `POST /refunds/{id}/approve`(벤더 상태 재조회), `POST /refunds/{id}/verify-holder`, `POST /refunds/{id}/reveal-account`(지급 담당, 사유·감사 로그), `GET /refunds/{id}`(처리 기록 포함), `POST /refunds/{id}/paid`(10만원↑ 승인자와 다른 운영자만), `POST /refunds/{id}/reject`, `POST /refunds/{id}/resolve`(needs_review 판단), `GET /merchants?q=`(사용 가능 쿠폰 수), `GET /merchants/{id}/refund-all`(미리보기·지난 묶음 진행), `POST /merchants/{id}/refund-all` `{reason, expectedCount}`(운영·재무, 사용 불가 일괄 환불 BR-43a — 장수가 바뀌었으면 409 `COUNT_CHANGED`, 대상 없으면 409 `NOTHING_TO_REFUND`), `GET /vendors`, `GET /vendors/{id}/refund-all`, `POST /vendors/{id}/refund-all` `{reason, expectedCount, skipVendorCancel}`(벤더 도산 일괄 환불, PIN 취소 생략은 재무만), 목록 `?batch=` 필터 |
 | 설정 | `GET /settings/expiry-notice`(설정·최근 7일 실적·지금 보낼 대상 수·마지막 실행), `PUT /settings/expiry-notice`(운영, 감사 로그 `settings.expiry_notice`), `POST /settings/expiry-notice/run`(운영, 지금 실행) — 만료 통지 전체·받는 분·구매자·회차(30·7·1일 전) 켜고 끄기 (BR-50) |
 | 상품 등록·상세 (F-813) | `GET /products?status=&vendor=&deliveryMode=&q=`, `GET /vendors/{code}/catalog?q=` (가져올 벤더 상품 찾기), `POST /products` (`{from:"vendor", vendorCode, goodsCode}` 또는 `{from:"direct", merchantId}` → 초안), `PUT /products/{id}/basic`, `PUT /products/{id}/detail` (갤러리·상세 블록·사용 방법·유의사항·고시), `POST /products/{id}/images` (업로드, 규격 검사), `GET /products/{id}/preview-url` (쇼핑몰 모바일 미리보기, 10분 토큰), `POST /products/{id}/detail-reviewed`, `PUT /products/{id}/delivery` (`deliveryMode`, `mmsTemplateId`, `mmsDisplayName`, `mmsUsagePlace` — 판매 중이면 테스트 발송 ID 필수), `POST /products/{id}/test-send` (현재 또는 바꿀 설정으로), `POST /products/{id}/status` (`on_sale`이 안 되면 `422 PRODUCT_NOT_READY` + 빠진 항목 목록), `GET /products/{id}/history`, `POST /vendors/{code}/sync`, `GET/POST/PUT /curations`, `GET/POST /categories` |

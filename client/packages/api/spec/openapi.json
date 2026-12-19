@@ -1362,6 +1362,32 @@
         ]
       }
     },
+    "/api/admin/v1/otp-overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "인증 문자 현황: 최근 1시간 발송·차단(사유별), 24시간 차단 많은 IP(해시 앞자리), 한도",
+        "operationId": "admin_otp_overview",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtpOverview"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/products": {
       "get": {
         "tags": [
@@ -6934,6 +6960,102 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "OtpIpStat": {
+        "type": "object",
+        "required": [
+          "ip",
+          "sent",
+          "blocked"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ip": {
+            "type": "string",
+            "description": "IP 해시 앞 8자리 (원문 IP는 저장하지 않음)"
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OtpLimits": {
+        "type": "object",
+        "description": "인증 문자 한도 (환경 변수로 바꿀 수 있음). 통신사 NAT로 여러 사람이 한 IP를 쓰는 것을 감안해 넉넉히 잡는다",
+        "required": [
+          "ipPer10min",
+          "ipPhonesPerHour",
+          "ipPerDay",
+          "globalPerMinute"
+        ],
+        "properties": {
+          "globalPerMinute": {
+            "type": "integer",
+            "format": "int64",
+            "description": "전체 1분 (`OTP_GLOBAL_PER_MINUTE`)"
+          },
+          "ipPer10min": {
+            "type": "integer",
+            "format": "int64",
+            "description": "IP당 10분 (`OTP_IP_PER_10MIN`)"
+          },
+          "ipPerDay": {
+            "type": "integer",
+            "format": "int64",
+            "description": "IP당 하루(KST) (`OTP_IP_PER_DAY`)"
+          },
+          "ipPhonesPerHour": {
+            "type": "integer",
+            "format": "int64",
+            "description": "IP당 1시간 안 서로 다른 번호 (`OTP_IP_PHONES_PER_HOUR`)"
+          }
+        }
+      },
+      "OtpOverview": {
+        "type": "object",
+        "required": [
+          "limits",
+          "sentLastHour",
+          "blockedLastHour",
+          "blockedByReason",
+          "topIps"
+        ],
+        "properties": {
+          "blockedByReason": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "blockedLastHour": {
+            "type": "integer",
+            "format": "int64",
+            "description": "최근 1시간 차단 (사유별: ip_burst · ip_phones · ip_daily · global)"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/OtpLimits"
+          },
+          "sentLastHour": {
+            "type": "integer",
+            "format": "int64",
+            "description": "최근 1시간 발송"
+          },
+          "topIps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtpIpStat"
+            },
+            "description": "최근 24시간 차단이 많은 IP 상위 10"
           }
         }
       },

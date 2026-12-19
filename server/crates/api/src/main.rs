@@ -61,14 +61,24 @@ async fn main() -> anyhow::Result<()> {
     if args.first().map(String::as_str) == Some("admin") {
         return admin_command(&ctx, &args[1..]).await;
     }
-    let app = router(AppState::new(ctx, Jwt::from_env()?), &config);
+    let hops: usize = std::env::var("TRUSTED_PROXY_HOPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let app = router(
+        AppState::new(ctx, Jwt::from_env()?).with_trusted_proxy_hops(hops),
+        &config,
+    );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "api listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
     Ok(())
 }
 
