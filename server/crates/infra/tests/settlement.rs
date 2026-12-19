@@ -311,6 +311,15 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
         code(st::transfers_csv(&t.ctx, &ops, &month).await.unwrap_err()),
         "FORBIDDEN"
     );
+    // 확정 뒤 가맹점 계좌를 바꿔도 이체 목록은 확정 때 계좌 그대로
+    st::set_settle_account(&t.ctx, &fin1, id(SURF_SCHOOL), &acct("220-9876-5432"))
+        .await
+        .unwrap();
+    let (_, csv) = st::transfers_csv(&t.ctx, &fin2, &month).await.unwrap();
+    assert!(
+        csv.contains("11012345678") && !csv.contains("22098765432"),
+        "{csv}"
+    );
 
     // 지급 완료: 확정한 사람은 못 한다
     assert_eq!(

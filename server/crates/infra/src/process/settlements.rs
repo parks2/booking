@@ -510,18 +510,19 @@ pub async fn generate(
 pub async fn confirm(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<SettlementDetail> {
     admin.require(FINANCE)?;
     let mut tx = ctx.pool.begin().await?;
-    let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT s.status, m.settle_bank_code, m.settle_account_masked FROM merchant_settlements s
-         JOIN merchants m ON m.id = s.merchant_id WHERE s.id = $1 FOR UPDATE OF s",
+    // 가맹점 행도 잠가 확정하는 동안 계좌가 바뀌지 않게
+    let row: Option<(String, Option<String>, Option<String>, Option<Vec<u8>>, Option<String>)> = sqlx::query_as(
+        "SELECT s.status, m.settle_bank_code, m.settle_account_masked, m.settle_bank_enc, m.settle_holder
+         FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id WHERE s.id = $1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (status, code, masked) = row.ok_or_else(not_found)?;
+    let (status, code, masked, enc, holder) = row.ok_or_else(not_found)?;
     if status != "draft" {
         return Err(state_error("작성 중인 정산만 확정할 수 있어요"));
     }
-    let (Some(code), Some(masked)) = (code, masked) else {
+    let (Some(code), Some(masked), Some(enc), Some(holder)) = (code, masked, enc, holder) else {
         return Err(ProcessError::rule(
             409,
             "NO_SETTLE_ACCOUNT",
@@ -529,13 +530,16 @@ pub async fn confirm(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<Settleme
         ));
     };
     sqlx::query(
-        "UPDATE merchant_settlements SET status = 'confirmed', confirmed_by = $2, confirmed_at = now(), bank_code = $3, account_masked = $4
+        "UPDATE merchant_settlements SET status = 'confirmed', confirmed_by = $2, confirmed_at = now(), bank_code = $3, account_masked = $4,
+                account_enc = $5, account_holder = $6
          WHERE id = $1",
     )
     .bind(id)
     .bind(admin.id)
     .bind(&code)
     .bind(&masked)
+    .bind(&enc)
+    .bind(&holder)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -682,12 +686,12 @@ pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(Strin
     Ok((name, out))
 }
 
-/// 이체 목록 CSV (재무): 그 달의 확정된 정산과 계좌 원문. 내려받을 때마다 감사 로그
+/// 이체 목록 CSV (재무): 그 달의 확정된 정산과 **확정 때 남긴** 계좌 원문. 내려받을 때마다 감사 로그
 pub async fn transfers_csv(ctx: &Ctx, admin: &AdminUser, month: &str) -> PResult<(String, String)> {
     admin.require(FINANCE)?;
     let (start, _) = parse_month(month)?;
     let rows: Vec<(Uuid, String, String, Option<String>, Option<Vec<u8>>, Option<String>, i64)> = sqlx::query_as(
-        "SELECT s.id, m.name, m.business_no, m.settle_bank_code, m.settle_bank_enc, m.settle_holder, s.payout_amount
+        "SELECT s.id, m.name, m.business_no, s.bank_code, s.account_enc, s.account_holder, s.payout_amount
          FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id
          WHERE s.period_start = $1 AND s.status = 'confirmed' ORDER BY m.name",
     )

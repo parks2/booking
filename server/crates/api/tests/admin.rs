@@ -158,6 +158,12 @@ async fn login_totp_lockout_and_token_scopes(pool: PgPool) {
         "ops@example.com"
     );
 
+    // 같은 인증 코드는 한 번만 (비밀번호가 맞아도 다시 쓰면 거절)
+    assert_eq!(
+        login(n.password.clone(), good.clone()).await.1["code"],
+        "LOGIN_FAILED"
+    );
+
     // 운영자 토큰으로 쇼핑몰 API, 쇼핑몰 토큰으로 어드민 API는 안 된다
     assert_eq!(
         t.call("GET", "/api/v1/me/orders", Some(&token), None, "")
@@ -179,8 +185,8 @@ async fn login_totp_lockout_and_token_scopes(pool: PgPool) {
         401
     );
 
-    // 5번 틀리면 15분 잠금 (맞는 값도 거절)
-    for _ in 0..5 {
+    // 5번 틀리면 15분 잠금 (맞는 값도 거절). 위의 다시 쓴 코드가 1번째 실패
+    for _ in 0..4 {
         assert_eq!(login("wrong".into(), good.clone()).await.0, 401);
     }
     assert_eq!(

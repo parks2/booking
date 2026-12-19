@@ -126,10 +126,21 @@ pub fn totp(secret: &[u8], unix: i64) -> String {
     format!("{:06}", bin % 1_000_000)
 }
 
-/// 앞뒤 한 칸(±30초)까지 허용
-fn totp_matches(secret: &[u8], code: &str, now: i64) -> bool {
+/// 앞뒤 한 칸(±30초)까지 허용. 맞으면 그 코드의 시간 칸(30초 단위 번호)
+fn totp_step(secret: &[u8], code: &str, now: i64) -> Option<i64> {
     let code = code.trim();
-    code.len() == 6 && (-1..=1).any(|d| totp(secret, now + d * TOTP_STEP) == code)
+    if code.len() != 6 {
+        return None;
+    }
+    (-1..=1)
+        .map(|d| now + d * TOTP_STEP)
+        .find(|t| totp(secret, *t) == code)
+        .map(|t| t / TOTP_STEP)
+}
+
+#[cfg(test)]
+fn totp_matches(secret: &[u8], code: &str, now: i64) -> bool {
+    totp_step(secret, code, now).is_some()
 }
 
 pub struct NewAdmin {
@@ -244,9 +255,22 @@ pub async fn login(ctx: &Ctx, email: &str, password: &str, otp: &str) -> PResult
         .crypto
         .decrypt(&secret_enc)
         .map_err(|e| ProcessError::Other(e.into()))?;
-    let ok = active
-        && verify_password(password, &hash)
-        && totp_matches(&secret, otp, chrono::Utc::now().timestamp());
+    let step = (active && verify_password(password, &hash))
+        .then(|| totp_step(&secret, otp, chrono::Utc::now().timestamp()))
+        .flatten();
+    // 이미 쓴 코드(같거나 이전 시간 칸)는 다시 받지 않는다. 조건부 UPDATE라 동시에 보내도 한 번만 통과
+    let ok = match step {
+        Some(step) => sqlx::query(
+            "UPDATE admin_users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2)",
+        )
+        .bind(id)
+        .bind(step)
+        .execute(&ctx.pool)
+        .await?
+        .rows_affected()
+            == 1,
+        None => false,
+    };
     if !ok {
         audit(
             ctx,

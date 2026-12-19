@@ -8,6 +8,9 @@
 //! | `ACCOUNT_VERIFY_PROVIDER` | `mock`(기본). 예금주 조회 업체 계약 후 추가 (BR-42) |
 //! | 쿠폰 벤더 | `vendors.code`별 등록. 계약 전에는 `mock`만 |
 //! | 공급사 | `suppliers.code`별 등록. 계약 전에는 `mock_stay`, `mock_car`만 |
+//!
+//! 결제·발송·예금주 확인이 mock이면 `APP_ENV=local`이거나 `ALLOW_MOCK_INTEGRATIONS=true`일 때만 시작한다.
+//! mock 결제는 모든 승인·취소를 통과시키므로, 설정을 빠뜨린 운영 배포가 돈 없이 쿠폰을 내주지 않게 막는다.
 use crate::bank::{AccountVerifier, MockAccountVerifier};
 use crate::messaging::{Messenger, MockMessenger, Solapi};
 use crate::payment::{MockPayments, PaymentGateway, TossPayments};
@@ -46,7 +49,28 @@ impl Integrations {
         Self::builder().build()
     }
 
+    /// mock으로 정해진 돈·개인정보 관련 연동 (변수가 없으면 mock)
+    fn mock_providers(get: impl Fn(&str) -> Option<String>) -> Vec<&'static str> {
+        [
+            "PAYMENT_PROVIDER",
+            "MESSAGING_PROVIDER",
+            "ACCOUNT_VERIFY_PROVIDER",
+        ]
+        .into_iter()
+        .filter(|k| get(k).as_deref().unwrap_or("mock") == "mock")
+        .collect()
+    }
+
     pub fn from_env() -> Result<Self, ConfigError> {
+        let mocks = Self::mock_providers(|k| std::env::var(k).ok());
+        let local = std::env::var("APP_ENV").as_deref() == Ok("local");
+        let allowed = std::env::var("ALLOW_MOCK_INTEGRATIONS").as_deref() == Ok("true");
+        if !mocks.is_empty() && !local && !allowed {
+            return Err(ConfigError(format!(
+                "{}가 mock이에요. 운영에서는 실제 업체를 설정하고, 내부 테스트 서버라면 ALLOW_MOCK_INTEGRATIONS=true로 시작해 주세요",
+                mocks.join(", ")
+            )));
+        }
         let mut b = Self::builder();
         match std::env::var("PAYMENT_PROVIDER")
             .as_deref()
@@ -211,5 +235,29 @@ impl IntegrationsBuilder {
             vendors: self.vendors,
             suppliers: self.suppliers,
         }
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::Integrations;
+
+    #[test]
+    fn mock_providers_default_to_mock() {
+        let none = Integrations::mock_providers(|_| None);
+        assert_eq!(
+            none,
+            [
+                "PAYMENT_PROVIDER",
+                "MESSAGING_PROVIDER",
+                "ACCOUNT_VERIFY_PROVIDER"
+            ]
+        );
+        let real = Integrations::mock_providers(|k| match k {
+            "PAYMENT_PROVIDER" => Some("toss".into()),
+            "MESSAGING_PROVIDER" => Some("solapi".into()),
+            _ => None,
+        });
+        assert_eq!(real, ["ACCOUNT_VERIFY_PROVIDER"]);
     }
 }
