@@ -331,11 +331,14 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
     .unwrap();
     assert_eq!(ledger, -surf.payout_amount);
 
-    // 확정·지급된 가맹점은 다시 만들어도 그대로. 늦게 사용 확인된 쿠폰은 들어가지 않는다
+    // 확정·지급된 가맹점은 다시 만들어도 그대로. 늦게 사용 확인된 쿠폰은 그 달에 들어가지 않고 다음 정산으로 이월
     let late = buy(&t, SURF).await;
     use_at(&t, late, kst(start + Duration::days(20), 9)).await;
     let g = st::generate(&t.ctx, &fin1, &month, now).await.unwrap();
-    assert_eq!((g.created, g.regenerated, g.locked), (0, 1, 1));
+    assert_eq!(
+        (g.created, g.regenerated, g.locked, g.carried_over),
+        (0, 1, 1, 0)
+    );
     let (in_items,): (i64,) =
         sqlx::query_as("SELECT count(*) FROM merchant_settlement_items WHERE coupon_id = $1")
             .bind(late)
@@ -390,4 +393,50 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
     ] {
         assert!(audits.contains(&a.to_string()), "{a} 없음: {audits:?}");
     }
+
+    // 이월: 이번 달이 끝난 뒤 이번 달 정산을 만들면, 늦게 확인된 지난달 서핑 쿠폰(지난달 정산 확정)이 들어간다.
+    // 카약은 지난달 정산이 아직 작성 중이라 이월하지 않고, 지난달을 다시 만들 때 들어간다
+    let k_late = buy(&t, KAYAK).await;
+    use_at(&t, k_late, kst(start + Duration::days(25), 9)).await;
+    let this_start = end + Duration::days(1);
+    let next_start = (this_start + Duration::days(32)).with_day(1).unwrap();
+    let later = kst(next_start, 12);
+    let g2 = st::generate(&t.ctx, &fin1, &this, later).await.unwrap();
+    assert_eq!((g2.created, g2.carried_over), (1, 1), "{g2:?}");
+    let next = &g2.settlements[0];
+    assert_eq!(
+        (next.merchant_id, next.used_count, next.carried_count),
+        (id(SURF_SCHOOL), 2, 1)
+    );
+    let d = st::detail(&t.ctx, &ops, next.id).await.unwrap();
+    let flags: Vec<(Uuid, bool)> = d
+        .items
+        .iter()
+        .map(|i| (i.coupon_id, i.carried_over))
+        .collect();
+    assert_eq!(flags, vec![(late, true), (this_month, false)]);
+    let (_, csv2) = st::items_csv(&t.ctx, &ops, next.id).await.unwrap();
+    assert!(
+        csv2.contains(&format!("이월({month} 사용, 늦게 확인)")),
+        "{csv2}"
+    );
+    assert!(csv2.contains("이월 1건 포함"), "{csv2}");
+    let (k_in,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM merchant_settlement_items WHERE coupon_id = $1")
+            .bind(k_late)
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(k_in, 0);
+    let g3 = st::generate(&t.ctx, &fin1, &month, later).await.unwrap();
+    assert_eq!((g3.regenerated, g3.locked, g3.carried_over), (1, 0, 0));
+    let kayak = g3
+        .settlements
+        .iter()
+        .find(|s| s.merchant_id == id(KAYAK_CLUB))
+        .unwrap();
+    assert_eq!(kayak.used_count, 2);
+    // 다시 만들어도 같은 쿠폰을 두 번 넣지 않는다
+    let g4 = st::generate(&t.ctx, &fin1, &this, later).await.unwrap();
+    assert_eq!((g4.regenerated, g4.carried_over), (1, 1));
 }

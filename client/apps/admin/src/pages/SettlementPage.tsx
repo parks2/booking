@@ -40,7 +40,7 @@ export function SettlementPage() {
       <div className="grid2">
         <section className="stack" aria-label="정산 명세">
           <div className="toolbar" style={{ marginBottom: 0 }}>
-            <h2 style={{ margin: 0 }}>사용 쿠폰 {s.usedCount}장</h2>
+            <h2 style={{ margin: 0 }}>사용 쿠폰 {s.usedCount}장{s.carriedCount > 0 && <span className="small muted"> (이월 {s.carriedCount}장 포함)</span>}</h2>
             <button className="btn" disabled={dl.isPending} onClick={() => dl.mutate(`/api/admin/v1/settlements/${s.id}/export.csv`)}>명세 CSV</button>
           </div>
           {dl.isError && <p className="err" role="alert">{errorMessage(dl.error)}</p>}
@@ -50,7 +50,10 @@ export function SettlementPage() {
               {s.items.map((it) => (
                 <tr key={it.couponId}>
                   <td className="small num">{fmtKst(it.usedAt)}</td>
-                  <td>{it.productName}<br /><span className="small muted mono">{it.couponId.slice(0, 8)}</span></td>
+                  <td>
+                    {it.productName}<br /><span className="small muted mono">{it.couponId.slice(0, 8)}</span>
+                    {it.carriedOver && <span className="badge warn small" style={{ marginLeft: 6 }} title="이전 달에 사용됐지만 그 달 정산 뒤에 확인돼 이번 정산에 넣었어요">이월</span>}
+                  </td>
                   <td className="mono num">{won(it.amount)}</td>
                   <td className="mono num">{won(it.commission)}</td>
                   <td className="mono num">{won(it.payout)}</td>

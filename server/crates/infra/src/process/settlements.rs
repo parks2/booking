@@ -204,6 +204,8 @@ pub struct SettlementSummary {
     pub paid_by: Option<String>,
     pub paid_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// 이월 쿠폰 수 (정산 기간 전에 사용, 늦게 확인)
+    pub carried_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
@@ -216,6 +218,8 @@ pub struct SettlementItem {
     pub amount: i64,
     pub commission: i64,
     pub payout: i64,
+    /// 정산 기간 전에 사용됐는데 그 달 정산이 끝난 뒤 확인돼 이번 정산에 넣은 쿠폰 (이월)
+    pub carried_over: bool,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -238,6 +242,8 @@ pub struct GenerateResult {
     pub locked: i64,
     /// 쿠폰이 없어져 지운 draft
     pub removed: i64,
+    /// 지난달 이전에 사용됐지만 늦게 확인돼 이번 달로 이월한 쿠폰 수
+    pub carried_over: i64,
     pub settlements: Vec<SettlementSummary>,
 }
 
@@ -254,7 +260,9 @@ pub struct SettlementFilter {
 const SELECT: &str = "SELECT s.id, s.merchant_id, m.name AS merchant_name, s.period_start, s.period_end, s.used_count,
         s.gross_amount, s.commission_bps, s.commission, s.payout_amount, s.status,
         NULL::text AS bank_name, s.account_masked, (m.settle_bank_code IS NOT NULL) AS has_settle_account,
-        ca.email::text AS confirmed_by, s.confirmed_at, pa.email::text AS paid_by, s.paid_at, s.created_at, s.bank_code
+        ca.email::text AS confirmed_by, s.confirmed_at, pa.email::text AS paid_by, s.paid_at, s.created_at, s.bank_code,
+        (SELECT count(*) FROM merchant_settlement_items ci
+          WHERE ci.settlement_id = s.id AND ci.used_at < (s.period_start::timestamp AT TIME ZONE 'Asia/Seoul')) AS carried_count
    FROM merchant_settlements s JOIN merchants m ON m.id = s.merchant_id
    LEFT JOIN admin_users ca ON ca.id = s.confirmed_by LEFT JOIN admin_users pa ON pa.id = s.paid_by";
 
@@ -319,8 +327,10 @@ async fn one(ctx: &Ctx, id: Uuid) -> PResult<SettlementSummary> {
 
 async fn items(ctx: &Ctx, id: Uuid) -> PResult<Vec<SettlementItem>> {
     Ok(sqlx::query_as(
-        "SELECT i.coupon_id, oi.product_name, i.used_at, i.amount, i.commission, i.amount - i.commission AS payout
-         FROM merchant_settlement_items i JOIN coupons c ON c.id = i.coupon_id JOIN order_items oi ON oi.id = c.order_item_id
+        "SELECT i.coupon_id, oi.product_name, i.used_at, i.amount, i.commission, i.amount - i.commission AS payout,
+                i.used_at < (s.period_start::timestamp AT TIME ZONE 'Asia/Seoul') AS carried_over
+         FROM merchant_settlement_items i JOIN merchant_settlements s ON s.id = i.settlement_id
+         JOIN coupons c ON c.id = i.coupon_id JOIN order_items oi ON oi.id = c.order_item_id
          WHERE i.settlement_id = $1 ORDER BY i.used_at, i.coupon_id",
     )
     .bind(id)
@@ -355,9 +365,9 @@ pub async fn generate(
     let from = kst_midnight(start);
     let to = kst_midnight(end + Duration::days(1));
     let mut tx = ctx.pool.begin().await?;
-    // 같은 달을 두 사람이 동시에 만들지 않게
+    // 정산 생성은 한 번에 하나만: 이월 쿠폰을 두 달이 동시에 가져가지 않게 (달마다가 아니라 전체 잠금)
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind(format!("settlement:{month}"))
+        .bind("settlement:generate")
         .execute(&mut *tx)
         .await?;
     // 이 달의 draft는 지우고 다시 계산한다 (확정·지급분은 그대로)
@@ -386,13 +396,20 @@ pub async fn generate(
     .await?;
     let locked: std::collections::HashSet<Uuid> = locked.into_iter().map(|r| r.0).collect();
 
-    // 사용 확인된 직접 발행 쿠폰 (아직 다른 정산에 없는 것)
+    // 사용 확인된 직접 발행 쿠폰 (아직 어느 정산에도 없는 것).
+    // 이 달에 사용된 쿠폰과, 이전 달에 사용됐지만 늦게 확인돼 아직 정산되지 않은 쿠폰(이월).
+    // 이월은 그 가맹점의 사용 달 정산이 작성 중이면 하지 않는다: 그 draft를 다시 만들 때 들어간다
     let rows: Vec<(Uuid, Uuid, i64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT c.id, COALESCE(c.used_merchant_id, p.merchant_id), oi.unit_price, c.used_at
+        "SELECT c.id, x.merchant_id, oi.unit_price, c.used_at
          FROM coupons c JOIN products p ON p.id = c.product_id JOIN order_items oi ON oi.id = c.order_item_id
-         WHERE c.source = 'direct' AND c.status = 'used' AND c.used_at >= $1 AND c.used_at < $2
-           AND COALESCE(c.used_merchant_id, p.merchant_id) IS NOT NULL
+         CROSS JOIN LATERAL (SELECT COALESCE(c.used_merchant_id, p.merchant_id) AS merchant_id) x
+         WHERE c.source = 'direct' AND c.status = 'used' AND c.used_at < $2
+           AND x.merchant_id IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM merchant_settlement_items i WHERE i.coupon_id = c.id)
+           AND (c.used_at >= $1 OR NOT EXISTS (
+                 SELECT 1 FROM merchant_settlements d
+                  WHERE d.merchant_id = x.merchant_id AND d.status = 'draft'
+                    AND d.period_start = date_trunc('month', c.used_at AT TIME ZONE 'Asia/Seoul')::date))
          ORDER BY c.used_at, c.id",
     )
     .bind(from)
@@ -409,11 +426,13 @@ pub async fn generate(
     let previous: std::collections::HashSet<Uuid> = drafts.iter().map(|d| d.1).collect();
     let (mut created, mut regenerated, mut locked_n) = (0i64, 0i64, 0i64);
     let mut ids = vec![];
+    let mut carried = 0i64;
     for (merchant_id, coupons) in &by_merchant {
         if locked.contains(merchant_id) {
             locked_n += 1;
             continue;
         }
+        carried += coupons.iter().filter(|c| c.2 < from).count() as i64;
         let (bps,): (i32,) = sqlx::query_as("SELECT commission_bps FROM merchants WHERE id = $1")
             .bind(merchant_id)
             .fetch_one(&mut *tx)
@@ -469,7 +488,7 @@ pub async fn generate(
         "settlement.generate",
         "settlement_month",
         month,
-        json!({ "created": created, "regenerated": regenerated, "locked": locked_n, "removed": removed }),
+        json!({ "created": created, "regenerated": regenerated, "locked": locked_n, "removed": removed, "carriedOver": carried }),
     )
     .await?;
     let mut settlements = vec![];
@@ -482,6 +501,7 @@ pub async fn generate(
         regenerated,
         locked: locked_n,
         removed,
+        carried_over: carried,
         settlements,
     })
 }
@@ -624,6 +644,7 @@ pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(Strin
         "판매가".into(),
         "수수료".into(),
         "지급액".into(),
+        "비고".into(),
     ]);
     for i in &d.items {
         out += &line(&[
@@ -633,6 +654,11 @@ pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(Strin
             i.amount.to_string(),
             i.commission.to_string(),
             i.payout.to_string(),
+            if i.carried_over {
+                format!("이월({} 사용, 늦게 확인)", &kst_str(i.used_at)[..7])
+            } else {
+                String::new()
+            },
         ]);
     }
     out += &line(&[
@@ -642,6 +668,11 @@ pub async fn items_csv(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<(Strin
         s.gross_amount.to_string(),
         s.commission.to_string(),
         s.payout_amount.to_string(),
+        if s.carried_count > 0 {
+            format!("이월 {}건 포함", s.carried_count)
+        } else {
+            String::new()
+        },
     ]);
     let name = format!(
         "settlement-{}-{}.csv",

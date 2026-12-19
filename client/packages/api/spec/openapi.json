@@ -6396,9 +6396,15 @@
           "regenerated",
           "locked",
           "removed",
+          "carriedOver",
           "settlements"
         ],
         "properties": {
+          "carriedOver": {
+            "type": "integer",
+            "format": "int64",
+            "description": "지난달 이전에 사용됐지만 늦게 확인돼 이번 달로 이월한 쿠폰 수"
+          },
           "created": {
             "type": "integer",
             "format": "int64",
@@ -7945,13 +7951,18 @@
           "usedAt",
           "amount",
           "commission",
-          "payout"
+          "payout",
+          "carriedOver"
         ],
         "properties": {
           "amount": {
             "type": "integer",
             "format": "int64",
             "description": "판매가"
+          },
+          "carriedOver": {
+            "type": "boolean",
+            "description": "정산 기간 전에 사용됐는데 그 달 정산이 끝난 뒤 확인돼 이번 정산에 넣은 쿠폰 (이월)"
           },
           "commission": {
             "type": "integer",
@@ -7989,7 +8000,8 @@
           "payoutAmount",
           "status",
           "hasSettleAccount",
-          "createdAt"
+          "createdAt",
+          "carriedCount"
         ],
         "properties": {
           "accountMasked": {
@@ -8004,6 +8016,11 @@
               "null"
             ],
             "description": "확정 때 남긴 계좌 (은행 이름·끝 4자리)"
+          },
+          "carriedCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "이월 쿠폰 수 (정산 기간 전에 사용, 늦게 확인)"
           },
           "commission": {
             "type": "integer",

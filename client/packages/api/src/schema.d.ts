@@ -1972,6 +1972,11 @@ export interface components {
         GenerateResult: {
             /**
              * Format: int64
+             * @description 지난달 이전에 사용됐지만 늦게 확인돼 이번 달로 이월한 쿠폰 수
+             */
+            carriedOver: number;
+            /**
+             * Format: int64
              * @description 새로 만든 draft
              */
             created: number;
@@ -2491,6 +2496,8 @@ export interface components {
              * @description 판매가
              */
             amount: number;
+            /** @description 정산 기간 전에 사용됐는데 그 달 정산이 끝난 뒤 확인돼 이번 정산에 넣은 쿠폰 (이월) */
+            carriedOver: boolean;
             /** Format: int64 */
             commission: number;
             /** Format: uuid */
@@ -2505,6 +2512,11 @@ export interface components {
             accountMasked?: string | null;
             /** @description 확정 때 남긴 계좌 (은행 이름·끝 4자리) */
             bankName?: string | null;
+            /**
+             * Format: int64
+             * @description 이월 쿠폰 수 (정산 기간 전에 사용, 늦게 확인)
+             */
+            carriedCount: number;
             /** Format: int64 */
             commission: number;
             /**

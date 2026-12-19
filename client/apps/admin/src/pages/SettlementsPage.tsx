@@ -23,6 +23,7 @@ const STATUS_BADGE: Record<string, string> = { draft: "", confirmed: " warn", pa
 /**
  * 가맹점 월 정산 (BR-60·61): 끝난 달의 사용 확인된 직접 발행 쿠폰을 가맹점별로 모아 수수료를 떼고 지급한다.
  * 생성(재무) → 확정(재무, 계좌 스냅샷) → 이체 → 지급 완료(확정한 사람 말고 다른 재무 담당).
+ * 그 달 정산이 확정된 뒤에 확인된 쿠폰은 다음에 만드는 정산에 '이월'로 들어가요.
  */
 export function SettlementsPage() {
   const [sp, setSp] = useSearchParams();
@@ -90,6 +91,7 @@ export function SettlementsPage() {
         <p className="ok-msg" role="status">
           {gen.data.month} 정산: 새로 {gen.data.created}곳, 다시 계산 {gen.data.regenerated}곳
           {gen.data.removed > 0 && `, 지움 ${gen.data.removed}곳`}
+          {gen.data.carriedOver > 0 && `, 늦게 확인돼 이월한 쿠폰 ${gen.data.carriedOver}장`}
           {gen.data.locked > 0 && `, 확정·지급돼 그대로 둔 곳 ${gen.data.locked}곳`}
         </p>
       )}
@@ -110,7 +112,7 @@ export function SettlementsPage() {
               <tr key={r.id}>
                 <td><Link to={`/settlements/${r.id}`}><strong>{r.merchantName}</strong></Link></td>
                 <td><span className={`badge${STATUS_BADGE[r.status] ?? ""}`}>{SETTLEMENT_STATUS_LABELS[r.status] ?? r.status}</span></td>
-                <td className="mono">{r.usedCount}장</td>
+                <td className="mono">{r.usedCount}장{r.carriedCount > 0 && <span className="small muted"> (이월 {r.carriedCount})</span>}</td>
                 <td className="mono num">{won(r.grossAmount)}</td>
                 <td className="mono num">{won(r.commission)} <span className="small muted">({r.commissionBps / 100}%)</span></td>
                 <td className="mono"><strong>{won(r.payoutAmount)}</strong></td>
