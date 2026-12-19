@@ -3945,6 +3945,207 @@
         ]
       }
     },
+    "/api/partner/v1/coupons/lookup": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "쿠폰 조회: 이 가맹점의 직접 발행 쿠폰만. 모든 조회를 남기고, 없는 번호를 10분에 30번 넘게 찾으면 429",
+        "operationId": "partner_coupon_lookup",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "쿠폰번호 12자리 (하이픈·공백 무시). 쿠폰 QR·바코드 값도 같은 번호",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponCheck"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "COUPON_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_CODE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LOOKUP_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/coupons/{id}/redeem": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "사용 처리 (직원 PIN). 같은 직원의 10분 안 재요청은 같은 결과",
+        "operationId": "partner_redeem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Redeemed"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_REDEEMABLE · PIN_NOT_SET · MERCHANT_SUSPENDED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "WRONG_PIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "COUPON_PIN_LOCKED · MERCHANT_PIN_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/coupons/{id}/redeem-cancel": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "사용 취소 (BR-46): 사용 처리한 당일, 이 매장, 정산 전",
+        "operationId": "partner_redeem_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponCheck"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CANCEL_NOT_ALLOWED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/partner/v1/me": {
       "get": {
         "tags": [
@@ -4014,6 +4215,112 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/me/pin": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_pin_status",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "직원 PIN 정하기·바꾸기 (BR-45, 90일마다 바꾸기 권장)",
+        "operationId": "partner_set_pin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "WRONG_PASSWORD · WEAK_PIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/redemptions": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_redemptions",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "description": "YYYY-MM-DD (KST, 기본 오늘)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Redemptions"
                 }
               }
             }
@@ -7058,6 +7365,80 @@
           }
         }
       },
+      "CouponCheck": {
+        "type": "object",
+        "description": "조회 결과: 쿠폰 원문 번호는 돌려주지 않는다 (끝 4자리만)",
+        "required": [
+          "couponId",
+          "codeLast4",
+          "productName",
+          "amount",
+          "status",
+          "validUntil",
+          "canRedeem",
+          "canCancel"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "판매가"
+          },
+          "blockedReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canCancel": {
+            "type": "boolean",
+            "description": "이 가맹점이 오늘 사용 처리한 쿠폰이라 취소할 수 있는지 (BR-46)"
+          },
+          "canRedeem": {
+            "type": "boolean",
+            "description": "지금 사용 처리할 수 있는지, 아니면 그 이유"
+          },
+          "codeLast4": {
+            "type": "string"
+          },
+          "couponId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pinLockedUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "이 쿠폰 PIN 입력 잠금 (5번 틀림)"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "active · used · expired · refund_pending · cancelled · refunded"
+          },
+          "usedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "CouponPage": {
         "type": "object",
         "required": [
@@ -10097,6 +10478,41 @@
           }
         ]
       },
+      "PinRequest": {
+        "type": "object",
+        "required": [
+          "pin"
+        ],
+        "properties": {
+          "pin": {
+            "type": "string",
+            "description": "로그인한 직원의 PIN 6자리"
+          }
+        }
+      },
+      "PinStatus": {
+        "type": "object",
+        "required": [
+          "pinSet",
+          "changeRecommended"
+        ],
+        "properties": {
+          "changeRecommended": {
+            "type": "boolean",
+            "description": "90일이 지나 바꾸기를 권하는지"
+          },
+          "pinRotatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "pinSet": {
+            "type": "boolean"
+          }
+        }
+      },
       "PolicyRuleView": {
         "type": "object",
         "description": "취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불",
@@ -10628,6 +11044,108 @@
           }
         }
       },
+      "Redeemed": {
+        "type": "object",
+        "required": [
+          "couponId",
+          "productName",
+          "amount",
+          "usedAt",
+          "usedByName",
+          "serverTime"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "couponId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "화면 시계를 맞추는 서버 시각 (캡처 위조 방지 화면용)"
+          },
+          "usedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedByName": {
+            "type": "string"
+          }
+        }
+      },
+      "Redemption": {
+        "type": "object",
+        "required": [
+          "couponId",
+          "productName",
+          "amount",
+          "usedAt",
+          "canCancel"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "canCancel": {
+            "type": "boolean",
+            "description": "오늘 사용분이고 정산 전이면 취소 가능"
+          },
+          "couponId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "usedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Redemptions": {
+        "type": "object",
+        "required": [
+          "date",
+          "count",
+          "amount",
+          "items"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Redemption"
+            }
+          }
+        }
+      },
       "RefundAccepted": {
         "type": "object",
         "required": [
@@ -10992,6 +11510,23 @@
           "toMasked": {
             "type": "string",
             "description": "받는 분 번호 (마스킹)"
+          }
+        }
+      },
+      "SetPinRequest": {
+        "type": "object",
+        "required": [
+          "password",
+          "pin"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "본인 확인용 로그인 비밀번호"
+          },
+          "pin": {
+            "type": "string",
+            "description": "숫자 6자리 (같은 숫자 반복·연속 숫자 안 됨)"
           }
         }
       },

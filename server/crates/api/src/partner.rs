@@ -1,5 +1,5 @@
 //! 가맹점 어드민 API `/api/partner/v1` (05-api §3, 08-partner-admin). 운영 어드민과 토큰 종류·세션이 분리돼 있다.
-//! 이번 구간: 로그인·로그아웃·비밀번호 바꾸기, 내 가맹점 정산 보기(대표 계정)
+//! 로그인·로그아웃·비밀번호 바꾸기, 내 가맹점 정산 보기(대표 계정), 쿠폰 조회·사용 처리·당일 취소·사용 내역(직원 PIN)
 use crate::admin::csv_response;
 use crate::auth::Kind;
 use crate::error::ApiError;
@@ -12,6 +12,7 @@ use axum::{
 };
 use infra::process::paging::{Page, PageParams};
 use infra::process::partner_auth::{self as pa, MerchantUser};
+use infra::process::partner_coupons::{self as pc, CouponCheck, PinStatus, Redeemed, Redemptions};
 use infra::process::settlements::{self as st, PartnerSettlement, PartnerSettlementView};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -192,12 +193,134 @@ pub async fn settlement_csv(
     ))
 }
 
+// ── 쿠폰 확인·사용 처리 (BR-45·46) ──
+
+#[utoipa::path(operation_id = "partner_pin_status", get, path = "/api/partner/v1/me/pin", tag = "partner", security(("bearer" = [])),
+    responses((status = 200, body = PinStatus)))]
+pub async fn pin_status(
+    State(s): State<AppState>,
+    session: PartnerSession,
+) -> Result<Json<PinStatus>, ApiError> {
+    Ok(Json(pc::pin_status(&s.ctx, &session.user).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SetPinRequest {
+    /// 본인 확인용 로그인 비밀번호
+    pub password: String,
+    /// 숫자 6자리 (같은 숫자 반복·연속 숫자 안 됨)
+    pub pin: String,
+}
+
+/// 직원 PIN 정하기·바꾸기 (BR-45, 90일마다 바꾸기 권장)
+#[utoipa::path(operation_id = "partner_set_pin", put, path = "/api/partner/v1/me/pin", tag = "partner", security(("bearer" = [])),
+    request_body = SetPinRequest,
+    responses((status = 200, body = PinStatus), (status = 422, body = crate::error::Problem, description = "WRONG_PASSWORD · WEAK_PIN")))]
+pub async fn set_pin(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Json(r): Json<SetPinRequest>,
+) -> Result<Json<PinStatus>, ApiError> {
+    Ok(Json(
+        pc::set_pin(&s.ctx, &session.user, &r.password, &r.pin).await?,
+    ))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct LookupParams {
+    /// 쿠폰번호 12자리 (하이픈·공백 무시). 쿠폰 QR·바코드 값도 같은 번호
+    pub code: String,
+}
+
+/// 쿠폰 조회: 이 가맹점의 직접 발행 쿠폰만. 모든 조회를 남기고, 없는 번호를 10분에 30번 넘게 찾으면 429
+#[utoipa::path(operation_id = "partner_coupon_lookup", get, path = "/api/partner/v1/coupons/lookup", tag = "partner", security(("bearer" = [])),
+    params(LookupParams),
+    responses((status = 200, body = CouponCheck),
+              (status = 404, body = crate::error::Problem, description = "COUPON_NOT_FOUND"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_CODE"),
+              (status = 429, body = crate::error::Problem, description = "LOOKUP_LOCKED")))]
+pub async fn lookup(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    ip: crate::client_ip::ClientIp,
+    Query(q): Query<LookupParams>,
+) -> Result<Json<CouponCheck>, ApiError> {
+    Ok(Json(
+        pc::lookup(&s.ctx, &session.user, &q.code, ip.0).await?,
+    ))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct PinRequest {
+    /// 로그인한 직원의 PIN 6자리
+    pub pin: String,
+}
+
+/// 사용 처리 (직원 PIN). 같은 직원의 10분 안 재요청은 같은 결과
+#[utoipa::path(operation_id = "partner_redeem", post, path = "/api/partner/v1/coupons/{id}/redeem", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = PinRequest,
+    responses((status = 200, body = Redeemed),
+              (status = 409, body = crate::error::Problem, description = "NOT_REDEEMABLE · PIN_NOT_SET · MERCHANT_SUSPENDED"),
+              (status = 422, body = crate::error::Problem, description = "WRONG_PIN"),
+              (status = 429, body = crate::error::Problem, description = "COUPON_PIN_LOCKED · MERCHANT_PIN_LOCKED")))]
+pub async fn redeem(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    ip: crate::client_ip::ClientIp,
+    Path(id): Path<Uuid>,
+    Json(r): Json<PinRequest>,
+) -> Result<Json<Redeemed>, ApiError> {
+    Ok(Json(
+        pc::redeem(&s.ctx, &session.user, id, &r.pin, ip.0).await?,
+    ))
+}
+
+/// 사용 취소 (BR-46): 사용 처리한 당일, 이 매장, 정산 전
+#[utoipa::path(operation_id = "partner_redeem_cancel", post, path = "/api/partner/v1/coupons/{id}/redeem-cancel", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = PinRequest,
+    responses((status = 200, body = CouponCheck), (status = 409, body = crate::error::Problem, description = "CANCEL_NOT_ALLOWED")))]
+pub async fn redeem_cancel(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    ip: crate::client_ip::ClientIp,
+    Path(id): Path<Uuid>,
+    Json(r): Json<PinRequest>,
+) -> Result<Json<CouponCheck>, ApiError> {
+    Ok(Json(
+        pc::cancel_redeem(&s.ctx, &session.user, id, &r.pin, ip.0).await?,
+    ))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RedemptionParams {
+    /// YYYY-MM-DD (KST, 기본 오늘)
+    pub date: Option<chrono::NaiveDate>,
+}
+
+#[utoipa::path(operation_id = "partner_redemptions", get, path = "/api/partner/v1/redemptions", tag = "partner", security(("bearer" = [])),
+    params(RedemptionParams), responses((status = 200, body = Redemptions)))]
+pub async fn redemptions(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Query(q): Query<RedemptionParams>,
+) -> Result<Json<Redemptions>, ApiError> {
+    Ok(Json(pc::redemptions(&s.ctx, &session.user, q.date).await?))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
         .route("/me", get(me))
         .route("/me/password", put(change_password))
+        .route("/me/pin", get(pin_status).put(set_pin))
+        .route("/coupons/lookup", get(lookup))
+        .route("/coupons/{id}/redeem", post(redeem))
+        .route("/coupons/{id}/redeem-cancel", post(redeem_cancel))
+        .route("/redemptions", get(redemptions))
         .route("/settlements", get(settlements))
         .route("/settlements/{id}", get(settlement))
         .route("/settlements/{id}/export.csv", get(settlement_csv))

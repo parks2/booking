@@ -10,7 +10,7 @@ h2 { font-size: 16px; margin: 0 0 10px; }
   display: flex; align-items: center; gap: 16px; padding: 10px 20px; flex-wrap: wrap; }
 .top .brand { display: flex; flex-direction: column; line-height: 1.25; }
 .top nav { display: flex; gap: 4px; }
-.top nav a { color: var(--color-ink); padding: 8px 12px; border-radius: 8px; font-weight: 600; }
+.top nav a { color: var(--color-ink); padding: 8px 12px; border-radius: 8px; font-weight: 600; white-space: nowrap; flex: none; }
 .top nav a.active { background: var(--color-primary-soft); color: var(--color-primary-ink); }
 .top .who { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--color-ink-muted); }
 .main { max-width: 860px; margin: 0 auto; padding: 24px 20px 60px; }
@@ -57,3 +57,15 @@ dl.kv dd { margin: 0; }
   .main { padding: 18px 14px 48px; }
   dl.kv { grid-template-columns: 80px 1fr; }
 }
+.big-btn { height: 52px; font-size: 17px; }
+input.pin { letter-spacing: .5em; font-size: 20px; text-align: center; }
+.panel-inner { border: 1px dashed var(--color-line-strong); border-radius: 10px; padding: 12px; }
+.scanner video { width: 100%; max-height: 50vh; border-radius: 10px; background: #000; object-fit: cover; }
+.done { align-items: center; text-align: center; background: var(--color-primary-soft); border: 2px solid var(--color-primary); border-radius: 16px; padding: 28px 18px; overflow: hidden; }
+.done .clock { font-size: 40px; font-weight: 800; margin: 0; color: var(--color-primary-ink); }
+.pulse { width: 64px; height: 64px; border-radius: 50%; background: var(--color-primary); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { transform: scale(.85); opacity: .7; } 50% { transform: scale(1.1); opacity: 1; } }
+.marquee { width: 100%; overflow: hidden; white-space: nowrap; color: var(--color-primary-ink); font-weight: 700; }
+.marquee span { display: inline-block; padding-left: 100%; animation: marquee 6s linear infinite; }
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation-duration: 3s; } .marquee span { animation-duration: 18s; } }

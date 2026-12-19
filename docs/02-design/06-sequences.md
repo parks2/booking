@@ -205,11 +205,11 @@ sequenceDiagram
     M->>A: POST /g/{token}/staff-redeem {pin}
     A->>DB: 쿠폰 잠금·가맹점 잠금 확인 → 그 가맹점 직원들의 PIN 중 일치 검증 (실패 시 카운트 증가)
   else 가맹점 앱에서 처리 (권장)
-    M->>A: GET /partner/v1/coupons/lookup?qr= → POST …/redeem
-    A->>DB: merchant_access_logs 기록
+    M->>A: GET /partner/v1/coupons/lookup?code= (QR 스캔 또는 입력) → POST …/redeem {pin}
+    A->>DB: merchant_access_logs 기록 → 처리한 직원 본인의 PIN 검증 (쿠폰·가맹점 두 단위 실패 횟수)
   end
   A->>DB: UPDATE coupons SET status='used', used_at, used_merchant_id WHERE id=? AND status='active'
-  A->>DB: coupon_events(redeemed), ledger(merchant_payable)
+  A->>DB: coupon_events(active→used, actor=merchant). 정산은 사용 확인된 쿠폰으로 월 정산 때 만든다(BR-60)
   A-->>M: 사용 완료 (이미 사용된 쿠폰이면 409와 사용 시각 표시)
   Note over R: 사용 완료 화면에 실시간 시계·애니메이션 (캡처 위조 방지)
 ```

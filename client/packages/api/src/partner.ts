@@ -119,3 +119,62 @@ export function usePartnerDownload() {
     },
   });
 }
+
+// ── 쿠폰 확인·사용 처리 (BR-45·46) ──
+
+export type CouponCheck = S["CouponCheck"];
+export type Redeemed = S["Redeemed"];
+export type PinStatus = S["PinStatus"];
+export type Redemptions = S["Redemptions"];
+
+export function usePinStatus() {
+  const { api } = usePartner();
+  return useQuery({ queryKey: ["partner", "pin"], queryFn: () => unwrap(api.GET("/api/partner/v1/me/pin")) });
+}
+
+export function useSetPin() {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { password: string; pin: string }) => unwrap(api.PUT("/api/partner/v1/me/pin", { body })),
+    onSuccess: (d) => qc.setQueryData(["partner", "pin"], d),
+  });
+}
+
+/** 쿠폰번호(QR·바코드 값도 같음)로 조회 */
+export function useCouponLookup() {
+  const { api } = usePartner();
+  return useMutation({
+    mutationFn: (code: string) => unwrap(api.GET("/api/partner/v1/coupons/lookup", { params: { query: { code } } })),
+  });
+}
+
+export function useRedeem() {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: { id: string; pin: string }) =>
+      unwrap(api.POST("/api/partner/v1/coupons/{id}/redeem", { params: { path: { id: a.id } }, body: { pin: a.pin } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "redemptions"] }),
+  });
+}
+
+export function useRedeemCancel() {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: { id: string; pin: string }) =>
+      unwrap(api.POST("/api/partner/v1/coupons/{id}/redeem-cancel", { params: { path: { id: a.id } }, body: { pin: a.pin } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "redemptions"] }),
+  });
+}
+
+/** 하루(KST) 사용 내역. date 비우면 오늘 */
+export function useRedemptions(date = "") {
+  const { api } = usePartner();
+  return useQuery({
+    queryKey: ["partner", "redemptions", date],
+    queryFn: () => unwrap(api.GET("/api/partner/v1/redemptions", { params: { query: { date: date || undefined } } })),
+    placeholderData: keepPreviousData,
+  });
+}

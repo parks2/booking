@@ -1,15 +1,16 @@
 import { Link } from "react-router-dom";
-import { PARTNER_SETTLEMENT_STATUS, usePartnerMe, useMySettlements, won } from "@yeogi/api";
+import { PARTNER_SETTLEMENT_STATUS, useMySettlements, usePartnerMe, useRedemptions, won } from "@yeogi/api";
 
-/** 홈: 대표는 최근 정산 한눈에. 쿠폰 확인·예약 화면은 다음 구간 */
+/** 홈: 쿠폰 확인 바로 가기, 오늘 사용 처리, 대표는 최근 정산 */
 export function HomePage() {
   const me = usePartnerMe();
   const owner = me.data?.role === "owner";
   return (
     <div className="stack">
       <h1>안녕하세요, {me.data?.name}님</h1>
-      {owner ? <LatestSettlement /> : <p className="panel muted">정산은 대표 계정에서 볼 수 있어요.</p>}
-      <p className="small muted">쿠폰 확인·예약 관리 화면은 준비 중이에요.</p>
+      <Link to="/coupons" className="btn primary big-btn" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>쿠폰 확인</Link>
+      <TodayRedemptions />
+      {owner ? <LatestSettlement /> : <p className="panel muted small">정산은 대표 계정에서 볼 수 있어요.</p>}
     </div>
   );
 }
@@ -32,6 +33,19 @@ function LatestSettlement() {
         </Link>
       )}
       <Link to="/settlements" className="small">정산 전체 보기 →</Link>
+    </section>
+  );
+}
+
+function TodayRedemptions() {
+  const q = useRedemptions("");
+  return (
+    <section className="panel" aria-label="오늘 사용 처리">
+      <Link to="/redemptions" className="card-link">
+        <span>오늘 사용 처리</span>
+        <strong className="big num">{q.data ? `${q.data.count}건` : "…"}</strong>
+        <span className="small muted">{q.data ? won(q.data.amount) : ""}</span>
+      </Link>
     </section>
   );
 }

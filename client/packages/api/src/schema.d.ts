@@ -1146,6 +1146,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/partner/v1/coupons/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 쿠폰 조회: 이 가맹점의 직접 발행 쿠폰만. 모든 조회를 남기고, 없는 번호를 10분에 30번 넘게 찾으면 429 */
+        get: operations["partner_coupon_lookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/coupons/{id}/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 사용 처리 (직원 PIN). 같은 직원의 10분 안 재요청은 같은 결과 */
+        post: operations["partner_redeem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/coupons/{id}/redeem-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 사용 취소 (BR-46): 사용 처리한 당일, 이 매장, 정산 전 */
+        post: operations["partner_redeem_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/partner/v1/me": {
         parameters: {
             query?: never;
@@ -1172,6 +1223,39 @@ export interface paths {
         get?: never;
         /** 비밀번호 바꾸기 (임시 비밀번호도). 지금 기기만 남기고 다른 세션은 끊는다 */
         put: operations["partner_change_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/me/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_pin_status"];
+        /** 직원 PIN 정하기·바꾸기 (BR-45, 90일마다 바꾸기 권장) */
+        put: operations["partner_set_pin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/redemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_redemptions"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2145,6 +2229,35 @@ export interface components {
             enabled: boolean;
             /** @description extend · withdraw · refund … */
             type: string;
+        };
+        /** @description 조회 결과: 쿠폰 원문 번호는 돌려주지 않는다 (끝 4자리만) */
+        CouponCheck: {
+            /**
+             * Format: int64
+             * @description 판매가
+             */
+            amount: number;
+            blockedReason?: string | null;
+            /** @description 이 가맹점이 오늘 사용 처리한 쿠폰이라 취소할 수 있는지 (BR-46) */
+            canCancel: boolean;
+            /** @description 지금 사용 처리할 수 있는지, 아니면 그 이유 */
+            canRedeem: boolean;
+            codeLast4: string;
+            /** Format: uuid */
+            couponId: string;
+            /**
+             * Format: date-time
+             * @description 이 쿠폰 PIN 입력 잠금 (5번 틀림)
+             */
+            pinLockedUntil?: string | null;
+            productName: string;
+            /** @description active · used · expired · refund_pending · cancelled · refunded */
+            status: string;
+            /** Format: date-time */
+            usedAt?: string | null;
+            usedByName?: string | null;
+            /** Format: date */
+            validUntil: string;
         };
         CouponPage: {
             actions: components["schemas"]["CouponAction"][];
@@ -3176,6 +3289,17 @@ export interface components {
         PartnerSettlementView: components["schemas"]["PartnerSettlement"] & {
             items: components["schemas"]["SettlementItem"][];
         };
+        PinRequest: {
+            /** @description 로그인한 직원의 PIN 6자리 */
+            pin: string;
+        };
+        PinStatus: {
+            /** @description 90일이 지나 바꾸기를 권하는지 */
+            changeRecommended: boolean;
+            /** Format: date-time */
+            pinRotatedAt?: string | null;
+            pinSet: boolean;
+        };
         /** @description 취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불 */
         PolicyRuleView: {
             /** Format: int32 */
@@ -3344,6 +3468,42 @@ export interface components {
             delivery: string;
             recipientMasked: string;
         };
+        Redeemed: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            couponId: string;
+            productName: string;
+            /**
+             * Format: date-time
+             * @description 화면 시계를 맞추는 서버 시각 (캡처 위조 방지 화면용)
+             */
+            serverTime: string;
+            /** Format: date-time */
+            usedAt: string;
+            usedByName: string;
+        };
+        Redemption: {
+            /** Format: int64 */
+            amount: number;
+            /** @description 오늘 사용분이고 정산 전이면 취소 가능 */
+            canCancel: boolean;
+            /** Format: uuid */
+            couponId: string;
+            productName: string;
+            /** Format: date-time */
+            usedAt: string;
+            usedByName?: string | null;
+        };
+        Redemptions: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            count: number;
+            /** Format: date */
+            date: string;
+            items: components["schemas"]["Redemption"][];
+        };
         RefundAccepted: {
             /** Format: date */
             expectedPaidBy: string;
@@ -3468,6 +3628,12 @@ export interface components {
             resendRemaining: components["schemas"]["ResendRemaining"];
             /** @description 받는 분 번호 (마스킹) */
             toMasked: string;
+        };
+        SetPinRequest: {
+            /** @description 본인 확인용 로그인 비밀번호 */
+            password: string;
+            /** @description 숫자 6자리 (같은 숫자 반복·연속 숫자 안 됨) */
+            pin: string;
         };
         SettleAccountInput: {
             account: string;
@@ -6137,6 +6303,141 @@ export interface operations {
             };
         };
     };
+    partner_coupon_lookup: {
+        parameters: {
+            query: {
+                /** @description 쿠폰번호 12자리 (하이픈·공백 무시). 쿠폰 QR·바코드 값도 같은 번호 */
+                code: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponCheck"];
+                };
+            };
+            /** @description COUPON_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_CODE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description LOOKUP_LOCKED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_redeem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Redeemed"];
+                };
+            };
+            /** @description NOT_REDEEMABLE · PIN_NOT_SET · MERCHANT_SUSPENDED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description WRONG_PIN */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description COUPON_PIN_LOCKED · MERCHANT_PIN_LOCKED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_redeem_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponCheck"];
+                };
+            };
+            /** @description CANCEL_NOT_ALLOWED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     partner_me: {
         parameters: {
             query?: never;
@@ -6192,6 +6493,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_pin_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinStatus"];
+                };
+            };
+        };
+    };
+    partner_set_pin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPinRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinStatus"];
+                };
+            };
+            /** @description WRONG_PASSWORD · WEAK_PIN */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_redemptions: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM-DD (KST, 기본 오늘) */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Redemptions"];
                 };
             };
         };

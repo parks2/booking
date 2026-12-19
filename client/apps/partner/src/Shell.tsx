@@ -22,7 +22,10 @@ export function Shell() {
         {!u.mustChangePassword && (
           <nav aria-label="가맹점 메뉴">
             <NavLink to="/" end>홈</NavLink>
+            <NavLink to="/coupons">쿠폰 확인</NavLink>
+            <NavLink to="/redemptions">사용 내역</NavLink>
             {u.role === "owner" && <NavLink to="/settlements">정산</NavLink>}
+            <NavLink to="/pin">PIN</NavLink>
             <NavLink to="/password">비밀번호</NavLink>
           </nav>
         )}

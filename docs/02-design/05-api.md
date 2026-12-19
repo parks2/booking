@@ -191,11 +191,12 @@
 | POST | `/auth/logout?all=` | 이 기기만 또는 모든 기기 ✅ |
 | GET | `/me` | 계정·가맹점 이름·역할(owner 대표 · staff 직원)·`mustChangePassword` ✅ |
 | PUT | `/me/password` | `{ currentPassword, newPassword }` — 10자 이상·문자와 숫자·아이디 넣지 않기(422 `WEAK_PASSWORD`), 지금 비밀번호 틀림 422 `WRONG_PASSWORD`. 다른 기기 세션은 끊긴다. 임시 비밀번호인 동안 다른 API는 403 `PASSWORD_CHANGE_REQUIRED` ✅ |
-| PUT | `/me/pin` | 직원별 확인 PIN 변경(BR-45) |
-| GET | `/coupons/lookup?code=` 또는 `?qr=` | 쿠폰번호나 쿠폰 QR로 조회. 이 가맹점 상품만 보이고, 다른 가맹점 상품이면 404. 모든 조회를 `merchant_access_logs`에 남긴다 |
-| POST | `/coupons/{id}/redeem` | 사용 처리(Idem). 상태가 `active`일 때만 가능 |
-| POST | `/coupons/{id}/redeem-cancel` | 당일 취소(BR-46) |
-| GET | `/redemptions?date=` | 사용 내역 |
+| GET | `/me/pin` | 내 직원 PIN 상태 `{ pinSet, pinRotatedAt, changeRecommended }`(90일이 지나면 바꾸기 권함) ✅ |
+| PUT | `/me/pin` | `{ password, pin }` — 직원별 확인 PIN 정하기·바꾸기(BR-45). 로그인 비밀번호로 본인 확인(422 `WRONG_PASSWORD`), 6자리·같은 숫자 반복·연속 숫자 거절(422 `WEAK_PIN`). 바꾸면 틀린 횟수가 지워진다 ✅ |
+| GET | `/coupons/lookup?code=` | 쿠폰번호(하이픈·공백 무시, 앱은 쿠폰 QR을 스캔해 같은 번호로 조회)로 조회 → 상품·금액·상태·유효기간·끝 4자리·`canRedeem`/`blockedReason`·사용 시각과 처리 직원·`canCancel`·`pinLockedUntil`. 이 가맹점의 직접 발행 쿠폰만 보이고 다른 가맹점·벤더 쿠폰은 404 `COUPON_NOT_FOUND`, 검사 숫자가 틀리면 422 `INVALID_CODE`, 없는 번호 조회가 10분에 30번이면 429 `LOOKUP_LOCKED`. 모든 조회를 `merchant_access_logs`에 남긴다 ✅ |
+| POST | `/coupons/{id}/redeem` | `{ pin }` 직원 PIN 확인 후 사용 처리(`active`만, 409 `NOT_REDEEMABLE`). PIN 틀림 422 `WRONG_PIN`(남은 횟수 안내), 같은 쿠폰 5번이면 10분·같은 가맹점 20번이면 30분 잠금 429 `COUPON_PIN_LOCKED`·`MERCHANT_PIN_LOCKED`, PIN 없음 409 `PIN_NOT_SET`, 정지 가맹점 409 `MERCHANT_SUSPENDED`. 같은 직원이 10분 안에 다시 보내면 같은 결과(재시도 안전). 응답의 `serverTime`으로 완료 화면 시계를 맞춘다 ✅ |
+| POST | `/coupons/{id}/redeem-cancel` | `{ pin }` 당일 취소(BR-46): 이 매장이 사용 처리한 쿠폰을 같은 날(KST)·정산에 들어가기 전에만, 아니면 409 `CANCEL_NOT_ALLOWED`. 쿠폰은 다시 `active` ✅ |
+| GET | `/redemptions?date=` | 그날(KST, 기본 오늘) 이 가맹점 사용 처리 목록·건수·금액, 건별 `canCancel` ✅ |
 | GET | `/settlements?year=&page=&size=` | 내 가맹점 정산(대표만 — 직원은 403 `FORBIDDEN`). 확정·지급분만, 최근 달부터. 운영자 이메일 같은 내부 정보는 빼고 지급 계좌는 은행·끝 4자리 ✅ |
 | GET | `/settlements/{id}`, `/settlements/{id}/export.csv` | 정산 상세(쿠폰·예약 명세)와 명세 CSV. 다른 가맹점·작성 중인 정산은 404 ✅ |
 
