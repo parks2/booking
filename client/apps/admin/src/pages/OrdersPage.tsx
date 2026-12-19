@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { errorMessage, ORDER_STATUS_LABELS, useAdminOrders, won } from "@yeogi/api";
+import { Pager, pageOf } from "../Pager";
 
 /** 주문 조회 (F-801): 주문번호·휴대폰 번호(구매자·받는 분)·구매자 이름 */
 export function OrdersPage() {
@@ -8,7 +9,7 @@ export function OrdersPage() {
   const q = params.get("q") ?? "";
   const status = params.get("status") ?? "";
   const [draft, setDraft] = useState(q);
-  const list = useAdminOrders(q, status);
+  const list = useAdminOrders(q, status, pageOf(params));
   return (
     <>
       <h1>주문</h1>
@@ -25,13 +26,13 @@ export function OrdersPage() {
         <p className="muted">불러오는 중…</p>
       ) : list.isError ? (
         <p className="err">{errorMessage(list.error)}</p>
-      ) : list.data.length === 0 ? (
+      ) : list.data.items.length === 0 ? (
         <p className="muted panel">찾는 주문이 없어요.</p>
       ) : (
         <table aria-label="주문 목록">
           <thead><tr><th>주문번호</th><th>상품</th><th>구매자</th><th>종류</th><th>금액</th><th>상태</th><th>주문 시각</th></tr></thead>
           <tbody>
-            {list.data.map((o) => (
+            {list.data.items.map((o) => (
               <tr key={o.orderNo}>
                 <td><Link to={`/orders/${o.orderNo}`}><strong>{o.orderNo}</strong></Link></td>
                 <td>{o.itemName}{o.couponCount > 1 && <span className="muted small"> · 쿠폰 {o.couponCount}장</span>}</td>
@@ -45,6 +46,7 @@ export function OrdersPage() {
           </tbody>
         </table>
       )}
+      <Pager data={list.data} onPage={(p) => setParams({ q, status, page: String(p) })} />
     </>
   );
 }

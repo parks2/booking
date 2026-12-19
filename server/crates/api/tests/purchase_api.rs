@@ -615,9 +615,16 @@ async fn admin_order_coupon_lookup_and_resend(pool: PgPool) {
         )
         .await;
         assert_eq!(st, 200, "{list}");
-        assert_eq!(list.as_array().unwrap().len(), 1, "{q}");
-        assert_eq!(list[0]["buyerName"], "김*지");
-        assert_eq!(list[0]["buyerPhoneMasked"], "010-****-2222");
+        assert_eq!(
+            (
+                list["total"].as_i64(),
+                list["items"].as_array().unwrap().len()
+            ),
+            (Some(1), 1),
+            "{q}"
+        );
+        assert_eq!(list["items"][0]["buyerName"], "김*지");
+        assert_eq!(list["items"][0]["buyerPhoneMasked"], "010-****-2222");
     }
     let (_, d) = call(
         &t,
@@ -781,7 +788,7 @@ async fn admin_order_coupon_lookup_and_resend(pool: PgPool) {
         None,
     )
     .await;
-    assert_eq!((st, failed.as_array().unwrap().len()), (200, 0));
+    assert_eq!((st, failed["items"].as_array().unwrap().len()), (200, 0));
 
     // 사용한 쿠폰은 다시 보낼 수 없다
     sqlx::query("UPDATE coupons SET status = 'used', used_at = now() WHERE id = $1::uuid")
@@ -1207,6 +1214,7 @@ async fn after_expiry_bank_refund(pool: PgPool) {
     )
     .await;
     assert_eq!(st, 200, "{list}");
+    let list = &list["items"];
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["dualControl"], true);
     assert_eq!(list[0]["bankName"], "카카오뱅크");

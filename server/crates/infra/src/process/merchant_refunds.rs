@@ -11,6 +11,7 @@
 //!   생략하면 벤더 쪽 사용 여부를 확인하지 못하므로 감사 로그에 남긴다
 use super::admin_auth::{audit, AdminUser, Role};
 use super::admin_orders::check_reason;
+use super::paging::{counted, Counted, Page, PageParams};
 use super::{Ctx, PResult, ProcessError};
 use crate::outbox;
 use chrono::{DateTime, Utc};
@@ -163,17 +164,26 @@ const VENDOR_SUMMARY: &str = "SELECT v.id, v.code, v.name, v.active,
           WHERE p.vendor_id = v.id AND c.status = 'active') AS active_coupons
    FROM vendors v";
 
-/// 가맹점 목록 (이름·사업자번호 검색)
-pub async fn list(ctx: &Ctx, admin: &AdminUser, q: Option<&str>) -> PResult<Vec<MerchantSummary>> {
+/// 가맹점 목록 (이름·사업자번호 검색), 쪽 나눔
+pub async fn list(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    q: Option<&str>,
+    page: &PageParams,
+) -> PResult<Page<MerchantSummary>> {
     admin.require(READERS)?;
     let q = q.map(str::trim).filter(|s| !s.is_empty());
-    Ok(sqlx::query_as(&format!(
-        "{SUMMARY} WHERE ($1::text IS NULL OR m.name ILIKE '%' || $1 || '%' OR m.business_no LIKE '%' || $1 || '%')
-         ORDER BY m.status = 'active' DESC, m.name LIMIT 200"
+    let rows: Vec<Counted<MerchantSummary>> = sqlx::query_as(&format!(
+        "{} WHERE ($1::text IS NULL OR m.name ILIKE '%' || $1 || '%' OR m.business_no LIKE '%' || $1 || '%')
+         ORDER BY m.status = 'active' DESC, m.name, m.id LIMIT $2 OFFSET $3",
+        counted(SUMMARY, "FROM merchants m")
     ))
     .bind(q)
+    .bind(page.size())
+    .bind(page.offset())
     .fetch_all(&ctx.pool)
-    .await?)
+    .await?;
+    Ok(page.wrap(rows, |r| r))
 }
 
 /// 벤더 목록

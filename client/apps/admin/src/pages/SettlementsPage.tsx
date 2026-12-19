@@ -8,6 +8,7 @@ import {
   useSettlements,
   won,
 } from "@yeogi/api";
+import { Pager, pageOf } from "../Pager";
 import { useCan } from "../Shell";
 
 /** 한국 시간 기준 지난달 YYYY-MM (정산은 끝난 달만 만들 수 있어요) */
@@ -30,7 +31,7 @@ export function SettlementsPage() {
   const month = sp.get("month") ?? lastMonthKst();
   const status = sp.get("status") ?? "";
   const canFinance = useCan("finance");
-  const list = useSettlements(month, status);
+  const list = useSettlements(month, status, pageOf(sp));
   const gen = useGenerateSettlements();
   const dl = useAdminDownload();
   const [confirmGen, setConfirmGen] = useState(false);
@@ -38,12 +39,13 @@ export function SettlementsPage() {
     const n = new URLSearchParams(sp);
     if (v) n.set(k, v);
     else n.delete(k);
+    if (k !== "page") n.delete("page"); // 조건이 바뀌면 첫 쪽부터
     setSp(n, { replace: true });
-    gen.reset();
+    if (k !== "page") gen.reset();
   };
-  const rows = list.data ?? [];
-  const sum = (k: "grossAmount" | "commission" | "payoutAmount") => rows.reduce((a, r) => a + r[k], 0);
-  const confirmed = rows.filter((r) => r.status === "confirmed").length;
+  const rows = list.data?.items ?? [];
+  // 합계는 쪽과 상관없이 조건 전체 (서버 계산)
+  const confirmed = list.data?.confirmedCount ?? 0;
   return (
     <>
       <h1>정산</h1>
@@ -124,13 +126,14 @@ export function SettlementsPage() {
           </tbody>
           <tfoot>
             <tr>
-              <th>합계 {rows.length}곳</th><th /><th className="mono">{rows.reduce((a, r) => a + r.usedCount, 0)}장</th>
-              <th className="mono">{won(sum("grossAmount"))}</th><th className="mono">{won(sum("commission"))}</th>
-              <th className="mono">{won(sum("payoutAmount"))}</th><th />
+              <th>합계 {list.data.total}곳</th><th /><th className="mono">{list.data.usedCount}장</th>
+              <th className="mono">{won(list.data.grossAmount)}</th><th className="mono">{won(list.data.commission)}</th>
+              <th className="mono">{won(list.data.payoutAmount)}</th><th />
             </tr>
           </tfoot>
         </table>
       )}
+      <Pager data={list.data} onPage={(p) => set("page", String(p))} />
     </>
   );
 }

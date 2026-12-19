@@ -16,7 +16,7 @@
 | 멱등성 | 상태를 바꾸는 주요 요청에는 `Idempotency-Key: <uuid>` 헤더가 필수다(BR-05). 키는 **요청한 사람(principal) 단위**로 구분한다(R-12). 같은 사람이 같은 키로 다시 요청하면 처음 응답을 그대로 돌려준다. 처리 중인 키는 409, 60초 넘게 처리 중이면 잠금을 회수한다 |
 | 비동기 작업 | 외부 연동이 끝나야 결과가 정해지는 요청(철회, 연장, 환불)은 `202 Accepted`와 `{ status, pollUrl }`을 돌려준다(R-13) |
 | 오류 | RFC 9457 `application/problem+json` 형식. `{ "type", "title", "status", "code", "detail" }` |
-| 목록 | 커서 방식 페이지네이션 `?cursor=&limit=`, 응답은 `{ items, nextCursor }` |
+| 목록 | 고객 API는 커서 방식 `?cursor=&limit=`, 응답은 `{ items, nextCursor }`. 어드민 목록은 쪽 번호 `?page=&size=`(기본 50, 100까지), 응답은 `{ items, page, size, total }` |
 | 요청 제한 | OTP·재발송·직원 확인은 IP와 대상 기준으로 제한한다. 초과하면 429를 돌려준다 |
 
 ### 주요 오류 코드

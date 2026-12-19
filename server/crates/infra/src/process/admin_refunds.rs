@@ -5,6 +5,7 @@
 //! - 거절: 쿠폰을 원래 상태로 되돌리고 계좌를 지운다. needs_review는 다시 시도·벤더 취소 확인·거절로 판단
 use super::admin_auth::{audit, AdminUser, Role};
 use super::admin_orders::{check_reason, mask_name};
+use super::paging::{counted, Counted, Page, PageParams};
 use super::{bank_refunds, notifications, Ctx, PResult, ProcessError};
 use crate::outbox;
 use chrono::{DateTime, Utc};
@@ -164,7 +165,13 @@ pub struct RefundFilter {
     pub batch: Option<Uuid>,
 }
 
-pub async fn list(ctx: &Ctx, admin: &AdminUser, f: &RefundFilter) -> PResult<Vec<RefundSummary>> {
+/// 환불 목록: 기한 가까운 순, 쪽 나눔
+pub async fn list(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    f: &RefundFilter,
+    page: &PageParams,
+) -> PResult<Page<RefundSummary>> {
     admin.require(READERS)?;
     let status = f.status.as_deref().unwrap_or("open");
     let statuses: Vec<String> = match status {
@@ -172,22 +179,30 @@ pub async fn list(ctx: &Ctx, admin: &AdminUser, f: &RefundFilter) -> PResult<Vec
         "all" => vec![],
         s => vec![s.to_string()],
     };
-    let rows: Vec<Row> = sqlx::query_as(&format!(
-        "{SELECT} WHERE (cardinality($1::text[]) = 0 OR r.status = ANY($1)) AND ($2::text IS NULL OR r.kind = $2)
+    let now = Utc::now();
+    // 기한 경보(`is_overdue`)와 같은 조건: 진행 중이고 기한이 다음 영업일 안
+    let overdue_by = f
+        .overdue
+        .unwrap_or(false)
+        .then(|| domain::coupon::add_business_days(now, 1));
+    let open: Vec<String> = OPEN.iter().map(|s| s.to_string()).collect();
+    let rows: Vec<Counted<Row>> = sqlx::query_as(&format!(
+        "{} WHERE (cardinality($1::text[]) = 0 OR r.status = ANY($1)) AND ($2::text IS NULL OR r.kind = $2)
            AND ($3::uuid IS NULL OR r.batch_id = $3)
-         ORDER BY r.due_at ASC NULLS LAST, r.created_at DESC, r.id LIMIT 300"
+           AND ($4::timestamptz IS NULL OR (r.due_at <= $4 AND r.status = ANY($5)))
+         ORDER BY r.due_at ASC NULLS LAST, r.created_at DESC, r.id LIMIT $6 OFFSET $7",
+        counted(SELECT, "FROM refunds r")
     ))
     .bind(&statuses)
     .bind(f.kind.as_deref().filter(|k| !k.is_empty()))
     .bind(f.batch)
+    .bind(overdue_by)
+    .bind(&open)
+    .bind(page.size())
+    .bind(page.offset())
     .fetch_all(&ctx.pool)
     .await?;
-    let now = Utc::now();
-    Ok(rows
-        .into_iter()
-        .map(|r| summary(r, now))
-        .filter(|s| !f.overdue.unwrap_or(false) || s.overdue)
-        .collect())
+    Ok(page.wrap(rows, |r| summary(r, now)))
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]

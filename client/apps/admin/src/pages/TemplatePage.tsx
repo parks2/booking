@@ -65,7 +65,7 @@ export function TemplatePage() {
   const testSend = useTestSendMmsTemplate(id);
   const publish = usePublishMmsTemplate(id);
   const republish = useRepublishMmsTemplate(id);
-  const mmsProducts = useAdminProducts("", "mms_image");
+  const mmsProducts = useAdminProducts("", "mms_image", 1, 100);
   const canEdit = useCan("ops");
   const isSuper = useCan();
 
@@ -197,7 +197,7 @@ export function TemplatePage() {
             상품 값으로 보기
             <select value={productId} onChange={(e) => setProductId(e.target.value)}>
               <option value="">샘플 값</option>
-              {mmsProducts.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {mmsProducts.data?.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
           {preview.isError ? (

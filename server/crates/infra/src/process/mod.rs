@@ -19,6 +19,7 @@ pub mod mine;
 pub mod mms_templates;
 pub mod notifications;
 pub mod orders;
+pub mod paging;
 pub mod payments;
 pub mod product_delivery;
 pub mod product_detail;

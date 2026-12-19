@@ -184,7 +184,10 @@ async fn br43a_merchant_refund_all(pool: PgPool) {
     );
     assert_eq!(p.merchant.status, "active");
     assert!(p.batches.is_empty());
-    let list = mr::list(&t.ctx, &cs, Some("서핑")).await.unwrap();
+    let list = mr::list(&t.ctx, &cs, Some("서핑"), &Default::default())
+        .await
+        .unwrap()
+        .items;
     assert_eq!((list.len(), list[0].active_coupons), (1, 3));
 
     // 권한·사유·장수 확인
@@ -311,9 +314,11 @@ async fn br43a_merchant_refund_all(pool: PgPool) {
             batch: Some(b.id),
             ..Default::default()
         },
+        &Default::default(),
     )
     .await
-    .unwrap();
+    .unwrap()
+    .items;
     assert_eq!(rows.len(), 3);
     assert!(rows
         .iter()

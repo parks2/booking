@@ -6,6 +6,7 @@ use infra::crypto::Crypto;
 use infra::process::admin_auth::{create_admin, AdminUser, Role};
 use infra::process::auth::{self, Purpose as OtpPurpose};
 use infra::process::orders::{self, CouponItemInput, CreateOrder};
+use infra::process::paging::PageParams;
 use infra::process::settlements::{self as st, SettleAccountInput, SettlementFilter};
 use infra::process::{jobs, payments, ProcessError, Settings};
 use infra::Ctx;
@@ -372,17 +373,36 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
     assert_eq!(in_items, 0);
 
     // 목록·명세 CSV
-    let all = st::list(
+    let month_filter = SettlementFilter {
+        month: Some(month.clone()),
+        ..Default::default()
+    };
+    let all = st::list(&t.ctx, &ops, &month_filter, &Default::default())
+        .await
+        .unwrap();
+    assert_eq!((all.items.len(), all.total), (2, 2));
+    // 한 쪽에 1건씩 나눠도 합계는 조건 전체
+    let one = st::list(
         &t.ctx,
         &ops,
-        &SettlementFilter {
-            month: Some(month.clone()),
-            ..Default::default()
+        &month_filter,
+        &PageParams {
+            page: Some(2),
+            size: Some(1),
         },
     )
     .await
     .unwrap();
-    assert_eq!(all.len(), 2);
+    assert_eq!((one.items.len(), one.total, one.page), (1, 2, 2));
+    assert_eq!(
+        (one.gross_amount, one.commission, one.payout_amount),
+        (
+            all.items.iter().map(|s| s.gross_amount).sum::<i64>(),
+            all.items.iter().map(|s| s.commission).sum::<i64>(),
+            all.items.iter().map(|s| s.payout_amount).sum::<i64>()
+        )
+    );
+    assert_eq!(one.items[0].id, all.items[1].id);
     let paid = st::list(
         &t.ctx,
         &ops,
@@ -390,10 +410,11 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
             status: Some("paid".into()),
             ..Default::default()
         },
+        &Default::default(),
     )
     .await
     .unwrap();
-    assert_eq!(paid.len(), 1);
+    assert_eq!(paid.items.len(), 1);
     let (name, csv) = st::items_csv(&t.ctx, &ops, surf.id).await.unwrap();
     assert!(name.starts_with(&format!("settlement-{month}")), "{name}");
     assert_eq!(csv.lines().count(), 1 + 1 + 3 + 1, "{csv}");

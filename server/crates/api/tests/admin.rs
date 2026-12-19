@@ -223,6 +223,7 @@ async fn product_images_and_mms_preview(pool: PgPool) {
         )
         .await; // 베이커리
     assert_eq!(s, 200);
+    let list = &list["items"];
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["deliveryMode"], "mms_image");
     assert_eq!(list[0]["mmsTemplateName"], "기본 · 이미지 위");
@@ -1309,8 +1310,8 @@ async fn merchant_refund_routes_and_roles(pool: PgPool) {
         )
         .await;
     assert_eq!(s, 200, "{list}");
-    assert_eq!(list.as_array().unwrap().len(), 1);
-    let id = list[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    let id = list["items"][0]["id"].as_str().unwrap().to_string();
     let uri = format!("/api/admin/v1/merchants/{id}/refund-all");
     let (s, p) = t.call("GET", &uri, Some(&viewer), None, "").await;
     assert_eq!(s, 200, "{p}");
@@ -1390,7 +1391,14 @@ async fn settlement_routes_csv_and_roles(pool: PgPool) {
             "",
         )
         .await;
-    assert_eq!((s, list.as_array().map(|a| a.len())), (200, Some(0)));
+    assert_eq!(
+        (
+            s,
+            list["items"].as_array().map(|a| a.len()),
+            list["payoutAmount"].as_i64()
+        ),
+        (200, Some(0), Some(0))
+    );
     let (s, b) = t
         .json(
             "POST",
@@ -1578,4 +1586,64 @@ async fn admin_logout_all_and_idle_timeout(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(logs, 2);
+}
+
+/// 어드민 목록 쪽 나누기: `page`·`size`(100까지), `total`은 조건 전체
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn admin_lists_are_paged(pool: PgPool) {
+    let t = T::new(pool).await;
+    let viewer = t.admin("viewer@example.com", Role::Viewer).await;
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM products")
+        .fetch_one(&t.st.ctx.pool)
+        .await
+        .unwrap();
+    assert!(n >= 3);
+    let get = |q: &'static str| {
+        let t = &t;
+        let v = viewer.clone();
+        async move {
+            let (s, b) = t
+                .call(
+                    "GET",
+                    &format!("/api/admin/v1/products{q}"),
+                    Some(&v),
+                    None,
+                    "",
+                )
+                .await;
+            assert_eq!(s, 200, "{b}");
+            b
+        }
+    };
+    let p1 = get("?size=2").await;
+    assert_eq!(
+        (
+            p1["page"].as_i64(),
+            p1["size"].as_i64(),
+            p1["total"].as_i64(),
+            p1["items"].as_array().unwrap().len()
+        ),
+        (Some(1), Some(2), Some(n), 2)
+    );
+    let p2 = get("?size=2&page=2").await;
+    assert_ne!(p2["items"][0]["id"], p1["items"][0]["id"]);
+    assert_ne!(p2["items"][0]["id"], p1["items"][1]["id"]);
+    let all = get("?size=500&page=0").await;
+    assert_eq!(
+        (all["size"].as_i64(), all["page"].as_i64()),
+        (Some(100), Some(1))
+    );
+    assert_eq!(all["items"].as_array().unwrap().len() as i64, n.min(100));
+    let past = get("?size=2&page=999").await;
+    assert_eq!(past["items"], json!([]));
+    let (s, _) = t
+        .call(
+            "GET",
+            "/api/admin/v1/products?page=-1",
+            Some(&viewer),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 400, "음수 쪽은 거절");
 }

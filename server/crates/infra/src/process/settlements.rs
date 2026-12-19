@@ -8,6 +8,7 @@
 //! - 지급 완료(재무): **확정한 사람과 다른 사람**만. 원장 merchant_payout(−지급액)을 쿠폰마다 기록
 //! - CSV: 정산 명세(쿠폰별), 이체 목록(확정분, 계좌 원문 — 재무만, 감사 로그)
 use super::admin_auth::{audit, AdminUser, Role};
+use super::paging::PageParams;
 use super::{Ctx, PResult, ProcessError};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use domain::{bank, settlement};
@@ -308,27 +309,81 @@ fn kst_midnight(d: NaiveDate) -> DateTime<Utc> {
     (d.and_hms_opt(0, 0, 0).unwrap() - Duration::hours(9)).and_utc()
 }
 
+/// 정산 목록 한 쪽 + 조건 전체 합계 (화면 위 합계 줄)
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementList {
+    pub items: Vec<SettlementSummary>,
+    pub page: i64,
+    pub size: i64,
+    pub total: i64,
+    /// 사용 쿠폰 수 합계
+    pub used_count: i64,
+    pub gross_amount: i64,
+    pub commission: i64,
+    pub payout_amount: i64,
+    /// 확정(이체 대기) 건수
+    pub confirmed_count: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct ListRow {
+    #[sqlx(flatten)]
+    r: Row,
+    total: i64,
+    sum_used: i64,
+    sum_gross: i64,
+    sum_commission: i64,
+    sum_payout: i64,
+    confirmed_count: i64,
+}
+
+/// 정산 목록: 최근 달·가맹점 이름 순, 쪽 나눔
 pub async fn list(
     ctx: &Ctx,
     admin: &AdminUser,
     f: &SettlementFilter,
-) -> PResult<Vec<SettlementSummary>> {
+    page: &PageParams,
+) -> PResult<SettlementList> {
     admin.require(READERS)?;
     let start = match f.month.as_deref().filter(|m| !m.is_empty()) {
         Some(m) => Some(parse_month(m)?.0),
         None => None,
     };
-    let rows: Vec<Row> = sqlx::query_as(&format!(
-        "{SELECT} WHERE ($1::date IS NULL OR s.period_start = $1) AND ($2::text IS NULL OR s.status = $2)
+    let select = SELECT.replacen(
+        "FROM merchant_settlements s",
+        ", count(*) OVER () AS total, (sum(s.used_count) OVER ())::bigint AS sum_used,
+           (sum(s.gross_amount) OVER ())::bigint AS sum_gross,
+           (sum(s.commission) OVER ())::bigint AS sum_commission, (sum(s.payout_amount) OVER ())::bigint AS sum_payout,
+           count(*) FILTER (WHERE s.status = 'confirmed') OVER () AS confirmed_count
+         FROM merchant_settlements s",
+        1,
+    );
+    let rows: Vec<ListRow> = sqlx::query_as(&format!(
+        "{select} WHERE ($1::date IS NULL OR s.period_start = $1) AND ($2::text IS NULL OR s.status = $2)
            AND ($3::uuid IS NULL OR s.merchant_id = $3)
-         ORDER BY s.period_start DESC, m.name LIMIT 500"
+         ORDER BY s.period_start DESC, m.name, s.id LIMIT $4 OFFSET $5"
     ))
     .bind(start)
     .bind(f.status.as_deref().filter(|s| !s.is_empty()))
     .bind(f.merchant)
+    .bind(page.size())
+    .bind(page.offset())
     .fetch_all(&ctx.pool)
     .await?;
-    Ok(rows.into_iter().map(finish).collect())
+    let head = rows.first();
+    let pick = |g: fn(&ListRow) -> i64| head.map(g).unwrap_or(0);
+    Ok(SettlementList {
+        total: pick(|r| r.total),
+        used_count: pick(|r| r.sum_used),
+        gross_amount: pick(|r| r.sum_gross),
+        commission: pick(|r| r.sum_commission),
+        payout_amount: pick(|r| r.sum_payout),
+        confirmed_count: pick(|r| r.confirmed_count),
+        page: page.page(),
+        size: page.size(),
+        items: rows.into_iter().map(|l| finish(l.r)).collect(),
+    })
 }
 
 async fn one(ctx: &Ctx, id: Uuid) -> PResult<SettlementSummary> {

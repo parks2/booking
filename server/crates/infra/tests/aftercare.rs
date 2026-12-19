@@ -738,9 +738,11 @@ async fn br40_needs_review_resolution(pool: PgPool) {
             overdue: Some(true),
             ..Default::default()
         },
+        &Default::default(),
     )
     .await
-    .unwrap();
+    .unwrap()
+    .items;
     assert_eq!(alerts.len(), 1);
     assert_eq!(alerts[0].status, "needs_review");
     assert!(

@@ -4,6 +4,7 @@
 //! 셀프 재발송 횟수(BR-29)와 따로 센다 — 쿠폰당 하루 3번까지.
 use super::admin_auth::{audit, AdminUser, Role};
 use super::notifications;
+use super::paging::{counted, Counted, Page, PageParams};
 use super::{Ctx, PResult, ProcessError};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
@@ -107,43 +108,52 @@ fn digits(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }
 
-/// 주문 검색: 주문번호(정확히), 휴대폰 번호(구매자·받는 분), 구매자 이름(정확히). 최근 100건
+/// 주문 검색: 주문번호(정확히), 휴대폰 번호(구매자·받는 분), 구매자 이름(정확히). 최근 순, 쪽 나눔
 pub async fn search_orders(
     ctx: &Ctx,
     admin: &AdminUser,
     q: &str,
     status: Option<&str>,
-) -> PResult<Vec<OrderSummary>> {
+    page: &PageParams,
+) -> PResult<Page<OrderSummary>> {
     admin.require(READERS)?;
     let q = q.trim();
     let phone = domain::phone::Phone::parse(q).ok();
-    let rows: Vec<OrderRow> = if q.is_empty() {
+    let select = counted(ORDER_SELECT, "FROM orders o");
+    let (size, offset) = (page.size(), page.offset());
+    let rows: Vec<Counted<OrderRow>> = if q.is_empty() {
         sqlx::query_as(&format!(
-            "{ORDER_SELECT} WHERE ($1::text IS NULL OR o.status = $1) ORDER BY o.created_at DESC LIMIT 100"
+            "{select} WHERE ($1::text IS NULL OR o.status = $1) ORDER BY o.created_at DESC, o.id LIMIT $2 OFFSET $3"
         ))
         .bind(status)
+        .bind(size)
+        .bind(offset)
         .fetch_all(&ctx.pool)
         .await?
     } else if let Some(p) = &phone {
         let h = ctx.crypto.hash(p.as_str());
         sqlx::query_as(&format!(
-            "{ORDER_SELECT} WHERE (o.buyer_phone_hash = $1
+            "{select} WHERE (o.buyer_phone_hash = $1
                 OR EXISTS (SELECT 1 FROM order_recipients r WHERE r.order_id = o.id AND r.phone_hash = $1))
                AND ($2::text IS NULL OR o.status = $2)
-             ORDER BY o.created_at DESC LIMIT 100"
+             ORDER BY o.created_at DESC, o.id LIMIT $3 OFFSET $4"
         ))
         .bind(h)
         .bind(status)
+        .bind(size)
+        .bind(offset)
         .fetch_all(&ctx.pool)
         .await?
     } else {
         sqlx::query_as(&format!(
-            "{ORDER_SELECT} WHERE (o.order_no = upper($1) OR o.buyer_name = $1)
+            "{select} WHERE (o.order_no = upper($1) OR o.buyer_name = $1)
                AND ($2::text IS NULL OR o.status = $2)
-             ORDER BY o.created_at DESC LIMIT 100"
+             ORDER BY o.created_at DESC, o.id LIMIT $3 OFFSET $4"
         ))
         .bind(q)
         .bind(status)
+        .bind(size)
+        .bind(offset)
         .fetch_all(&ctx.pool)
         .await?
     };
@@ -162,11 +172,11 @@ pub async fn search_orders(
             "order.search",
             "order",
             "-",
-            json!({ "by": kind, "results": rows.len() }),
+            json!({ "by": kind, "results": rows.first().map(|r| r.total).unwrap_or(0) }),
         )
         .await?;
     }
-    Ok(rows.iter().map(OrderRow::summary).collect())
+    Ok(page.wrap(rows, |r| r.summary()))
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -643,20 +653,25 @@ pub async fn resend(ctx: &Ctx, admin: &AdminUser, id: Uuid, reason: &str) -> PRe
     })
 }
 
-/// 발송 목록 (F-802 발송 실패 대기열): 기본은 실패만, 최근 200건
+/// 발송 목록 (F-802 발송 실패 대기열): 기본은 실패만, 최근 순, 쪽 나눔
 pub async fn list_notifications(
     ctx: &Ctx,
     admin: &AdminUser,
     status: Option<&str>,
-) -> PResult<Vec<NotificationView>> {
+    page: &PageParams,
+) -> PResult<Page<NotificationView>> {
     admin.require(READERS)?;
     let status = status.unwrap_or("failed");
-    Ok(sqlx::query_as(&format!(
-        "{NOTI_SELECT} WHERE n.status = $1 ORDER BY n.created_at DESC LIMIT 200"
+    let rows: Vec<Counted<NotificationView>> = sqlx::query_as(&format!(
+        "{} WHERE n.status = $1 ORDER BY n.created_at DESC, n.id LIMIT $2 OFFSET $3",
+        counted(NOTI_SELECT, "FROM notifications n")
     ))
     .bind(status)
+    .bind(page.size())
+    .bind(page.offset())
     .fetch_all(&ctx.pool)
-    .await?)
+    .await?;
+    Ok(page.wrap(rows, |r| r))
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]

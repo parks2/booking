@@ -31,11 +31,12 @@ use infra::process::mms_templates::{
     self as tpl, Draft, Preview, ProductMmsPreview, TemplateDetail, TemplateSummary, TestSent,
     VersionInfo,
 };
+use infra::process::paging::{Page, PageParams};
 use infra::process::product_delivery::{self, DeliveryConfig, DeliveryTest};
 use infra::process::product_detail::{self, DetailBlock};
 use infra::process::settlements::{
     self as st, GenerateResult, SettleAccountInput, SettleAccountView, SettlementDetail,
-    SettlementFilter, SettlementSummary,
+    SettlementFilter, SettlementList,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -173,19 +174,21 @@ pub struct ProductListParams {
     pub delivery_mode: Option<String>,
 }
 
-#[utoipa::path(operation_id = "admin_products", get, path = "/api/admin/v1/products", tag = "admin", security(("bearer" = [])), params(ProductListParams),
-    responses((status = 200, body = Vec<AdminProduct>)))]
+#[utoipa::path(operation_id = "admin_products", get, path = "/api/admin/v1/products", tag = "admin", security(("bearer" = [])), params(ProductListParams, PageParams),
+    responses((status = 200, body = Page<AdminProduct>)))]
 pub async fn products(
     State(s): State<AppState>,
     _admin: Admin,
     Query(p): Query<ProductListParams>,
-) -> Result<Json<Vec<AdminProduct>>, ApiError> {
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<AdminProduct>>, ApiError> {
     let blank = |v: Option<String>| v.filter(|x| !x.trim().is_empty());
     Ok(Json(
         admin_products::list(
             &s.ctx,
             blank(p.q).as_deref(),
             blank(p.delivery_mode).as_deref(),
+            &pg,
         )
         .await?,
     ))
@@ -495,18 +498,20 @@ pub struct OrderSearchParams {
 }
 
 #[utoipa::path(operation_id = "admin_orders", get, path = "/api/admin/v1/orders", tag = "admin", security(("bearer" = [])),
-    params(OrderSearchParams), responses((status = 200, body = Vec<OrderSummary>)))]
+    params(OrderSearchParams, PageParams), responses((status = 200, body = Page<OrderSummary>)))]
 pub async fn orders(
     State(s): State<AppState>,
     Admin(a): Admin,
     Query(p): Query<OrderSearchParams>,
-) -> Result<Json<Vec<OrderSummary>>, ApiError> {
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<OrderSummary>>, ApiError> {
     Ok(Json(
         ord::search_orders(
             &s.ctx,
             &a,
             p.q.as_deref().unwrap_or(""),
             p.status.as_deref(),
+            &pg,
         )
         .await?,
     ))
@@ -616,13 +621,14 @@ pub async fn reissue_coupon_link(
 
 /// 환불 목록 — 기본은 진행 중, 청약철회 기한 경보가 위로 (BR-40·42)
 #[utoipa::path(operation_id = "admin_refunds", get, path = "/api/admin/v1/refunds", tag = "admin", security(("bearer" = [])),
-    params(RefundFilter), responses((status = 200, body = Vec<RefundSummary>)))]
+    params(RefundFilter, PageParams), responses((status = 200, body = Page<RefundSummary>)))]
 pub async fn refunds(
     State(s): State<AppState>,
     Admin(a): Admin,
     Query(f): Query<RefundFilter>,
-) -> Result<Json<Vec<RefundSummary>>, ApiError> {
-    Ok(Json(rf::list(&s.ctx, &a, &f).await?))
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<RefundSummary>>, ApiError> {
+    Ok(Json(rf::list(&s.ctx, &a, &f, &pg).await?))
 }
 
 #[utoipa::path(operation_id = "admin_refund", get, path = "/api/admin/v1/refunds/{id}", tag = "admin", security(("bearer" = [])),
@@ -727,13 +733,14 @@ pub struct MerchantQuery {
 
 /// 가맹점 목록 (사용 가능 쿠폰 수 포함)
 #[utoipa::path(operation_id = "admin_merchants", get, path = "/api/admin/v1/merchants", tag = "admin", security(("bearer" = [])),
-    params(MerchantQuery), responses((status = 200, body = Vec<MerchantSummary>)))]
+    params(MerchantQuery, PageParams), responses((status = 200, body = Page<MerchantSummary>)))]
 pub async fn merchants(
     State(s): State<AppState>,
     Admin(a): Admin,
     Query(q): Query<MerchantQuery>,
-) -> Result<Json<Vec<MerchantSummary>>, ApiError> {
-    Ok(Json(mr::list(&s.ctx, &a, q.q.as_deref()).await?))
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<MerchantSummary>>, ApiError> {
+    Ok(Json(mr::list(&s.ctx, &a, q.q.as_deref(), &pg).await?))
 }
 
 /// 사용 불가 일괄 환불 미리보기: 상품별 대상·금액, 지난 묶음 진행 상황 (BR-43a)
@@ -847,13 +854,14 @@ pub async fn set_merchant_settle_account(
 
 /// 정산 목록 (월·상태·가맹점)
 #[utoipa::path(operation_id = "admin_settlements", get, path = "/api/admin/v1/settlements", tag = "admin", security(("bearer" = [])),
-    params(SettlementFilter), responses((status = 200, body = Vec<SettlementSummary>)))]
+    params(SettlementFilter, PageParams), responses((status = 200, body = SettlementList)))]
 pub async fn settlements(
     State(s): State<AppState>,
     Admin(a): Admin,
     Query(f): Query<SettlementFilter>,
-) -> Result<Json<Vec<SettlementSummary>>, ApiError> {
-    Ok(Json(st::list(&s.ctx, &a, &f).await?))
+    Query(pg): Query<PageParams>,
+) -> Result<Json<SettlementList>, ApiError> {
+    Ok(Json(st::list(&s.ctx, &a, &f, &pg).await?))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -987,14 +995,15 @@ pub async fn otp_overview(
 
 /// 발송 목록 — 기본은 발송 실패 (F-802)
 #[utoipa::path(operation_id = "admin_notifications", get, path = "/api/admin/v1/notifications", tag = "admin", security(("bearer" = [])),
-    params(NotificationParams), responses((status = 200, body = Vec<NotificationView>)))]
+    params(NotificationParams, PageParams), responses((status = 200, body = Page<NotificationView>)))]
 pub async fn notifications(
     State(s): State<AppState>,
     Admin(a): Admin,
     Query(p): Query<NotificationParams>,
-) -> Result<Json<Vec<NotificationView>>, ApiError> {
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<NotificationView>>, ApiError> {
     Ok(Json(
-        ord::list_notifications(&s.ctx, &a, p.status.as_deref()).await?,
+        ord::list_notifications(&s.ctx, &a, p.status.as_deref(), &pg).await?,
     ))
 }
 

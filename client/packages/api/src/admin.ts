@@ -1,6 +1,6 @@
 // 운영 어드민(웹 전용) API 훅 — `/api/admin/v1`. 운영자 토큰은 탭을 닫으면 사라지게 sessionStorage에 둔다(앱에서 쓰지 않음).
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import createClient, { type Middleware } from "openapi-fetch";
 import type { components, paths } from "./schema";
 import { ApiError, unwrap } from "./client";
@@ -121,22 +121,22 @@ function useAdmin(): AdminClient {
 
 export const adminKeys = {
   me: ["admin", "me"] as const,
-  products: (q: string, mode: string) => ["admin", "products", q, mode] as const,
+  products: (q: string, mode: string, page = 1) => ["admin", "products", q, mode, page] as const,
   product: (id: string) => ["admin", "product", id] as const,
   templates: ["admin", "mms-templates"] as const,
   bannedWords: ["admin", "banned-words"] as const,
-  orders: (q: string, status: string) => ["admin", "orders", q, status] as const,
+  orders: (q: string, status: string, page = 1) => ["admin", "orders", q, status, page] as const,
   order: (no: string) => ["admin", "order", no] as const,
   coupons: (phone: string, code: string) => ["admin", "coupons", phone, code] as const,
   coupon: (id: string) => ["admin", "coupon", id] as const,
-  notifications: (status: string) => ["admin", "notifications", status] as const,
-  refunds: (status: string, kind: string, overdue: boolean, batch: string) => ["admin", "refunds", status, kind, overdue, batch] as const,
-  merchants: (q: string) => ["admin", "merchants", q] as const,
+  notifications: (status: string, page = 1) => ["admin", "notifications", status, page] as const,
+  refunds: (status: string, kind: string, overdue: boolean, batch: string, page = 1) => ["admin", "refunds", status, kind, overdue, batch, page] as const,
+  merchants: (q: string, page = 1) => ["admin", "merchants", q, page] as const,
   merchantRefund: (id: string) => ["admin", "merchant-refund", id] as const,
   vendors: ["admin", "vendors"] as const,
   vendorRefund: (id: string) => ["admin", "vendor-refund", id] as const,
   refund: (id: string) => ["admin", "refund", id] as const,
-  settlements: (month: string, status: string) => ["admin", "settlements", month, status] as const,
+  settlements: (month: string, status: string, page = 1) => ["admin", "settlements", month, status, page] as const,
   settlement: (id: string) => ["admin", "settlement", id] as const,
   settleAccount: (id: string) => ["admin", "settle-account", id] as const,
   expiryNotice: ["admin", "settings", "expiry-notice"] as const,
@@ -180,12 +180,14 @@ export function useAdminMe() {
   });
 }
 
-export function useAdminProducts(q: string, deliveryMode = "") {
+/** 상품 목록 한 쪽 (`size`는 100까지) */
+export function useAdminProducts(q: string, deliveryMode = "", page = 1, size?: number) {
   const { api } = useAdmin();
   return useQuery({
-    queryKey: adminKeys.products(q, deliveryMode),
+    queryKey: [...adminKeys.products(q, deliveryMode, page), size ?? 0],
     queryFn: () =>
-      unwrap(api.GET("/api/admin/v1/products", { params: { query: { q: q || undefined, deliveryMode: deliveryMode || undefined } } })),
+      unwrap(api.GET("/api/admin/v1/products", { params: { query: { q: q || undefined, deliveryMode: deliveryMode || undefined, page, size } } })),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -283,11 +285,12 @@ export function useProductDetailReview(id: string) {
 }
 
 /** 주문 검색: 주문번호·휴대폰 번호·구매자 이름. 비우면 최근 주문 */
-export function useAdminOrders(q: string, status = "") {
+export function useAdminOrders(q: string, status = "", page = 1) {
   const { api } = useAdmin();
   return useQuery({
-    queryKey: adminKeys.orders(q, status),
-    queryFn: () => unwrap(api.GET("/api/admin/v1/orders", { params: { query: { q: q || undefined, status: status || undefined } } })),
+    queryKey: adminKeys.orders(q, status, page),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/orders", { params: { query: { q: q || undefined, status: status || undefined, page } } })),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -354,11 +357,12 @@ export function useResendCoupon(id: string) {
   });
 }
 
-export function useAdminNotifications(status = "failed") {
+export function useAdminNotifications(status = "failed", page = 1) {
   const { api } = useAdmin();
   return useQuery({
-    queryKey: adminKeys.notifications(status),
-    queryFn: () => unwrap(api.GET("/api/admin/v1/notifications", { params: { query: { status } } })),
+    queryKey: adminKeys.notifications(status, page),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/notifications", { params: { query: { status, page } } })),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -634,16 +638,17 @@ export function blocksForSave(blocks: readonly DetailBlockView[]): DetailBlock[]
 export type AdminRefundSummary = S["AdminRefundSummary"];
 export type AdminRefundDetail = S["AdminRefundDetail"];
 
-export function useAdminRefunds(status = "open", kind = "", overdue = false, batch = "") {
+export function useAdminRefunds(status = "open", kind = "", overdue = false, batch = "", page = 1) {
   const { api } = useAdmin();
   return useQuery({
-    queryKey: adminKeys.refunds(status, kind, overdue, batch),
+    queryKey: adminKeys.refunds(status, kind, overdue, batch, page),
     queryFn: () =>
       unwrap(
         api.GET("/api/admin/v1/refunds", {
-          params: { query: { status, kind: kind || undefined, overdue: overdue || undefined, batch: batch || undefined } },
+          params: { query: { status, kind: kind || undefined, overdue: overdue || undefined, batch: batch || undefined, page } },
         }),
       ),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -776,11 +781,12 @@ export type MerchantSummary = S["MerchantSummary"];
 export type MerchantRefundPreview = S["MerchantRefundPreview"];
 export type RefundBatch = S["RefundBatch"];
 
-export function useAdminMerchants(q = "") {
+export function useAdminMerchants(q = "", page = 1) {
   const { api } = useAdmin();
   return useQuery({
-    queryKey: adminKeys.merchants(q),
-    queryFn: () => unwrap(api.GET("/api/admin/v1/merchants", { params: { query: { q: q || undefined } } })),
+    queryKey: adminKeys.merchants(q, page),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/merchants", { params: { query: { q: q || undefined, page } } })),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -848,16 +854,17 @@ export type SettleAccountView = S["SettleAccountView"];
 
 export const SETTLEMENT_STATUS_LABELS: Record<string, string> = { draft: "작성 중", confirmed: "확정", paid: "지급 완료" };
 
-export function useSettlements(month: string, status = "") {
+export function useSettlements(month: string, status = "", page = 1) {
   const { api } = useAdmin();
   return useQuery({
-    queryKey: adminKeys.settlements(month, status),
+    queryKey: adminKeys.settlements(month, status, page),
     queryFn: () =>
       unwrap(
         api.GET("/api/admin/v1/settlements", {
-          params: { query: { month: month || undefined, status: status || undefined } },
+          params: { query: { month: month || undefined, status: status || undefined, page } },
         }),
       ),
+    placeholderData: keepPreviousData,
   });
 }
 

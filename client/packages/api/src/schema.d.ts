@@ -2360,6 +2360,189 @@ export interface components {
             /** Format: uuid */
             verificationId: string;
         };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_AdminNotificationView: {
+            items: {
+                /** @description 실제로 간 채널 (alimtalk · lms · sms · mms) */
+                channelUsed?: string | null;
+                /** Format: uuid */
+                couponId?: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                deliveredAt?: string | null;
+                failCode?: string | null;
+                /** Format: uuid */
+                id: string;
+                orderNo?: string | null;
+                /** @description queued · sending · accepted · delivered · failed */
+                status: string;
+                templateCode: string;
+                toMasked: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_AdminOrderSummary: {
+            items: {
+                buyerName?: string | null;
+                buyerPhoneMasked: string;
+                /** Format: int64 */
+                couponCount: number;
+                /** Format: date-time */
+                createdAt: string;
+                /** @description 첫 품목 이름 */
+                itemName: string;
+                orderNo: string;
+                /** Format: date-time */
+                paidAt?: string | null;
+                /** @description self · gift */
+                purpose: string;
+                /** Format: int64 */
+                refundedTotal: number;
+                /** @description pending_payment · paid · partially_refunded · refunded · payment_failed · expired */
+                status: string;
+                /** Format: int64 */
+                total: number;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_AdminProduct: {
+            items: {
+                brand: string;
+                /** @description link · mms_image · text_code */
+                deliveryMode: string;
+                /**
+                 * Format: date-time
+                 * @description 현재 발송 설정으로 테스트 발송을 마친 시각 (판매 시작 조건)
+                 */
+                deliveryTestedAt?: string | null;
+                /** @description 상세 블록: `{type:"image", key, alt, url}` · `{type:"text", text}` · `{type:"notice", title?, text}` */
+                detailBlocks: components["schemas"]["DetailBlockView"][];
+                detailDraft?: null | components["schemas"]["DetailDraft"];
+                /** @description 고객 화면 상세를 마지막으로 바꾼 운영자 이메일 */
+                detailEditedBy?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 상세 모바일 미리보기를 확인한 시각 (판매 시작 조건). 판매 전 상품을 고치면 지워진다
+                 */
+                detailReviewedAt?: string | null;
+                /** @description 확인한 운영자 이메일 */
+                detailReviewedBy?: string | null;
+                /** @description 추가 이미지 (순서대로). 저장할 때는 `key`를 넘긴다 */
+                gallery: components["schemas"]["ImageRef"][];
+                /** Format: uuid */
+                id: string;
+                imageUrl?: string | null;
+                mmsDisplayName?: string | null;
+                /** @description MMS 합성용 업체 이미지 (공개 주소) */
+                mmsImageUrl?: string | null;
+                /** Format: uuid */
+                mmsTemplateId?: string | null;
+                mmsTemplateName?: string | null;
+                mmsUsagePlace?: string | null;
+                name: string;
+                /** @description vendor · direct */
+                source: string;
+                /** @description draft · on_sale · paused · ended … */
+                status: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_AdminRefundSummary: {
+            items: {
+                /** @description 가린 예금주 */
+                accountHolder?: string | null;
+                accountMasked?: string | null;
+                /** Format: date-time */
+                approvedAt?: string | null;
+                approvedBy?: string | null;
+                bankName?: string | null;
+                /** Format: int64 */
+                baseAmount: number;
+                /** Format: date-time */
+                completedAt?: string | null;
+                /** Format: uuid */
+                couponId?: string | null;
+                couponStatus?: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                /** @description 지급 완료는 승인자와 다른 운영자만 (10만원 이상 계좌 환불) */
+                dualControl: boolean;
+                /** Format: date-time */
+                dueAt?: string | null;
+                /** @description pending · verified · mismatch · not_found (계좌 환불만) */
+                holderCheck?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** @description withdrawal_7d · after_expiry · issue_failed · booking_cancel … */
+                kind: string;
+                /** @description pg_cancel · bank_transfer */
+                method: string;
+                orderNo: string;
+                /** @description 청약철회 기한이 1영업일 안으로 다가왔거나 지났는데 끝나지 않음 (BR-40) */
+                overdue: boolean;
+                paidBy?: string | null;
+                productName: string;
+                /** Format: int64 */
+                refundAmount: number;
+                /** Format: int32 */
+                refundRateBps: number;
+                rejectReason?: string | null;
+                /** @description requested · vendor_cancelling · approved · processing · completed · rejected · needs_review */
+                status: string;
+                /** @description not_required · pending · succeeded · failed_used · failed_error · skipped(벤더 도산 일괄 환불에서 생략) */
+                vendorCancel: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_MerchantSummary: {
+            items: {
+                /**
+                 * Format: int64
+                 * @description 사용 가능한(active) 쿠폰 수
+                 */
+                activeCoupons: number;
+                address: string;
+                businessNo: string;
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** Format: int64 */
+                productCount: number;
+                /** @description active · suspended · terminated */
+                status: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
         /** @description 취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불 */
         PolicyRuleView: {
             /** Format: int32 */
@@ -2693,6 +2876,32 @@ export interface components {
             productName: string;
             /** Format: date-time */
             usedAt: string;
+        };
+        /** @description 정산 목록 한 쪽 + 조건 전체 합계 (화면 위 합계 줄) */
+        SettlementList: {
+            /** Format: int64 */
+            commission: number;
+            /**
+             * Format: int64
+             * @description 확정(이체 대기) 건수
+             */
+            confirmedCount: number;
+            /** Format: int64 */
+            grossAmount: number;
+            items: components["schemas"]["SettlementSummary"][];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            payoutAmount: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * Format: int64
+             * @description 사용 쿠폰 수 합계
+             */
+            usedCount: number;
         };
         SettlementSummary: {
             /**
@@ -3303,6 +3512,10 @@ export interface operations {
             query?: {
                 /** @description 이름·사업자번호 일부 */
                 q?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
             };
             header?: never;
             path?: never;
@@ -3315,7 +3528,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MerchantSummary"][];
+                    "application/json": components["schemas"]["Page_MerchantSummary"];
                 };
             };
         };
@@ -3727,6 +3940,10 @@ export interface operations {
             query?: {
                 /** @description 기본 failed (queued · sending · accepted · delivered · failed) */
                 status?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
             };
             header?: never;
             path?: never;
@@ -3739,7 +3956,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminNotificationView"][];
+                    "application/json": components["schemas"]["Page_AdminNotificationView"];
                 };
             };
         };
@@ -3750,6 +3967,10 @@ export interface operations {
                 /** @description 주문번호 · 휴대폰 번호(구매자·받는 분) · 구매자 이름. 비우면 최근 주문 */
                 q?: string;
                 status?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
             };
             header?: never;
             path?: never;
@@ -3762,7 +3983,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminOrderSummary"][];
+                    "application/json": components["schemas"]["Page_AdminOrderSummary"];
                 };
             };
         };
@@ -3821,6 +4042,10 @@ export interface operations {
                 q?: string;
                 /** @description link · mms_image · text_code */
                 deliveryMode?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
             };
             header?: never;
             path?: never;
@@ -3833,7 +4058,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminProduct"][];
+                    "application/json": components["schemas"]["Page_AdminProduct"];
                 };
             };
         };
@@ -4187,6 +4412,10 @@ export interface operations {
                 overdue?: boolean;
                 /** @description 가맹점 일괄 환불 묶음 (BR-43a) */
                 batch?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
             };
             header?: never;
             path?: never;
@@ -4199,7 +4428,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminRefundSummary"][];
+                    "application/json": components["schemas"]["Page_AdminRefundSummary"];
                 };
             };
         };
@@ -4510,6 +4739,10 @@ export interface operations {
                 /** @description draft · confirmed · paid */
                 status?: string;
                 merchant?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
             };
             header?: never;
             path?: never;
@@ -4522,7 +4755,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SettlementSummary"][];
+                    "application/json": components["schemas"]["SettlementList"];
                 };
             };
         };

@@ -599,6 +599,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -607,10 +629,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/MerchantSummary"
-                  }
+                  "$ref": "#/components/schemas/Page_MerchantSummary"
                 }
               }
             }
@@ -1293,6 +1312,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -1301,10 +1342,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AdminNotificationView"
-                  }
+                  "$ref": "#/components/schemas/Page_AdminNotificationView"
                 }
               }
             }
@@ -1340,6 +1378,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -1348,10 +1408,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AdminOrderSummary"
-                  }
+                  "$ref": "#/components/schemas/Page_AdminOrderSummary"
                 }
               }
             }
@@ -1458,6 +1515,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -1466,10 +1545,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AdminProduct"
-                  }
+                  "$ref": "#/components/schemas/Page_AdminProduct"
                 }
               }
             }
@@ -2093,6 +2169,28 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -2101,10 +2199,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AdminRefundSummary"
-                  }
+                  "$ref": "#/components/schemas/Page_AdminRefundSummary"
                 }
               }
             }
@@ -2615,6 +2710,28 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -2623,10 +2740,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SettlementSummary"
-                  }
+                  "$ref": "#/components/schemas/SettlementList"
                 }
               }
             }
@@ -7441,6 +7555,585 @@
           }
         }
       },
+      "Page_AdminNotificationView": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "templateCode",
+                "status",
+                "toMasked",
+                "createdAt"
+              ],
+              "properties": {
+                "channelUsed": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "실제로 간 채널 (alimtalk · lms · sms · mms)"
+                },
+                "couponId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "deliveredAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "failCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "orderNo": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "description": "queued · sending · accepted · delivered · failed"
+                },
+                "templateCode": {
+                  "type": "string"
+                },
+                "toMasked": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_AdminOrderSummary": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "orderNo",
+                "status",
+                "purpose",
+                "buyerPhoneMasked",
+                "total",
+                "refundedTotal",
+                "itemName",
+                "couponCount",
+                "createdAt"
+              ],
+              "properties": {
+                "buyerName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "buyerPhoneMasked": {
+                  "type": "string"
+                },
+                "couponCount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "itemName": {
+                  "type": "string",
+                  "description": "첫 품목 이름"
+                },
+                "orderNo": {
+                  "type": "string"
+                },
+                "paidAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "purpose": {
+                  "type": "string",
+                  "description": "self · gift"
+                },
+                "refundedTotal": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "pending_payment · paid · partially_refunded · refunded · payment_failed · expired"
+                },
+                "total": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_AdminProduct": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "source",
+                "brand",
+                "name",
+                "status",
+                "deliveryMode",
+                "gallery",
+                "detailBlocks"
+              ],
+              "properties": {
+                "brand": {
+                  "type": "string"
+                },
+                "deliveryMode": {
+                  "type": "string",
+                  "description": "link · mms_image · text_code"
+                },
+                "deliveryTestedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "현재 발송 설정으로 테스트 발송을 마친 시각 (판매 시작 조건)"
+                },
+                "detailBlocks": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DetailBlockView"
+                  },
+                  "description": "상세 블록: `{type:\"image\", key, alt, url}` · `{type:\"text\", text}` · `{type:\"notice\", title?, text}`"
+                },
+                "detailDraft": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailDraft",
+                      "description": "판매 중 상품에서 고쳐 확인을 기다리는 상세 (없으면 null)"
+                    }
+                  ]
+                },
+                "detailEditedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "고객 화면 상세를 마지막으로 바꾼 운영자 이메일"
+                },
+                "detailReviewedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "상세 모바일 미리보기를 확인한 시각 (판매 시작 조건). 판매 전 상품을 고치면 지워진다"
+                },
+                "detailReviewedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "확인한 운영자 이메일"
+                },
+                "gallery": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ImageRef"
+                  },
+                  "description": "추가 이미지 (순서대로). 저장할 때는 `key`를 넘긴다"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "imageUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mmsDisplayName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mmsImageUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "MMS 합성용 업체 이미지 (공개 주소)"
+                },
+                "mmsTemplateId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "mmsTemplateName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mmsUsagePlace": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "vendor · direct"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "draft · on_sale · paused · ended …"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_AdminRefundSummary": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "method",
+                "status",
+                "vendorCancel",
+                "orderNo",
+                "productName",
+                "baseAmount",
+                "refundRateBps",
+                "refundAmount",
+                "overdue",
+                "dualControl",
+                "createdAt"
+              ],
+              "properties": {
+                "accountHolder": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "가린 예금주"
+                },
+                "accountMasked": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "approvedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "approvedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "bankName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "baseAmount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "completedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "couponId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "couponStatus": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "dualControl": {
+                  "type": "boolean",
+                  "description": "지급 완료는 승인자와 다른 운영자만 (10만원 이상 계좌 환불)"
+                },
+                "dueAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "holderCheck": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "pending · verified · mismatch · not_found (계좌 환불만)"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "withdrawal_7d · after_expiry · issue_failed · booking_cancel …"
+                },
+                "method": {
+                  "type": "string",
+                  "description": "pg_cancel · bank_transfer"
+                },
+                "orderNo": {
+                  "type": "string"
+                },
+                "overdue": {
+                  "type": "boolean",
+                  "description": "청약철회 기한이 1영업일 안으로 다가왔거나 지났는데 끝나지 않음 (BR-40)"
+                },
+                "paidBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "productName": {
+                  "type": "string"
+                },
+                "refundAmount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "refundRateBps": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "rejectReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "description": "requested · vendor_cancelling · approved · processing · completed · rejected · needs_review"
+                },
+                "vendorCancel": {
+                  "type": "string",
+                  "description": "not_required · pending · succeeded · failed_used · failed_error · skipped(벤더 도산 일괄 환불에서 생략)"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_MerchantSummary": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "businessNo",
+                "address",
+                "status",
+                "productCount",
+                "activeCoupons"
+              ],
+              "properties": {
+                "activeCoupons": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "사용 가능한(active) 쿠폰 수"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "businessNo": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "productCount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "active · suspended · terminated"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PolicyRuleView": {
         "type": "object",
         "description": "취소 규정 구간 (화면 표시용): `until`까지 취소하면 `refundBps` 환불",
@@ -8456,6 +9149,63 @@
           "usedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SettlementList": {
+        "type": "object",
+        "description": "정산 목록 한 쪽 + 조건 전체 합계 (화면 위 합계 줄)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total",
+          "usedCount",
+          "grossAmount",
+          "commission",
+          "payoutAmount",
+          "confirmedCount"
+        ],
+        "properties": {
+          "commission": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "confirmedCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "확정(이체 대기) 건수"
+          },
+          "grossAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementSummary"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payoutAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "usedCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "사용 쿠폰 수 합계"
           }
         }
       },

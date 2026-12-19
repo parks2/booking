@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { errorMessage, HOLDER_CHECK_LABELS, REFUND_KIND_LABELS, REFUND_STATUS_LABELS, useAdminRefunds, won } from "@yeogi/api";
+import { Pager, pageOf } from "../Pager";
 
 /** 환불 목록: 기본은 진행 중. 청약철회 3영업일 기한이 다가온 건은 '기한' 표시 (BR-40) */
 export function RefundsPage() {
@@ -8,11 +9,12 @@ export function RefundsPage() {
   const kind = params.get("kind") ?? "";
   const overdue = params.get("overdue") === "1";
   const batch = params.get("batch") ?? "";
-  const list = useAdminRefunds(status, kind, overdue, batch);
+  const list = useAdminRefunds(status, kind, overdue, batch, pageOf(params));
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(params);
     if (v) n.set(k, v);
     else n.delete(k);
+    if (k !== "page") n.delete("page"); // 조건이 바뀌면 첫 쪽부터
     setParams(n);
   };
   return (
@@ -36,13 +38,13 @@ export function RefundsPage() {
         <p className="muted">불러오는 중…</p>
       ) : list.isError ? (
         <p className="err">{errorMessage(list.error)}</p>
-      ) : list.data.length === 0 ? (
+      ) : list.data.items.length === 0 ? (
         <p className="muted panel">해당하는 환불이 없어요.</p>
       ) : (
         <table aria-label="환불 목록">
           <thead><tr><th>접수</th><th>종류</th><th>상품 · 주문</th><th>환불 금액</th><th>계좌</th><th>상태</th><th>기한</th></tr></thead>
           <tbody>
-            {list.data.map((r) => (
+            {list.data.items.map((r) => (
               <tr key={r.id}>
                 <td className="small"><Link to={`/refunds/${r.id}`}>{new Date(r.createdAt).toLocaleString("ko-KR")}</Link></td>
                 <td>{REFUND_KIND_LABELS[r.kind] ?? r.kind}</td>
@@ -60,6 +62,7 @@ export function RefundsPage() {
           </tbody>
         </table>
       )}
+      <Pager data={list.data} onPage={(p) => set("page", String(p))} />
     </>
   );
 }

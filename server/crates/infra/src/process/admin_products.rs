@@ -1,5 +1,6 @@
 //! 운영 어드민 상품 조회 (F-813 일부): 목록·상세. 이미지는 공개 주소로 내보낸다
 use super::media::display_url;
+use super::paging::{counted, Counted, Page, PageParams};
 use super::{Ctx, PResult, ProcessError};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -159,12 +160,13 @@ fn to_view(ctx: &Ctx, r: Row) -> AdminProduct {
     }
 }
 
-/// 검색어(브랜드·상품명)·발송 방식으로 거른다. 200개까지
+/// 검색어(브랜드·상품명)·발송 방식으로 거른다. 최근 고친 순, 쪽 나눔
 pub async fn list(
     ctx: &Ctx,
     q: Option<&str>,
     delivery_mode: Option<&str>,
-) -> PResult<Vec<AdminProduct>> {
+    page: &PageParams,
+) -> PResult<Page<AdminProduct>> {
     let like = q.map(|s| {
         format!(
             "%{}%",
@@ -174,16 +176,19 @@ pub async fn list(
                 .replace('_', "\\_")
         )
     });
-    let rows: Vec<Row> = sqlx::query_as(&format!(
-        "{SELECT} WHERE ($1::text IS NULL OR p.name ILIKE $1 OR p.brand ILIKE $1)
+    let rows: Vec<Counted<Row>> = sqlx::query_as(&format!(
+        "{} WHERE ($1::text IS NULL OR p.name ILIKE $1 OR p.brand ILIKE $1)
            AND ($2::text IS NULL OR p.delivery_mode = $2)
-         ORDER BY p.updated_at DESC, p.id LIMIT 200"
+         ORDER BY p.updated_at DESC, p.id LIMIT $3 OFFSET $4",
+        counted(SELECT, "FROM products p")
     ))
     .bind(like)
     .bind(delivery_mode)
+    .bind(page.size())
+    .bind(page.offset())
     .fetch_all(&ctx.pool)
     .await?;
-    Ok(rows.into_iter().map(|r| to_view(ctx, r)).collect())
+    Ok(page.wrap(rows, |r| to_view(ctx, r)))
 }
 
 pub async fn get(ctx: &Ctx, id: Uuid) -> PResult<AdminProduct> {
