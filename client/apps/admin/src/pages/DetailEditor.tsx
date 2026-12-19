@@ -3,6 +3,9 @@ import {
   blocksForSave,
   errorMessage,
   imageUri,
+  kstText,
+  useAdminMe,
+  useProductDetailReview,
   moveItem,
   richLines,
   useSaveProductDetail,
@@ -64,22 +67,92 @@ export function RichText({ text }: { text: string }) {
 }
 
 /**
- * 추가 이미지(순서·빼기·더하기)와 상세 블록(이미지·글·안내 상자) 편집 (F-813, BR-78).
- * 새 이미지는 고르는 즉시 올라가고, 순서·구성은 [상세 저장]을 눌러야 고객 화면에 반영된다. 뺀 파일은 저장할 때 지운다.
+ * 확인 패널 (BR-76·77): 초안이 있으면 초안을, 없으면 지금 상세를 모바일 미리보기로 보고 확인·반려한다.
+ * 마지막으로 고친 사람은 확인·반려할 수 없다(서버도 막는다).
+ */
+function ReviewPanel({ p }: { p: AdminProduct }) {
+  const canEdit = useCan("ops");
+  const me = useAdminMe();
+  const { review, reject, discard } = useProductDetailReview(p.id);
+  const [reason, setReason] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const d = p.detailDraft;
+  if (!d && p.detailReviewedAt) return null;
+  const editor = d ? d.savedBy : p.detailEditedBy;
+  const mine = !!editor && editor === me.data?.email;
+  const err = review.error ?? reject.error ?? discard.error;
+  return (
+    <section className="panel stack" aria-label="상세 확인">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h2 style={{ margin: 0 }}>{d ? "확인을 기다리는 상세 초안" : "상세 미리보기 확인"}</h2>
+        <span className={`badge ${d?.rejectedReason ? "danger" : "warn"}`}>{d?.rejectedReason ? "반려됨" : "확인 필요"}</span>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {d
+          ? `${d.savedBy ?? "알 수 없음"} · ${kstText(d.savedAt)} 저장. 확인하면 고객 화면에 바로 반영돼요. 그 전까지 고객은 지금 상세를 봐요.`
+          : `${editor ?? "누군가"}가 고친 상세예요. 확인해야 판매를 시작할 수 있어요.`}
+      </p>
+      {d?.rejectedReason && (
+        <p className="err" role="alert">반려 사유 ({d.rejectedBy}): {d.rejectedReason}</p>
+      )}
+      <DetailPreview gallery={d ? d.gallery : p.gallery} blocks={d ? d.detailBlocks : p.detailBlocks} />
+      {canEdit && (
+        <>
+          <div className="row">
+            <button className="btn primary" disabled={mine || review.isPending} onClick={() => review.mutate(d?.savedAt ?? null)}>
+              {review.isPending ? "반영 중…" : d ? "확인하고 반영" : "확인했어요"}
+            </button>
+            {d && !rejecting && (
+              <button className="btn" disabled={mine} onClick={() => setRejecting(true)}>반려</button>
+            )}
+            {d && (
+              <button className="btn danger" disabled={discard.isPending} onClick={() => {
+                if (confirm("초안을 버릴까요? 초안에만 있던 사진도 지워져요.")) discard.mutate();
+              }}>초안 버리기</button>
+            )}
+          </div>
+          {mine && <p className="muted small" style={{ margin: 0 }}>직접 고친 상세는 다른 운영자가 확인해야 해요.</p>}
+          {rejecting && d && (
+            <div className="row">
+              <label className="field" style={{ flex: 1 }}>
+                반려 사유 (200자)
+                <input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="예: 안전 안내를 첫 블록으로" />
+              </label>
+              <button className="btn danger" disabled={!reason.trim() || reject.isPending}
+                onClick={() => reject.mutate({ draftAt: d.savedAt, reason }, { onSuccess: () => { setRejecting(false); setReason(""); } })}>
+                반려하기
+              </button>
+              <button className="btn" onClick={() => setRejecting(false)}>취소</button>
+            </div>
+          )}
+        </>
+      )}
+      {err && <p className="err" role="alert">{errorMessage(err)}</p>}
+    </section>
+  );
+}
+
+/**
+ * 추가 이미지(순서·빼기·더하기)와 상세 블록(이미지·글·안내 상자) 편집 (F-813, BR-77·78).
+ * 새 이미지는 고르는 즉시 올라가고, 구성은 저장해야 상품에 붙는다. 판매 중 상품은 초안으로 저장되고
+ * 다른 운영자가 확인해야 고객 화면에 반영된다. 판매 전 상품은 바로 반영되고 다시 확인해야 판매할 수 있다.
  */
 export function DetailEditor({ p }: { p: AdminProduct }) {
   const canEdit = useCan("ops");
   const save = useSaveProductDetail(p.id);
-  const [gallery, setGallery] = useState<GalleryItem[]>(p.gallery);
-  const [blocks, setBlocks] = useState<DetailBlockView[]>(p.detailBlocks);
+  // 고치는 대상: 초안이 있으면 초안, 없으면 고객 화면 상세
+  const base = p.detailDraft ?? { gallery: p.gallery, detailBlocks: p.detailBlocks };
+  const onSale = p.status === "on_sale";
+  const [gallery, setGallery] = useState<GalleryItem[]>(base.gallery);
+  const [blocks, setBlocks] = useState<DetailBlockView[]>(base.detailBlocks);
   const [dirty, setDirty] = useState(false);
 
-  // 저장·다른 화면에서 바뀌면 서버 값으로 (고치는 중이면 그대로)
-  const serverKey = JSON.stringify([p.gallery, p.detailBlocks]);
+  // 저장·확인·다른 화면에서 바뀌면 서버 값으로 (고치는 중이면 그대로)
+  const serverKey = JSON.stringify([base.gallery, base.detailBlocks]);
   useEffect(() => {
     if (!dirty) {
-      setGallery(p.gallery);
-      setBlocks(p.detailBlocks);
+      setGallery(base.gallery);
+      setBlocks(base.detailBlocks);
     }
   }, [serverKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -94,11 +167,18 @@ export function DetailEditor({ p }: { p: AdminProduct }) {
   const missingAlt = blocks.findIndex((b) => b.type === "image" && !(b.alt ?? "").trim());
 
   return (
+    <>
+    <ReviewPanel p={p} />
     <section className="panel stack" aria-label="사진·상세">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>추가 이미지 · 상세 블록</h2>
+        <h2 style={{ margin: 0 }}>추가 이미지 · 상세 블록{p.detailDraft ? " (초안)" : ""}</h2>
         {dirty && <span className="badge warn">저장 안 됨</span>}
       </div>
+      {onSale && (
+        <p className="muted small" style={{ margin: 0 }} role="note">
+          판매 중인 상품이에요. 저장하면 초안이 되고, 다른 운영자가 미리보기로 확인해야 고객 화면에 반영돼요.
+        </p>
+      )}
 
       <h3>추가 이미지 ({gallery.length}/10)</h3>
       <p className="muted small" style={{ margin: 0 }}>상세 화면에서 대표 이미지 다음에 넘겨 보는 사진이에요. 가로 750px 이상.</p>
@@ -173,18 +253,29 @@ export function DetailEditor({ p }: { p: AdminProduct }) {
             onClick={() =>
               save.mutate(
                 { gallery: gallery.map((g) => g.key), detailBlocks: blocksForSave(blocks) },
-                { onSuccess: (np) => { setDirty(false); setGallery(np.gallery); setBlocks(np.detailBlocks); } },
+                {
+                  onSuccess: (np) => {
+                    const nb = np.detailDraft ?? np;
+                    setDirty(false);
+                    setGallery(nb.gallery);
+                    setBlocks(nb.detailBlocks);
+                  },
+                },
               )
             }>
-            {save.isPending ? "저장 중…" : "상세 저장"}
+            {save.isPending ? "저장 중…" : onSale ? "초안 저장" : "상세 저장"}
           </button>
           {dirty && (
-            <button className="btn" onClick={() => { setGallery(p.gallery); setBlocks(p.detailBlocks); setDirty(false); }}>
+            <button className="btn" onClick={() => { setGallery(base.gallery); setBlocks(base.detailBlocks); setDirty(false); }}>
               되돌리기
             </button>
           )}
           {missingAlt >= 0 && <span className="muted small">{missingAlt + 1}번째 이미지에 대체 텍스트를 적어 주세요</span>}
-          {save.isSuccess && !dirty && <span className="ok-msg small" role="status">저장했어요</span>}
+          {save.isSuccess && !dirty && (
+            <span className="ok-msg small" role="status">
+              {save.data.detailDraft ? "초안으로 저장했어요. 다른 운영자의 확인을 기다려요" : "저장했어요"}
+            </span>
+          )}
         </div>
       )}
       {save.isError && <p className="err" role="alert">{errorMessage(save.error)}</p>}
@@ -193,6 +284,7 @@ export function DetailEditor({ p }: { p: AdminProduct }) {
         <DetailPreview gallery={gallery} blocks={blocks} />
       </details>
     </section>
+    </>
   );
 }
 

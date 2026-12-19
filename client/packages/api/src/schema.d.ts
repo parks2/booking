@@ -474,9 +474,60 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** 추가 이미지 순서·빼기와 상세 블록 저장 (BR-78) */
+        /** 추가 이미지 순서·빼기와 상세 블록 저장 (BR-77·78). 판매 중 상품은 초안으로 저장되고, 다른 운영자가 확인해야 반영된다 */
         put: operations["admin_product_detail"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/detail/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 상세 초안 버리기 (고객 화면은 그대로) */
+        delete: operations["admin_product_detail_discard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/detail/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 상세 초안 반려: 초안은 남고 사유가 붙는다 */
+        post: operations["admin_product_detail_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/products/{id}/detail/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 상세 모바일 미리보기 확인 (BR-76): 초안이 있으면 고객 화면에 반영. 마지막으로 고친 사람은 할 수 없다 */
+        post: operations["admin_product_detail_review"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1506,6 +1557,16 @@ export interface components {
             deliveryTestedAt?: string | null;
             /** @description 상세 블록: `{type:"image", key, alt, url}` · `{type:"text", text}` · `{type:"notice", title?, text}` */
             detailBlocks: components["schemas"]["DetailBlockView"][];
+            detailDraft?: null | components["schemas"]["DetailDraft"];
+            /** @description 고객 화면 상세를 마지막으로 바꾼 운영자 이메일 */
+            detailEditedBy?: string | null;
+            /**
+             * Format: date-time
+             * @description 상세 모바일 미리보기를 확인한 시각 (판매 시작 조건). 판매 전 상품을 고치면 지워진다
+             */
+            detailReviewedAt?: string | null;
+            /** @description 확인한 운영자 이메일 */
+            detailReviewedBy?: string | null;
             /** @description 추가 이미지 (순서대로). 저장할 때는 `key`를 넘긴다 */
             gallery: components["schemas"]["ImageRef"][];
             /** Format: uuid */
@@ -1890,10 +1951,40 @@ export interface components {
             /** @description 이미지 공개 주소 */
             url?: string | null;
         };
+        /** @description 확인을 기다리는 상세 초안 */
+        DetailDraft: {
+            detailBlocks: components["schemas"]["DetailBlockView"][];
+            gallery: components["schemas"]["ImageRef"][];
+            rejectedBy?: string | null;
+            rejectedReason?: string | null;
+            /**
+             * Format: date-time
+             * @description 저장 시각. 확인·반려할 때 그대로 보낸다
+             */
+            savedAt: string;
+            /** @description 고친 운영자 이메일 */
+            savedBy?: string | null;
+        };
+        DetailRejectRequest: {
+            /**
+             * Format: date-time
+             * @description 반려할 초안의 `detailDraft.savedAt`
+             */
+            draftAt?: string | null;
+            /** @description 200자 이하 */
+            reason: string;
+        };
         DetailRequest: {
             detailBlocks: components["schemas"]["DetailBlock"][];
             /** @description 추가 이미지 키 (순서대로, 이미 올린 것 중에서) */
             gallery: string[];
+        };
+        DetailReviewRequest: {
+            /**
+             * Format: date-time
+             * @description 확인한 초안의 `detailDraft.savedAt` (초안이 없으면 비운다)
+             */
+            draftAt?: string | null;
         };
         /** @description 편집 중인 초안 (`mms_image_templates.draft_layout`에 그대로 저장) */
         Draft: {
@@ -3835,6 +3926,113 @@ export interface operations {
             };
             /** @description ALT_REQUIRED · LINK_NOT_ALLOWED · UNKNOWN_IMAGE · TOO_MANY_BLOCKS … */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_product_detail_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description NO_DRAFT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_product_detail_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetailRejectRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description SAME_ADMIN · DRAFT_CHANGED · NO_DRAFT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_product_detail_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetailReviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description SAME_ADMIN · DRAFT_CHANGED · NOTHING_TO_REVIEW */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

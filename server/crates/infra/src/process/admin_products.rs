@@ -31,6 +31,29 @@ pub struct AdminProduct {
     pub detail_blocks: serde_json::Value,
     /// 현재 발송 설정으로 테스트 발송을 마친 시각 (판매 시작 조건)
     pub delivery_tested_at: Option<DateTime<Utc>>,
+    /// 상세 모바일 미리보기를 확인한 시각 (판매 시작 조건). 판매 전 상품을 고치면 지워진다
+    pub detail_reviewed_at: Option<DateTime<Utc>>,
+    /// 확인한 운영자 이메일
+    pub detail_reviewed_by: Option<String>,
+    /// 고객 화면 상세를 마지막으로 바꾼 운영자 이메일
+    pub detail_edited_by: Option<String>,
+    /// 판매 중 상품에서 고쳐 확인을 기다리는 상세 (없으면 null)
+    pub detail_draft: Option<DetailDraft>,
+}
+
+/// 확인을 기다리는 상세 초안
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailDraft {
+    pub gallery: Vec<ImageRef>,
+    #[schema(value_type = Vec<super::product_detail::DetailBlockView>)]
+    pub detail_blocks: serde_json::Value,
+    /// 고친 운영자 이메일
+    pub saved_by: Option<String>,
+    /// 저장 시각. 확인·반려할 때 그대로 보낸다
+    pub saved_at: DateTime<Utc>,
+    pub rejected_reason: Option<String>,
+    pub rejected_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -56,33 +79,68 @@ struct Row {
     gallery: serde_json::Value,
     detail_blocks: serde_json::Value,
     delivery_tested_at: Option<DateTime<Utc>>,
+    detail_reviewed_at: Option<DateTime<Utc>>,
+    reviewed_by: Option<String>,
+    edited_by: Option<String>,
+    detail_draft: Option<serde_json::Value>,
+    detail_draft_at: Option<DateTime<Utc>>,
+    draft_by: Option<String>,
+    detail_rejected_reason: Option<String>,
+    rejected_by: Option<String>,
 }
 
 const SELECT: &str = "SELECT p.id, p.source, p.brand, p.name, p.status, p.delivery_mode, p.image_url, p.mms_image_key,
         p.mms_template_id, t.name AS mms_template_name, p.mms_display_name, p.mms_usage_place, p.gallery,
-        p.detail_blocks, p.delivery_tested_at
- FROM products p LEFT JOIN mms_image_templates t ON t.id = p.mms_template_id";
+        p.detail_blocks, p.delivery_tested_at, p.detail_reviewed_at, rv.email AS reviewed_by, ed.email AS edited_by,
+        p.detail_draft, p.detail_draft_at, dr.email AS draft_by, p.detail_rejected_reason, rj.email AS rejected_by
+ FROM products p LEFT JOIN mms_image_templates t ON t.id = p.mms_template_id
+ LEFT JOIN admin_users rv ON rv.id = p.detail_reviewed_by
+ LEFT JOIN admin_users ed ON ed.id = p.detail_edited_by
+ LEFT JOIN admin_users dr ON dr.id = p.detail_draft_by
+ LEFT JOIN admin_users rj ON rj.id = p.detail_rejected_by";
 
-fn to_view(ctx: &Ctx, r: Row) -> AdminProduct {
-    let url = |k: &str| display_url(ctx, Some(k.to_string())).unwrap_or_default();
-    let gallery = r
-        .gallery
+fn image_refs(ctx: &Ctx, gallery: &serde_json::Value) -> Vec<ImageRef> {
+    gallery
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|v| v.as_str())
         .map(|k| ImageRef {
             key: k.to_string(),
-            url: url(k),
+            url: display_url(ctx, Some(k.to_string())).unwrap_or_default(),
         })
-        .collect();
-    let mut detail_blocks = r.detail_blocks;
-    for b in detail_blocks.as_array_mut().into_iter().flatten() {
+        .collect()
+}
+
+/// 상세 블록 이미지에 공개 주소(`url`)를 붙인다
+fn with_urls(ctx: &Ctx, mut blocks: serde_json::Value) -> serde_json::Value {
+    for b in blocks.as_array_mut().into_iter().flatten() {
         if let Some(k) = b.get("key").and_then(|k| k.as_str()).map(str::to_string) {
-            b["url"] = url(&k).into();
+            b["url"] = display_url(ctx, Some(k)).unwrap_or_default().into();
         }
     }
+    blocks
+}
+
+fn to_view(ctx: &Ctx, r: Row) -> AdminProduct {
+    let gallery = image_refs(ctx, &r.gallery);
+    let detail_blocks = with_urls(ctx, r.detail_blocks);
+    let detail_draft = match (r.detail_draft, r.detail_draft_at) {
+        (Some(d), Some(at)) => Some(DetailDraft {
+            gallery: image_refs(ctx, &d["gallery"]),
+            detail_blocks: with_urls(ctx, d["blocks"].clone()),
+            saved_by: r.draft_by,
+            saved_at: at,
+            rejected_reason: r.detail_rejected_reason,
+            rejected_by: r.rejected_by,
+        }),
+        _ => None,
+    };
     AdminProduct {
+        detail_reviewed_at: r.detail_reviewed_at,
+        detail_reviewed_by: r.reviewed_by,
+        detail_edited_by: r.edited_by,
+        detail_draft,
         gallery,
         detail_blocks,
         delivery_tested_at: r.delivery_tested_at,

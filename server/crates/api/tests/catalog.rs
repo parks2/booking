@@ -135,6 +135,13 @@ async fn product_images_use_storage_urls(pool: PgPool) {
     let extra = upload_product_image(&st.ctx, id, Slot::Gallery, png)
         .await
         .unwrap();
+    // 추가 이미지는 상세를 저장해야 붙는다 (여기서는 바로 넣는다)
+    sqlx::query("UPDATE products SET gallery = jsonb_build_array($2::text) WHERE id = $1")
+        .bind(id)
+        .bind(&extra.key)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert!(main.key.starts_with(&format!("products/{id}/main/")) && main.key.ends_with(".png"));
 
     let call = |uri: String| {

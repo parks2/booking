@@ -1110,3 +1110,33 @@ CREATE INDEX admin_login_attempts_ip_idx ON admin_login_attempts (ip_hash, creat
 -- 0014_settle_account_changed_by.sql
 -- 정산 계좌를 바꾼 운영자: 바꾼 사람은 24시간 동안 그 가맹점 정산을 확정하지 못한다 (계좌 바꿔치기 방지, 두 사람 확인)
 ALTER TABLE merchants ADD COLUMN settle_changed_by uuid REFERENCES admin_users(id);
+
+-- 0015_product_detail_review.sql
+-- 판매 중 상품 상세 다시 검수 (BR-76·77)
+-- 판매 중 상품의 추가 이미지·상세 블록을 고치면 초안(detail_draft)에 두고, 고친 사람이 아닌 운영자가 미리보기로 확인해야 고객 화면에 반영한다.
+-- 판매 전·중지 상품은 바로 반영하되 검수 표시(detail_reviewed_at)를 지운다 → 다시 확인해야 판매 시작 조건을 채운다.
+ALTER TABLE products
+  ADD COLUMN detail_edited_by   uuid REFERENCES admin_users(id),   -- 고객 화면 상세를 마지막으로 바꾼 사람 (판매 전 상품)
+  ADD COLUMN detail_reviewed_by uuid REFERENCES admin_users(id),
+  ADD COLUMN detail_draft       jsonb CHECK (detail_draft IS NULL OR (
+                                  jsonb_typeof(detail_draft->'gallery') = 'array'
+                                  AND jsonb_array_length(detail_draft->'gallery') <= 10
+                                  AND jsonb_typeof(detail_draft->'blocks') = 'array')),
+  ADD COLUMN detail_draft_by    uuid REFERENCES admin_users(id),
+  ADD COLUMN detail_draft_at    timestamptz,
+  ADD COLUMN detail_rejected_reason text CHECK (char_length(detail_rejected_reason) <= 200),
+  ADD COLUMN detail_rejected_by uuid REFERENCES admin_users(id),
+  ADD CHECK ((detail_draft IS NULL) = (detail_draft_at IS NULL)),
+  ADD CHECK (detail_draft IS NOT NULL OR detail_rejected_reason IS NULL);
+
+CREATE INDEX products_detail_draft_idx ON products (detail_draft_at) WHERE detail_draft IS NOT NULL;
+
+-- 0016_product_uploads.sql
+-- 상품에 붙기 전 올린 추가·상세 이미지 (저장하지 않고 떠나면 남는 파일 정리)
+-- 올릴 때 기록하고, 24시간 지나도 상품(고객 화면·초안) 어디에도 없으면 워커가 파일과 기록을 지운다.
+CREATE TABLE product_uploads (
+  key        text PRIMARY KEY,
+  product_id uuid NOT NULL REFERENCES products(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX product_uploads_created_idx ON product_uploads (created_at);

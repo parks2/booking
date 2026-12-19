@@ -19,6 +19,7 @@ export type DeliveryConfig = S["DeliveryConfig"];
 export type DeliveryTest = S["DeliveryTest"];
 export type DetailBlock = S["DetailBlock"];
 export type DetailBlockView = S["DetailBlockView"];
+export type DetailDraft = S["DetailDraft"];
 export type BannedWord = S["BannedWord"];
 export type AdminOrderSummary = S["AdminOrderSummary"];
 export type AdminOrderDetail = S["AdminOrderDetail"];
@@ -252,6 +253,33 @@ export function useSaveProductDetail(id: string) {
       qc.invalidateQueries({ queryKey: ["admin", "products"] });
     },
   });
+}
+
+/** 상세 확인(초안 반영)·반려·초안 버리기 (BR-76·77) */
+export function useProductDetailReview(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  const done = (p: AdminProduct) => {
+    qc.setQueryData(adminKeys.product(id), p);
+    qc.invalidateQueries({ queryKey: ["admin", "products"] });
+  };
+  const path = { params: { path: { id } } };
+  return {
+    review: useMutation({
+      mutationFn: (draftAt: string | null) =>
+        unwrap(api.POST("/api/admin/v1/products/{id}/detail/review", { ...path, body: { draftAt } })),
+      onSuccess: done,
+    }),
+    reject: useMutation({
+      mutationFn: (b: { draftAt: string | null; reason: string }) =>
+        unwrap(api.POST("/api/admin/v1/products/{id}/detail/reject", { ...path, body: b })),
+      onSuccess: done,
+    }),
+    discard: useMutation({
+      mutationFn: () => unwrap(api.DELETE("/api/admin/v1/products/{id}/detail/draft", path)),
+      onSuccess: done,
+    }),
+  };
 }
 
 /** 주문 검색: 주문번호·휴대폰 번호·구매자 이름. 비우면 최근 주문 */

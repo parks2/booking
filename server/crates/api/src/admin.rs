@@ -339,7 +339,7 @@ pub struct DetailRequest {
     pub detail_blocks: Vec<DetailBlock>,
 }
 
-/// 추가 이미지 순서·빼기와 상세 블록 저장 (BR-78)
+/// 추가 이미지 순서·빼기와 상세 블록 저장 (BR-77·78). 판매 중 상품은 초안으로 저장되고, 다른 운영자가 확인해야 반영된다
 #[utoipa::path(operation_id = "admin_product_detail", put, path = "/api/admin/v1/products/{id}/detail", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), request_body = DetailRequest,
     responses((status = 200, body = AdminProduct),
@@ -353,6 +353,67 @@ pub async fn product_detail(
     Ok(Json(
         product_detail::save(&s.ctx, &a, id, b.gallery, b.detail_blocks).await?,
     ))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailReviewRequest {
+    /// 확인한 초안의 `detailDraft.savedAt` (초안이 없으면 비운다)
+    pub draft_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// 상세 모바일 미리보기 확인 (BR-76): 초안이 있으면 고객 화면에 반영. 마지막으로 고친 사람은 할 수 없다
+#[utoipa::path(operation_id = "admin_product_detail_review", post, path = "/api/admin/v1/products/{id}/detail/review", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = DetailReviewRequest,
+    responses((status = 200, body = AdminProduct),
+              (status = 409, body = crate::error::Problem, description = "SAME_ADMIN · DRAFT_CHANGED · NOTHING_TO_REVIEW")))]
+pub async fn product_detail_review(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DetailReviewRequest>,
+) -> Result<Json<AdminProduct>, ApiError> {
+    Ok(Json(
+        product_detail::review(&s.ctx, &a, id, b.draft_at).await?,
+    ))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailRejectRequest {
+    /// 반려할 초안의 `detailDraft.savedAt`
+    pub draft_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// 200자 이하
+    pub reason: String,
+}
+
+/// 상세 초안 반려: 초안은 남고 사유가 붙는다
+#[utoipa::path(operation_id = "admin_product_detail_reject", post, path = "/api/admin/v1/products/{id}/detail/reject", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = DetailRejectRequest,
+    responses((status = 200, body = AdminProduct),
+              (status = 409, body = crate::error::Problem, description = "SAME_ADMIN · DRAFT_CHANGED · NO_DRAFT"),
+              (status = 422, body = crate::error::Problem, description = "REASON_REQUIRED")))]
+pub async fn product_detail_reject(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DetailRejectRequest>,
+) -> Result<Json<AdminProduct>, ApiError> {
+    Ok(Json(
+        product_detail::reject(&s.ctx, &a, id, b.draft_at, &b.reason).await?,
+    ))
+}
+
+/// 상세 초안 버리기 (고객 화면은 그대로)
+#[utoipa::path(operation_id = "admin_product_detail_discard", delete, path = "/api/admin/v1/products/{id}/detail/draft", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = AdminProduct), (status = 409, body = crate::error::Problem, description = "NO_DRAFT")))]
+pub async fn product_detail_discard(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<AdminProduct>, ApiError> {
+    Ok(Json(product_detail::discard(&s.ctx, &a, id).await?))
 }
 
 #[utoipa::path(operation_id = "admin_banned_words", get, path = "/api/admin/v1/banned-words", tag = "admin", security(("bearer" = [])),
@@ -1096,7 +1157,7 @@ pub async fn republish(
 }
 
 pub fn routes() -> axum::Router<AppState> {
-    use axum::routing::{get, post, put};
+    use axum::routing::{delete, get, post, put};
     axum::Router::new()
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
@@ -1109,6 +1170,12 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/products/{id}/test-send", post(product_test_send))
         .route("/products/{id}/delivery", put(product_delivery))
         .route("/products/{id}/detail", put(product_detail))
+        .route("/products/{id}/detail/review", post(product_detail_review))
+        .route("/products/{id}/detail/reject", post(product_detail_reject))
+        .route(
+            "/products/{id}/detail/draft",
+            delete(product_detail_discard),
+        )
         .route("/orders", get(orders))
         .route("/orders/{orderNo}", get(order))
         .route("/coupons", get(coupons))
@@ -1154,10 +1221,7 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/otp-overview", get(otp_overview))
         .route("/banned-words", get(banned_word_list).post(banned_word_add))
         .route("/banned-words/check", post(banned_word_check))
-        .route(
-            "/banned-words/{id}",
-            axum::routing::delete(banned_word_remove),
-        )
+        .route("/banned-words/{id}", delete(banned_word_remove))
         .route("/mms-templates", get(templates).post(create_template))
         .route("/mms-templates/{id}", get(template).put(save_template))
         .route("/mms-templates/{id}/preview", post(preview_template))

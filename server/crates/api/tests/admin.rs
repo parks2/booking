@@ -754,11 +754,13 @@ async fn product_delivery_test_send_then_save(pool: PgPool) {
     assert_eq!(n, 3 + 3, "테스트 발송 3 + 저장 3");
 }
 
-/// 추가 이미지 순서·빼기, 상세 블록 (BR-78). 빠진 파일은 저장소에서 지운다
+/// 추가 이미지 순서·빼기, 상세 블록 (BR-77·78). 판매 중 상품은 초안 → 다른 운영자가 확인해야 고객 화면에 반영.
+/// 아무도 쓰지 않게 된 파일은 저장소에서 지운다
 #[sqlx::test(migrator = "infra::db::MIGRATOR")]
 async fn product_gallery_and_detail_blocks(pool: PgPool) {
     let t = T::new(pool).await;
     let ops = t.admin("ops@example.com", Role::Ops).await;
+    let ops2 = t.admin("ops2@example.com", Role::Ops).await;
     let viewer = t.admin("viewer@example.com", Role::Viewer).await;
     let up = |slot: &'static str| {
         let t = &t;
@@ -777,25 +779,40 @@ async fn product_gallery_and_detail_blocks(pool: PgPool) {
             b["key"].as_str().unwrap().to_string()
         }
     };
-    let g1 = up("gallery").await;
-    let g2 = up("gallery").await;
-    let d1 = up("detail").await;
-    assert!(d1.starts_with(&format!("products/{SURF}/detail/")));
-    let (_, p) = t
-        .call(
+    let get = || async {
+        t.call(
             "GET",
             &format!("/api/admin/v1/products/{SURF}"),
             Some(&viewer),
             None,
             "",
         )
-        .await;
-    assert_eq!(p["gallery"].as_array().unwrap().len(), 2);
-    assert_eq!(p["gallery"][0]["key"], g1.as_str());
+        .await
+        .1
+    };
+    let shop = || async {
+        t.call("GET", &format!("/api/v1/products/{SURF}"), None, None, "")
+            .await
+            .1
+    };
+    let file = |k: String| {
+        let t = &t;
+        async move {
+            t.call("GET", &format!("/files/{k}"), None, None, "")
+                .await
+                .0
+        }
+    };
+    let g1 = up("gallery").await;
+    let g2 = up("gallery").await;
+    let d1 = up("detail").await;
+    assert!(d1.starts_with(&format!("products/{SURF}/detail/")));
+    let p = get().await;
+    assert_eq!(p["status"], "on_sale");
     assert_eq!(
-        p["detailBlocks"],
-        json!([]),
-        "상세 이미지는 블록을 저장해야 붙는다"
+        (p["gallery"].clone(), p["detailBlocks"].clone()),
+        (json!([]), json!([])),
+        "추가·상세 이미지는 상세를 저장해야 붙는다"
     );
 
     let uri = format!("/api/admin/v1/products/{SURF}/detail");
@@ -827,6 +844,10 @@ async fn product_gallery_and_detail_blocks(pool: PgPool) {
             "UNKNOWN_IMAGE",
         ),
         (
+            json!({ "gallery": [format!("products/{SURF}/gallery/none.png")], "detailBlocks": [] }),
+            "UNKNOWN_IMAGE",
+        ),
+        (
             json!({ "gallery": [g1, g1], "detailBlocks": [] }),
             "DUPLICATE_IMAGE",
         ),
@@ -839,6 +860,7 @@ async fn product_gallery_and_detail_blocks(pool: PgPool) {
         assert_eq!((s, b["code"].as_str()), (422, Some(code)), "{b}");
     }
 
+    // 판매 중 → 초안. 고객 화면은 그대로
     let (s, p) = t
         .json(
             "PUT",
@@ -848,15 +870,89 @@ async fn product_gallery_and_detail_blocks(pool: PgPool) {
         )
         .await;
     assert_eq!(s, 200, "{p}");
+    assert_eq!(p["gallery"], json!([]));
+    let draft = &p["detailDraft"];
+    assert_eq!(draft["gallery"][0]["key"], g2.as_str());
+    assert_eq!(draft["detailBlocks"][0]["url"], format!("/files/{d1}"));
+    assert_eq!(draft["detailBlocks"][2]["title"], "안전");
+    assert_eq!(draft["savedBy"], "ops@example.com");
+    let saved_at = draft["savedAt"].clone();
+    assert_eq!(shop().await["detailBlocks"], json!([]));
+
+    // 고친 사람은 확인할 수 없고, 다른 운영자도 보던 초안이 바뀌었으면 막힌다
+    let review = format!("{uri}/review");
+    let (s, b) = t
+        .json("POST", &review, Some(&ops), json!({ "draftAt": saved_at }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("SAME_ADMIN")));
+    let (s, b) = t
+        .json("POST", &review, Some(&ops2), json!({ "draftAt": null }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("DRAFT_CHANGED")));
+    let (_, b) = t
+        .json(
+            "POST",
+            &review,
+            Some(&viewer),
+            json!({ "draftAt": saved_at }),
+        )
+        .await;
+    assert_eq!(b["code"], "FORBIDDEN");
+
+    // 반려: 사유 필수, 초안은 남는다
+    let reject = format!("{uri}/reject");
+    let (s, b) = t
+        .json(
+            "POST",
+            &reject,
+            Some(&ops2),
+            json!({ "draftAt": saved_at, "reason": " " }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("REASON_REQUIRED")));
+    let (s, p) = t
+        .json(
+            "POST",
+            &reject,
+            Some(&ops2),
+            json!({ "draftAt": saved_at, "reason": "안전 문구를 더 크게" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(
+        (
+            p["detailDraft"]["rejectedReason"].as_str(),
+            p["detailDraft"]["rejectedBy"].as_str()
+        ),
+        (Some("안전 문구를 더 크게"), Some("ops2@example.com"))
+    );
+
+    // 고쳐 다시 저장 → 반려 사유가 지워지고 새 저장 시각
+    let (_, p) = t
+        .json(
+            "PUT",
+            &uri,
+            Some(&ops),
+            json!({ "gallery": [g2, g1], "detailBlocks": blocks }),
+        )
+        .await;
+    assert_eq!(p["detailDraft"]["rejectedReason"], Value::Null);
+    let saved_at = p["detailDraft"]["savedAt"].clone();
+    let (s, p) = t
+        .json("POST", &review, Some(&ops2), json!({ "draftAt": saved_at }))
+        .await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(p["detailDraft"], Value::Null);
     assert_eq!(p["gallery"][0]["key"], g2.as_str());
-    assert_eq!(p["detailBlocks"][0]["url"], format!("/files/{d1}"));
-    assert_eq!(p["detailBlocks"][2]["title"], "안전");
+    assert_eq!(p["detailReviewedBy"], "ops2@example.com");
+    assert_eq!(p["detailEditedBy"], "ops@example.com");
+    let (s, b) = t
+        .json("POST", &review, Some(&ops2), json!({ "draftAt": null }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("NOTHING_TO_REVIEW")));
 
     // 고객 상품 상세에 순서대로 나온다
-    let (s, c) = t
-        .call("GET", &format!("/api/v1/products/{SURF}"), None, None, "")
-        .await;
-    assert_eq!(s, 200);
+    let c = shop().await;
     assert_eq!(
         c["gallery"],
         json!([format!("/files/{g2}"), format!("/files/{g1}")])
@@ -864,8 +960,8 @@ async fn product_gallery_and_detail_blocks(pool: PgPool) {
     assert_eq!(c["detailBlocks"][0]["alt"], "강습 장면");
     assert_eq!(c["detailBlocks"][0]["url"], format!("/files/{d1}"));
 
-    // 빼면 파일도 지운다
-    let (s, _) = t
+    // 초안에서 빼도 고객 화면이 쓰는 파일은 남고, 확인해 반영할 때 지운다
+    let (_, p) = t
         .json(
             "PUT",
             &uri,
@@ -873,27 +969,163 @@ async fn product_gallery_and_detail_blocks(pool: PgPool) {
             json!({ "gallery": [g1], "detailBlocks": [blocks[1]] }),
         )
         .await;
+    assert_eq!(file(g2.clone()).await, 200);
+    let (s, _) = t
+        .json(
+            "POST",
+            &review,
+            Some(&ops2),
+            json!({ "draftAt": p["detailDraft"]["savedAt"] }),
+        )
+        .await;
     assert_eq!(s, 200);
     for gone in [&g2, &d1] {
-        assert_eq!(
-            t.call("GET", &format!("/files/{gone}"), None, None, "")
-                .await
-                .0,
-            404,
-            "{gone}"
-        );
+        assert_eq!(file(gone.clone()).await, 404, "{gone}");
     }
-    assert_eq!(
-        t.call("GET", &format!("/files/{g1}"), None, None, "")
-            .await
-            .0,
-        200
-    );
+    assert_eq!(file(g1.clone()).await, 200);
     // 지운 상세 이미지는 다시 붙일 수 없다
     let (s, b) = t
         .json("PUT", &uri, Some(&ops), json!({ "gallery": [g1], "detailBlocks": [{ "type": "image", "key": d1, "alt": "a" }] }))
         .await;
     assert_eq!((s, b["code"].as_str()), (422, Some("UNKNOWN_IMAGE")));
+
+    // 초안 버리기: 초안에만 있던 파일은 지우고 고객 화면은 그대로
+    let d2 = up("detail").await;
+    let (_, p) = t
+        .json("PUT", &uri, Some(&ops), json!({ "gallery": [g1], "detailBlocks": [{ "type": "image", "key": d2, "alt": "새 사진" }] }))
+        .await;
+    assert!(p["detailDraft"].is_object());
+    let (s, p) = t
+        .call("DELETE", &format!("{uri}/draft"), Some(&ops), None, "")
+        .await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(p["detailDraft"], Value::Null);
+    assert_eq!(file(d2).await, 404);
+    assert_eq!(file(g1.clone()).await, 200);
+    let (s, b) = t
+        .call("DELETE", &format!("{uri}/draft"), Some(&ops), None, "")
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("NO_DRAFT")));
+
+    // 고객 화면과 같게 저장하면 초안이 생기지 않는다
+    let (_, p) = t
+        .json(
+            "PUT",
+            &uri,
+            Some(&ops),
+            json!({ "gallery": [g1], "detailBlocks": [blocks[1]] }),
+        )
+        .await;
+    assert_eq!(p["detailDraft"], Value::Null);
+
+    // 판매 전 상품: 바로 반영되고 검수 표시가 지워진다 → 다른 운영자가 확인
+    sqlx::query("UPDATE products SET status = 'paused' WHERE id = $1::uuid")
+        .bind(SURF)
+        .execute(&t.st.ctx.pool)
+        .await
+        .unwrap();
+    let (_, p) = t
+        .json(
+            "PUT",
+            &uri,
+            Some(&ops),
+            json!({ "gallery": [], "detailBlocks": [blocks[1]] }),
+        )
+        .await;
+    assert_eq!(
+        (
+            p["detailDraft"].clone(),
+            p["gallery"].clone(),
+            p["detailReviewedAt"].clone()
+        ),
+        (Value::Null, json!([]), Value::Null)
+    );
+    assert_eq!(file(g1).await, 404);
+    let (s, b) = t.json("POST", &review, Some(&ops), json!({})).await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("SAME_ADMIN")));
+    let (s, p) = t.json("POST", &review, Some(&ops2), json!({})).await;
+    assert_eq!(s, 200, "{p}");
+    assert!(p["detailReviewedAt"].is_string());
+
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM admin_audit_logs WHERE action IN ('product.detail_review','product.detail_reject','product.detail_discard')",
+    )
+    .fetch_one(&t.st.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 3 + 1 + 1);
+}
+
+/// 저장하지 않고 떠난 추가·상세 이미지: 24시간 지나도 상품 어디에도 없으면 지운다. 초안·고객 화면에 있으면 남긴다
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn unattached_uploads_are_swept(pool: PgPool) {
+    use infra::process::media::{sweep_unattached, UNATTACHED_TTL_HOURS};
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let mut keys = Vec::new();
+    for slot in ["gallery", "detail", "detail", "gallery"] {
+        let (s, b) = t
+            .call(
+                "POST",
+                &format!("/api/admin/v1/products/{SURF}/images?slot={slot}"),
+                Some(&ops),
+                Some(Body::from(png(800, 600))),
+                "image/png",
+            )
+            .await;
+        assert_eq!(s, 200, "{b}");
+        keys.push(b["key"].as_str().unwrap().to_string());
+    }
+    let [g_used, d_used, d_orphan, g_new] = keys.as_slice() else {
+        unreachable!()
+    };
+    // 판매 중 → 초안에 붙는다
+    let (s, _) = t
+        .json(
+            "PUT",
+            &format!("/api/admin/v1/products/{SURF}/detail"),
+            Some(&ops),
+            json!({ "gallery": [g_used], "detailBlocks": [{ "type": "image", "key": d_used, "alt": "a" }] }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let ctx = &t.st.ctx;
+    assert_eq!(
+        sweep_unattached(ctx, UNATTACHED_TTL_HOURS).await.unwrap(),
+        0,
+        "24시간 전엔 그대로"
+    );
+    // g_new 만 최근, 나머지는 하루 넘게 지났다고 치자
+    sqlx::query(
+        "UPDATE product_uploads SET created_at = now() - interval '25 hours' WHERE key <> $1",
+    )
+    .bind(g_new)
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        sweep_unattached(ctx, UNATTACHED_TTL_HOURS).await.unwrap(),
+        1
+    );
+    let status = |k: &String| {
+        let k = k.clone();
+        let t = &t;
+        async move {
+            t.call("GET", &format!("/files/{k}"), None, None, "")
+                .await
+                .0
+        }
+    };
+    assert_eq!(status(d_orphan).await, 404);
+    for k in [g_used, d_used, g_new] {
+        assert_eq!(status(k).await, 200, "{k}");
+    }
+    let (left,): (Vec<String>,) =
+        sqlx::query_as("SELECT COALESCE(array_agg(key), '{}') FROM product_uploads")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(left, vec![g_new.clone()], "확인한 기록은 지운다");
 }
 
 /// 금칙어 등록·삭제와 적용 (BR-30·78): 상세 블록, 발송 문구, 템플릿 고정 문구

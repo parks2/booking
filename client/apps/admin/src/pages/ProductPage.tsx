@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Img } from "../Img";
-import { errorMessage, imageUri, kb, useAdminProduct, useProductMmsPreview, useUploadProductImage } from "@yeogi/api";
+import { errorMessage, imageUri, kb, kstText, useAdminProduct, useProductMmsPreview, useUploadProductImage } from "@yeogi/api";
 import { useCan } from "../Shell";
 import { MODE } from "./ProductsPage";
 import { DeliveryPanel } from "./DeliveryPanel";
@@ -53,6 +53,12 @@ export function ProductPage() {
               <dt>브랜드</dt><dd>{d.brand}</dd>
               <dt>등록 경로</dt><dd>{d.source === "vendor" ? "벤더 상품" : "직접 계약 이용권"}</dd>
               <dt>상태</dt><dd>{STATUS[d.status] ?? d.status}</dd>
+              <dt>상세 확인</dt>
+              <dd>
+                {d.detailDraft ? <span className="badge warn">초안 확인 대기</span>
+                  : d.detailReviewedAt ? `${kstText(d.detailReviewedAt)}${d.detailReviewedBy ? ` · ${d.detailReviewedBy}` : ""}`
+                  : <span className="badge warn">확인 필요</span>}
+              </dd>
               <dt>발송 방식</dt><dd>{MODE[d.deliveryMode] ?? d.deliveryMode}</dd>
               <dt>바코드 템플릿</dt><dd>{d.mmsTemplateId ? <Link to={`/mms-templates/${d.mmsTemplateId}`}>{d.mmsTemplateName}</Link> : "—"}</dd>
             </dl>

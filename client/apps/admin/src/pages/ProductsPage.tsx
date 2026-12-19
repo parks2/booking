@@ -45,7 +45,7 @@ export function ProductsPage() {
                     <Link to={`/products/${p.id}`}><strong>{p.name}</strong></Link>
                     <div className="muted small">{p.brand} · {p.source === "vendor" ? "벤더" : "직접 계약"}</div>
                   </td>
-                  <td><span className={`badge ${p.status === "on_sale" ? "ok" : ""}`}>{STATUS[p.status] ?? p.status}</span></td>
+                  <td><span className={`badge ${p.status === "on_sale" ? "ok" : ""}`}>{STATUS[p.status] ?? p.status}</span>{p.detailDraft && <> <span className="badge warn">상세 확인 대기</span></>}</td>
                   <td>{MODE[p.deliveryMode] ?? p.deliveryMode}</td>
                   <td>{p.mmsTemplateName ?? <span className="muted">—</span>}</td>
                   <td>{p.deliveryMode === "mms_image" ? (p.mmsImageUrl ? <span className="badge ok">있음</span> : <span className="badge warn">없음</span>) : <span className="muted">—</span>}</td>

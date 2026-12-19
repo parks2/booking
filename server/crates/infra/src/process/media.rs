@@ -16,7 +16,7 @@ pub const MAX_SIDE: u32 = 6000;
 pub enum Slot {
     /// 대표 이미지 (`products.image_url`) — 가로 750px 이상
     Main,
-    /// 추가 이미지 (`products.gallery`, 10장까지) — 가로 750px 이상
+    /// 추가 이미지 (`products.gallery`, 10장까지) — 올리기만 하고, 상세 저장(`product_detail::save`) 때 상품에 붙는다. 가로 750px 이상
     Gallery,
     /// MMS 합성용 업체 이미지 (`products.mms_image_key`, 바코드 미포함) — 가로 320px 이상
     Mms,
@@ -116,7 +116,9 @@ pub async fn upload_product_image(
         .and_then(|r| r.into_dimensions().ok())
         .unwrap_or((width, height));
     let exists: Option<(Option<String>, Option<String>, i32)> = sqlx::query_as(
-        "SELECT image_url, mms_image_key, jsonb_array_length(gallery) FROM products WHERE id = $1",
+        "SELECT image_url, mms_image_key,
+                GREATEST(jsonb_array_length(gallery), COALESCE(jsonb_array_length(detail_draft->'gallery'), 0))
+         FROM products WHERE id = $1",
     )
     .bind(product_id)
     .fetch_optional(&ctx.pool)
@@ -146,11 +148,11 @@ pub async fn upload_product_image(
     let sql = match slot {
         Slot::Main => "UPDATE products SET image_url = $2, updated_at = now() WHERE id = $1",
         Slot::Mms => "UPDATE products SET mms_image_key = $2, updated_at = now() WHERE id = $1",
-        Slot::Gallery => {
-            "UPDATE products SET gallery = gallery || to_jsonb($2::text), updated_at = now() WHERE id = $1"
+        // 추가·상세 이미지는 상세를 저장할 때 붙는다 (판매 중이면 초안 → 확인 뒤 반영).
+        // 저장하지 않고 떠나면 `sweep_unattached`가 지운다
+        Slot::Gallery | Slot::Detail => {
+            "INSERT INTO product_uploads (product_id, key) VALUES ($1, $2)"
         }
-        // 상세 이미지는 블록을 저장할 때 붙는다
-        Slot::Detail => "SELECT $1::uuid, $2::text",
     };
     if let Err(e) = sqlx::query(sql)
         .bind(product_id)
@@ -208,4 +210,50 @@ pub fn display_gallery(ctx: &Ctx, gallery: &serde_json::Value) -> serde_json::Va
             .collect(),
         None => gallery.clone(),
     }
+}
+
+/// 올린 뒤 이 시간이 지나도 상품에 붙지 않은 추가·상세 이미지는 지운다
+pub const UNATTACHED_TTL_HOURS: i32 = 24;
+
+/// 상품(고객 화면·초안) 어디에도 붙지 않은 채 오래된 업로드를 지운다 → 지운 파일 수.
+/// 상품 행을 잠근 채 파일부터 지우고 기록을 지운다 → 같은 순간 상세 저장이 그 파일을 붙이지 못한다
+pub async fn sweep_unattached(ctx: &Ctx, ttl_hours: i32) -> PResult<usize> {
+    let due: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT key, product_id FROM product_uploads
+         WHERE created_at < now() - make_interval(hours => $1)
+         ORDER BY created_at LIMIT 200",
+    )
+    .bind(ttl_hours)
+    .fetch_all(&ctx.pool)
+    .await?;
+    let mut deleted = 0;
+    for (key, product_id) in due {
+        let mut tx = ctx.pool.begin().await?;
+        let (used,): (bool,) = sqlx::query_as(
+            "SELECT COALESCE(bool_or(
+                    p.gallery ? $2
+                 OR COALESCE(p.detail_draft->'gallery' ? $2, false)
+                 OR jsonb_path_exists(p.detail_blocks, '$[*] ? (@.key == $k)', jsonb_build_object('k', $2::text))
+                 OR COALESCE(jsonb_path_exists(p.detail_draft->'blocks', '$[*] ? (@.key == $k)', jsonb_build_object('k', $2::text)), false)
+             ), false)
+             FROM (SELECT * FROM products WHERE id = $1 FOR UPDATE) p",
+        )
+        .bind(product_id)
+        .bind(&key)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !used {
+            if let Err(e) = ctx.ext.storage.delete(&key).await {
+                tracing::warn!(key = %key, error = %e, "붙지 않은 상품 이미지 삭제 실패 (다음에 다시)");
+                continue;
+            }
+            deleted += 1;
+        }
+        sqlx::query("DELETE FROM product_uploads WHERE key = $1")
+            .bind(&key)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+    }
+    Ok(deleted)
 }

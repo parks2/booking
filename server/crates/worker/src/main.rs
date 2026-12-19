@@ -2,7 +2,7 @@
 use anyhow::Context;
 use chrono::Timelike;
 use infra::process::{
-    bookings, coupon_page, expiry_notices, jobs, notifications, payments, Settings,
+    bookings, coupon_page, expiry_notices, jobs, media, notifications, payments, Settings,
 };
 use infra::{crypto::Crypto, outbox, Ctx};
 use integrations::Integrations;
@@ -46,6 +46,7 @@ const LOCK_BOOKINGS_RECONCILE: i64 = 0x0b0c_0006;
 const LOCK_NOTIFICATIONS_SYNC: i64 = 0x0b0c_0007;
 const LOCK_COUPONS_EXPIRE: i64 = 0x0b0c_0008;
 const LOCK_EXPIRY_NOTICE: i64 = 0x0b0c_0009;
+const LOCK_UPLOADS_SWEEP: i64 = 0x0b0c_000a;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -126,6 +127,14 @@ async fn main() -> anyhow::Result<()> {
                     with_lock(&pool, LOCK_BOOKINGS_RECONCILE, "bookings.reconcile", || async {
                         let n = bookings::reconcile(&ctx).await?;
                         tracing::info!(n, "supplier reconcile");
+                        Ok(())
+                    }).await;
+                }
+                // 매시 17분: 저장하지 않고 떠난 추가·상세 이미지 정리
+                if now.minute() == 17 {
+                    with_lock(&pool, LOCK_UPLOADS_SWEEP, "media.sweep_unattached", || async {
+                        let n = media::sweep_unattached(&ctx, media::UNATTACHED_TTL_HOURS).await?;
+                        if n > 0 { tracing::info!(n, "unattached product images deleted"); }
                         Ok(())
                     }).await;
                 }

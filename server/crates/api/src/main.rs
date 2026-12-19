@@ -55,7 +55,7 @@ async fn main() -> anyhow::Result<()> {
     );
     let ctx = Ctx::new(pool, Crypto::from_env()?, ext, Settings::from_env());
 
-    // `api media upload <상품 ID> <main|gallery|mms> <파일>` — 운영 어드민 화면이 붙기 전 상품 이미지 올리기
+    // `api media upload <상품 ID> <main|mms> <파일>` — 대표·MMS 이미지 올리기 (추가·상세 이미지는 어드민 상세 편집에서)
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("media") {
         return media_command(&ctx, &args[1..]).await;
@@ -87,13 +87,15 @@ async fn main() -> anyhow::Result<()> {
 
 async fn media_command(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
     use infra::process::media::{upload_product_image, Slot};
-    let usage = "사용법: api media upload <상품 ID> <main|gallery|mms> <파일>";
+    let usage = "사용법: api media upload <상품 ID> <main|mms> <파일>";
     let [cmd, id, slot, file] = args else {
         anyhow::bail!(usage);
     };
     anyhow::ensure!(cmd == "upload", usage);
     let id = uuid::Uuid::parse_str(id).context("상품 ID 형식")?;
-    let slot = Slot::parse(slot).context(usage)?;
+    let slot = Slot::parse(slot)
+        .filter(|s| matches!(s, Slot::Main | Slot::Mms))
+        .context(usage)?;
     let bytes = std::fs::read(file).with_context(|| format!("{file} 읽기"))?;
     let up = upload_product_image(ctx, id, slot, bytes)
         .await
