@@ -54,30 +54,7 @@ export function PartnerSettlementPage() {
         </span>
       </h1>
       <p className="muted small">{PARTNER_KIND_LABELS[s.partnerKind] ?? s.partnerKind} · {s.periodStart} ~ {s.periodEnd}</p>
-      <div className="grid2">
-        <section className="stack" aria-label="대사 결과">
-          <div className="toolbar" style={{ marginBottom: 0 }}>
-            <h2 style={{ margin: 0 }}>건별 대사 {s.lines.length}건</h2>
-            {hasStatement && (
-              <label className="small"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> 다른 건만 ({s.mismatchCount})</label>
-            )}
-          </div>
-          <table aria-label="대사 항목">
-            <thead><tr><th>거래 ID · 예약번호</th><th>상품</th><th>원장</th><th>정산서</th><th>결과</th></tr></thead>
-            <tbody>
-              {lines.map((l) => (
-                <tr key={l.ref}>
-                  <td className="mono small">{l.ref}</td>
-                  <td className="small">{l.itemName ?? <span className="muted">—</span>}</td>
-                  <td className="mono num">{l.ourAmount == null ? "—" : won(l.ourAmount)}</td>
-                  <td className="mono num">{l.theirAmount == null ? "—" : won(l.theirAmount)}</td>
-                  <td><span className={`badge${RESULT_BADGE[l.result] ?? ""}`}>{RECONCILE_LABELS[l.result] ?? l.result}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section className="panel stack" aria-label="정산 처리">
+        <section className="panel stack" aria-label="정산 처리" style={{ maxWidth: 720, marginBottom: 24 }}>
           <dl className="kv">
             <dt>원장 기준</dt><dd className="mono">{s.expectedCount}건 · {won(s.expectedAmount)}</dd>
             <dt>정산서</dt><dd className="mono">{hasStatement ? `${s.statementCount}건 · ${won(s.statementAmount ?? 0)}` : <span className="muted">아직 없음</span>}</dd>
@@ -135,7 +112,30 @@ export function PartnerSettlementPage() {
           )}
           {s.status === "paid" && <p className="ok-msg">지급까지 끝난 정산이에요.</p>}
         </section>
-      </div>
+        <section className="stack" aria-label="대사 결과">
+          <div className="toolbar" style={{ marginBottom: 0 }}>
+            <h2 style={{ margin: 0 }}>건별 대사 {s.lines.length}건</h2>
+            {hasStatement && (
+              <label className="small"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> 다른 건만 ({s.mismatchCount})</label>
+            )}
+          </div>
+          <table aria-label="대사 항목">
+            <thead><tr><th>상품 · 거래 ID(예약번호)</th><th>원장</th><th>정산서</th><th>결과</th></tr></thead>
+            <tbody>
+              {lines.map((l) => (
+                <tr key={l.ref}>
+                  <td>
+                    {l.itemName ?? <span className="muted">우리 원장에 없는 건</span>}
+                    <br /><span className="small muted mono" style={{ wordBreak: "break-all" }}>{l.ref}</span>
+                  </td>
+                  <td className="mono num" style={{ whiteSpace: "nowrap" }}>{l.ourAmount == null ? "—" : won(l.ourAmount)}</td>
+                  <td className="mono num" style={{ whiteSpace: "nowrap" }}>{l.theirAmount == null ? "—" : won(l.theirAmount)}</td>
+                  <td style={{ whiteSpace: "nowrap" }}><span className={`badge${RESULT_BADGE[l.result] ?? ""}`}>{RECONCILE_LABELS[l.result] ?? l.result}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
     </>
   );
 }
