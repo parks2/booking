@@ -1258,3 +1258,92 @@ async fn settlement_routes_csv_and_roles(pool: PgPool) {
         "{v}"
     );
 }
+
+/// 로그아웃은 서버 세션을 끊는다: 그 토큰은 바로 막히고, 모든 기기 로그아웃은 다른 세션까지. 유휴 60분이면 끊긴다
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn admin_logout_all_and_idle_timeout(pool: PgPool) {
+    let t = T::new(pool).await;
+    let a = t.admin("ops@example.com", Role::Ops).await;
+    let id = {
+        let (_, me) = t.call("GET", "/api/admin/v1/me", Some(&a), None, "").await;
+        uuid::Uuid::parse_str(me["id"].as_str().unwrap()).unwrap()
+    };
+    let b = t.st.jwt.admin_token(&t.st.ctx, id).await.unwrap();
+    let me = |tok: String| {
+        let t = &t;
+        async move {
+            t.call("GET", "/api/admin/v1/me", Some(&tok), None, "")
+                .await
+                .0
+        }
+    };
+    assert_eq!((me(a.clone()).await, me(b.clone()).await), (200, 200));
+
+    // 이 기기만 로그아웃: a는 막히고 b는 그대로. 두 번 로그아웃해도 401
+    let (s, r) = t
+        .call("POST", "/api/admin/v1/auth/logout", Some(&a), None, "")
+        .await;
+    assert_eq!((s, r["revoked"].as_i64()), (200, Some(1)), "{r}");
+    assert_eq!(me(a.clone()).await, 401);
+    assert_eq!(me(b.clone()).await, 200);
+    assert_eq!(
+        t.call("POST", "/api/admin/v1/auth/logout", Some(&a), None, "")
+            .await
+            .0,
+        401
+    );
+
+    // 모든 기기 로그아웃
+    let c = t.st.jwt.admin_token(&t.st.ctx, id).await.unwrap();
+    let (s, r) = t
+        .call(
+            "POST",
+            "/api/admin/v1/auth/logout?all=true",
+            Some(&c),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!((s, r["revoked"].as_i64()), (200, Some(2)), "{r}");
+    assert_eq!((me(b.clone()).await, me(c.clone()).await), (401, 401));
+
+    // 유휴 60분: 마지막 사용이 61분 전이면 끊긴다
+    let d = t.st.jwt.admin_token(&t.st.ctx, id).await.unwrap();
+    assert_eq!(me(d.clone()).await, 200);
+    sqlx::query("UPDATE admin_sessions SET last_seen_at = now() - interval '61 minutes' WHERE revoked_at IS NULL")
+        .execute(&t.st.pool)
+        .await
+        .unwrap();
+    assert_eq!(me(d.clone()).await, 401);
+
+    // 세션 없는 예전 형식 토큰, 남의 세션 ID를 붙인 토큰은 받지 않는다
+    let e = t.st.jwt.admin_token(&t.st.ctx, id).await.unwrap();
+    let claims = t.st.jwt.verify(&e).unwrap();
+    let other = create_admin(&t.st.ctx, "cs@example.com", Role::Cs)
+        .await
+        .unwrap()
+        .user
+        .id;
+    let sid = uuid::Uuid::parse_str(claims.sid.as_deref().unwrap()).unwrap();
+    assert_eq!(me(t.st.jwt.admin(other, sid)).await, 401);
+    let no_sid = api::auth::Claims {
+        sid: None,
+        ..claims
+    };
+    let legacy = jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
+        &no_sid,
+        &jsonwebtoken::EncodingKey::from_secret(b"test-secret-test-secret-test-secret"),
+    )
+    .unwrap();
+    assert_eq!(me(legacy).await, 401);
+    assert_eq!(me(e).await, 200);
+
+    let (logs,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM admin_audit_logs WHERE action IN ('logout', 'logout_all')",
+    )
+    .fetch_one(&t.st.pool)
+    .await
+    .unwrap();
+    assert_eq!(logs, 2);
+}

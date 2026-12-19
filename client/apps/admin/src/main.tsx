@@ -34,10 +34,10 @@ document.head.prepend(style);
 const base = import.meta.env.VITE_API_URL ?? "";
 setAssetBase(base);
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: 1 } } });
-// 토큰이 만료·비활성화되면 로그인으로
+// 토큰 만료·유휴 60분·다른 곳에서 로그아웃·비활성화되면 로그인으로 (끊겼다는 안내와 함께)
 const client = createAdminClient(base, sessionTokenStore(), () => {
   queryClient.clear();
-  if (!location.pathname.startsWith("/login")) location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
+  if (!location.pathname.startsWith("/login")) location.assign(`/login?expired=1&next=${encodeURIComponent(location.pathname)}`);
 });
 
 createRoot(document.getElementById("root")!).render(

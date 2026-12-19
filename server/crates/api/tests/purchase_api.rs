@@ -543,20 +543,28 @@ async fn admin_order_coupon_lookup_and_resend(pool: PgPool) {
     use infra::process::admin_auth::{create_admin, Role};
     let t = setup(pool).await;
     let jwt = api::auth::Jwt::new(b"test-secret-test-secret-test-secret");
-    let cs = jwt.admin(
-        create_admin(&t.ctx, "cs@example.com", Role::Cs)
-            .await
-            .unwrap()
-            .user
-            .id,
-    );
-    let viewer = jwt.admin(
-        create_admin(&t.ctx, "viewer@example.com", Role::Viewer)
-            .await
-            .unwrap()
-            .user
-            .id,
-    );
+    let cs = jwt
+        .admin_token(
+            &t.ctx,
+            create_admin(&t.ctx, "cs@example.com", Role::Cs)
+                .await
+                .unwrap()
+                .user
+                .id,
+        )
+        .await
+        .unwrap();
+    let viewer = jwt
+        .admin_token(
+            &t.ctx,
+            create_admin(&t.ctx, "viewer@example.com", Role::Viewer)
+                .await
+                .unwrap()
+                .user
+                .id,
+        )
+        .await
+        .unwrap();
 
     // 선물 1장 결제 → 발급·발송
     let buyer = guest_token(&t, "010-1111-2222").await;
@@ -824,20 +832,28 @@ async fn self_resend_and_link_reissue(pool: PgPool) {
     use infra::process::admin_auth::{create_admin, Role};
     let t = setup(pool).await;
     let jwt = api::auth::Jwt::new(b"test-secret-test-secret-test-secret");
-    let cs = jwt.admin(
-        create_admin(&t.ctx, "cs@example.com", Role::Cs)
-            .await
-            .unwrap()
-            .user
-            .id,
-    );
-    let viewer = jwt.admin(
-        create_admin(&t.ctx, "viewer@example.com", Role::Viewer)
-            .await
-            .unwrap()
-            .user
-            .id,
-    );
+    let cs = jwt
+        .admin_token(
+            &t.ctx,
+            create_admin(&t.ctx, "cs@example.com", Role::Cs)
+                .await
+                .unwrap()
+                .user
+                .id,
+        )
+        .await
+        .unwrap();
+    let viewer = jwt
+        .admin_token(
+            &t.ctx,
+            create_admin(&t.ctx, "viewer@example.com", Role::Viewer)
+                .await
+                .unwrap()
+                .user
+                .id,
+        )
+        .await
+        .unwrap();
     let buyer = guest_token(&t, "010-1111-2222").await;
     let (_, gift) = call(
         &t,
@@ -1045,7 +1061,14 @@ async fn after_expiry_bank_refund(pool: PgPool) {
         ("fin1@example.com", Role::Finance),
         ("fin2@example.com", Role::Finance),
     ] {
-        admins.push(jwt.admin(create_admin(&t.ctx, mail, role).await.unwrap().user.id));
+        admins.push(
+            jwt.admin_token(
+                &t.ctx,
+                create_admin(&t.ctx, mail, role).await.unwrap().user.id,
+            )
+            .await
+            .unwrap(),
+        );
     }
     let (ops, fin1, fin2) = (&admins[0], &admins[1], &admins[2]);
     let buyer = guest_token(&t, "010-1111-2222").await;
@@ -1265,13 +1288,17 @@ async fn after_expiry_refund_reject_and_transferee(pool: PgPool) {
     use infra::process::admin_auth::{create_admin, Role};
     let t = setup(pool).await;
     let jwt = api::auth::Jwt::new(b"test-secret-test-secret-test-secret");
-    let ops = jwt.admin(
-        create_admin(&t.ctx, "ops@example.com", Role::Ops)
-            .await
-            .unwrap()
-            .user
-            .id,
-    );
+    let ops = jwt
+        .admin_token(
+            &t.ctx,
+            create_admin(&t.ctx, "ops@example.com", Role::Ops)
+                .await
+                .unwrap()
+                .user
+                .id,
+        )
+        .await
+        .unwrap();
     let buyer = guest_token(&t, "010-1111-2222").await;
     let coupon = paid_coupon(
         &t,

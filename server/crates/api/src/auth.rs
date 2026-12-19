@@ -45,6 +45,7 @@ impl Jwt {
             ph: Some(hex::encode(phone_hash)),
             ord: None,
             sub: None,
+            sid: None,
             exp: chrono::Utc::now().timestamp() + GUEST_TTL_SECS,
         })
     }
@@ -55,18 +56,31 @@ impl Jwt {
             ph: None,
             ord: Some(order_no.into()),
             sub: None,
+            sid: None,
             exp: chrono::Utc::now().timestamp() + ORDER_TTL_SECS,
         })
     }
 
-    pub fn admin(&self, admin_id: uuid::Uuid) -> String {
+    /// 운영자 토큰: 서버 세션(`sid`)과 묶인다 — 로그아웃하면 남은 만료 시간과 관계없이 막힌다
+    pub fn admin(&self, admin_id: uuid::Uuid, sid: uuid::Uuid) -> String {
         self.issue(&Claims {
             kind: Kind::Admin,
             ph: None,
             ord: None,
             sub: Some(admin_id.to_string()),
+            sid: Some(sid.to_string()),
             exp: chrono::Utc::now().timestamp() + ADMIN_TTL_SECS,
         })
+    }
+
+    /// 세션을 만들고 운영자 토큰 발급 (로그인 뒤, 테스트)
+    pub async fn admin_token(
+        &self,
+        ctx: &infra::Ctx,
+        admin_id: uuid::Uuid,
+    ) -> Result<String, infra::process::ProcessError> {
+        let sid = infra::process::admin_auth::create_session(ctx, admin_id).await?;
+        Ok(self.admin(admin_id, sid))
     }
 
     pub fn verify(&self, token: &str) -> Option<Claims> {
@@ -97,6 +111,9 @@ pub struct Claims {
     /// admin: 운영자 ID
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub: Option<String>,
+    /// admin: 세션 ID (`admin_sessions`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
     pub exp: i64,
 }
 

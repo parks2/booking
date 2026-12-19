@@ -155,12 +155,17 @@ export function useAdminLogin() {
   });
 }
 
+/** 로그아웃: 서버 세션을 끊고(`all`이면 모든 기기) 토큰을 지운다. 서버가 안 받아도 이 브라우저에서는 지운다 */
 export function useAdminLogout() {
-  const { tokens } = useAdmin();
+  const { api, tokens } = useAdmin();
   const qc = useQueryClient();
-  return () => {
-    tokens.set(null);
-    qc.clear();
+  return async (all = false) => {
+    try {
+      if (tokens.get()) await api.POST("/api/admin/v1/auth/logout", { params: { query: { all } } });
+    } finally {
+      tokens.set(null);
+      qc.clear();
+    }
   };
 }
 

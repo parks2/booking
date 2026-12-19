@@ -299,18 +299,71 @@ pub async fn login(ctx: &Ctx, email: &str, password: &str, otp: &str) -> PResult
     })
 }
 
-/// 토큰의 운영자가 아직 활성인지 (비활성화하면 바로 막힌다)
-pub async fn active_admin(ctx: &Ctx, id: Uuid) -> PResult<Option<AdminUser>> {
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT email::text, role FROM admin_users WHERE id = $1 AND active")
-            .bind(id)
-            .fetch_optional(&ctx.pool)
-            .await?;
+/// 세션 절대 수명 (토큰 만료와 같음): 근무 시간 하루
+pub const SESSION_TTL_SECS: i64 = 8 * 3600;
+/// 이 시간 동안 요청이 없으면 세션을 끊는다
+pub const SESSION_IDLE_SECS: i64 = 60 * 60;
+
+/// 로그인 성공 뒤 세션 만들기 → 토큰의 `sid`
+pub async fn create_session(ctx: &Ctx, admin_id: Uuid) -> PResult<Uuid> {
+    let sid = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO admin_sessions (id, admin_user_id, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))",
+    )
+    .bind(sid)
+    .bind(admin_id)
+    .bind(SESSION_TTL_SECS as f64)
+    .execute(&ctx.pool)
+    .await?;
+    Ok(sid)
+}
+
+/// 토큰의 세션이 살아 있고 운영자가 활성인지. 살아 있으면 마지막 사용 시각을 (1분에 한 번만) 갱신
+pub async fn session_admin(ctx: &Ctx, admin_id: Uuid, sid: Uuid) -> PResult<Option<AdminUser>> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "UPDATE admin_sessions s
+            SET last_seen_at = CASE WHEN s.last_seen_at < now() - interval '1 minute' THEN now() ELSE s.last_seen_at END
+           FROM admin_users u
+          WHERE s.id = $1 AND s.admin_user_id = $2 AND u.id = s.admin_user_id AND u.active
+            AND s.revoked_at IS NULL AND s.expires_at > now()
+            AND s.last_seen_at > now() - make_interval(secs => $3)
+         RETURNING u.email::text, u.role",
+    )
+    .bind(sid)
+    .bind(admin_id)
+    .bind(SESSION_IDLE_SECS as f64)
+    .fetch_optional(&ctx.pool)
+    .await?;
     Ok(row.map(|(email, role)| AdminUser {
-        id,
+        id: admin_id,
         email,
         role: Role::parse(&role).unwrap_or(Role::Viewer),
     }))
+}
+
+/// 로그아웃: 이 세션만, 또는 `all`이면 이 운영자의 모든 세션. 끊은 세션 수
+pub async fn logout(ctx: &Ctx, admin: &AdminUser, sid: Uuid, all: bool) -> PResult<i64> {
+    let n = sqlx::query(
+        "UPDATE admin_sessions SET revoked_at = now(), revoked_reason = $3
+          WHERE admin_user_id = $1 AND revoked_at IS NULL AND ($4 OR id = $2)",
+    )
+    .bind(admin.id)
+    .bind(sid)
+    .bind(if all { "logout_all" } else { "logout" })
+    .bind(all)
+    .execute(&ctx.pool)
+    .await?
+    .rows_affected() as i64;
+    audit(
+        ctx,
+        admin.id,
+        if all { "logout_all" } else { "logout" },
+        "admin_user",
+        &admin.id.to_string(),
+        serde_json::json!({ "sessions": n }),
+    )
+    .await?;
+    Ok(n)
 }
 
 #[cfg(test)]

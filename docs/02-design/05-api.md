@@ -201,7 +201,7 @@
 
 | 영역 | 주요 엔드포인트 |
 |---|---|
-| 인증 | `POST /auth/login` (비밀번호 + TOTP) |
+| 인증 | `POST /auth/login` (비밀번호 + TOTP, 같은 코드 재사용 거절 → 세션 토큰), `POST /auth/logout?all=` (이 기기 또는 모든 기기 세션 끊기). 유휴 60분·8시간이면 401 |
 | 대시보드 | `GET /dashboard` |
 | 주문·쿠폰 | `POST /coupons/{id}/reissue-link` (token_version 올림, 사유 필수), `GET /orders?q=`, `GET /orders/{orderNo}`, `GET /coupons?phone=&code=`, `GET /coupons/{id}` (번호 원문 열람 시 감사 로그), `GET /coupons/{id}/events` |
 | 발송 | `GET /notifications?status=failed`, `POST /notifications/{id}/retry`, `GET/PUT /message-templates` |

@@ -79,6 +79,7 @@ use utoipa::OpenApi;
         crate::admin::settlement_transfers_csv,
         crate::admin::notifications,
         crate::admin::otp_overview,
+        crate::admin::logout,
         crate::admin::banned_word_list,
         crate::admin::banned_word_add,
         crate::admin::banned_word_remove,

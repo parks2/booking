@@ -29,7 +29,14 @@ export function Shell() {
         <div className="who">
           <span>{me.data.email}</span>
           <span className="badge">{ROLE[me.data.role] ?? me.data.role}</span>
-          <button className="btn" onClick={() => { logout(); location.assign("/login"); }}>로그아웃</button>
+          <button className="btn" onClick={() => logout().then(() => location.assign("/login?out=1"))}>로그아웃</button>
+          <button
+            className="btn small"
+            style={{ border: "none", background: "none", textDecoration: "underline", padding: 0 }}
+            onClick={() => logout(true).then(() => location.assign("/login?out=all"))}
+          >
+            모든 기기에서 로그아웃
+          </button>
         </div>
       </nav>
       <main className="main">

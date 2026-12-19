@@ -20,6 +20,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 로그아웃: 서버 세션을 끊어 이 토큰은 남은 만료 시간과 관계없이 바로 막힌다. `?all=true`면 모든 기기 */
+        post: operations["admin_logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/banned-words": {
         parameters: {
             query?: never;
@@ -2039,6 +2056,13 @@ export interface components {
             expiresIn: number;
             token: string;
         };
+        LogoutResponse: {
+            /**
+             * Format: int64
+             * @description 끊은 세션 수
+             */
+            revoked: number;
+        };
         Merchant: {
             address: string;
             name: string;
@@ -2823,6 +2847,36 @@ export interface operations {
             };
             /** @description LOGIN_LOCKED */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_logout: {
+        parameters: {
+            query?: {
+                /** @description true면 이 운영자의 모든 기기(세션)에서 로그아웃 */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogoutResponse"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

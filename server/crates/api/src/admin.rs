@@ -44,6 +44,12 @@ use uuid::Uuid;
 /// 운영자 토큰 → 활성 운영자 (비활성화되면 바로 401)
 pub struct Admin(pub AdminUser);
 
+/// 운영자와 지금 토큰의 세션 ID (로그아웃용)
+pub struct AdminSession {
+    pub admin: AdminUser,
+    pub sid: Uuid,
+}
+
 impl<S> FromRequestParts<S> for Admin
 where
     S: Send + Sync,
@@ -51,6 +57,21 @@ where
 {
     type Rejection = ApiError;
 
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Admin(
+            AdminSession::from_request_parts(parts, state).await?.admin,
+        ))
+    }
+}
+
+impl<S> FromRequestParts<S> for AdminSession
+where
+    S: Send + Sync,
+    AppState: axum::extract::FromRef<S>,
+{
+    type Rejection = ApiError;
+
+    /// 토큰 서명·만료 → 세션(로그아웃·유휴 시간·만료)과 운영자 활성 여부를 매 요청 확인
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let app = <AppState as axum::extract::FromRef<S>>::from_ref(state);
         let token = parts
@@ -60,16 +81,17 @@ where
             .and_then(|v| v.strip_prefix("Bearer "))
             .ok_or(ApiError::Unauthorized)?;
         let c = app.jwt.verify(token).ok_or(ApiError::Unauthorized)?;
-        let id = match (c.kind, c.sub) {
-            (Kind::Admin, Some(sub)) => {
-                Uuid::parse_str(&sub).map_err(|_| ApiError::Unauthorized)?
-            }
+        let (id, sid) = match (c.kind, c.sub, c.sid) {
+            (Kind::Admin, Some(sub), Some(sid)) => (
+                Uuid::parse_str(&sub).map_err(|_| ApiError::Unauthorized)?,
+                Uuid::parse_str(&sid).map_err(|_| ApiError::Unauthorized)?,
+            ),
             _ => return Err(ApiError::Unauthorized),
         };
-        admin_auth::active_admin(&app.ctx, id)
+        let admin = admin_auth::session_admin(&app.ctx, id, sid)
             .await?
-            .map(Admin)
-            .ok_or(ApiError::Unauthorized)
+            .ok_or(ApiError::Unauthorized)?;
+        Ok(AdminSession { admin, sid })
     }
 }
 
@@ -100,11 +122,39 @@ pub async fn login(
     Json(r): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, ApiError> {
     let admin = admin_auth::login(&s.ctx, &r.email, &r.password, &r.otp).await?;
+    let sid = admin_auth::create_session(&s.ctx, admin.id).await?;
     Ok(Json(LoginResponse {
-        token: s.jwt.admin(admin.id),
+        token: s.jwt.admin(admin.id, sid),
         expires_in: crate::auth::ADMIN_TTL_SECS,
         admin,
     }))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct LogoutParams {
+    /// true면 이 운영자의 모든 기기(세션)에서 로그아웃
+    #[serde(default)]
+    pub all: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LogoutResponse {
+    /// 끊은 세션 수
+    pub revoked: i64,
+}
+
+/// 로그아웃: 서버 세션을 끊어 이 토큰은 남은 만료 시간과 관계없이 바로 막힌다. `?all=true`면 모든 기기
+#[utoipa::path(operation_id = "admin_logout", post, path = "/api/admin/v1/auth/logout", tag = "admin", security(("bearer" = [])),
+    params(LogoutParams), responses((status = 200, body = LogoutResponse), (status = 401, body = crate::error::Problem)))]
+pub async fn logout(
+    State(s): State<AppState>,
+    session: AdminSession,
+    Query(p): Query<LogoutParams>,
+) -> Result<Json<LogoutResponse>, ApiError> {
+    let revoked = admin_auth::logout(&s.ctx, &session.admin, session.sid, p.all).await?;
+    Ok(Json(LogoutResponse { revoked }))
 }
 
 #[utoipa::path(operation_id = "admin_me", get, path = "/api/admin/v1/me", tag = "admin", security(("bearer" = [])),
@@ -1048,6 +1098,7 @@ pub fn routes() -> axum::Router<AppState> {
     use axum::routing::{get, post, put};
     axum::Router::new()
         .route("/auth/login", post(login))
+        .route("/auth/logout", post(logout))
         .route("/me", get(me))
         .route("/products", get(products))
         .route("/products/{id}", get(product))
