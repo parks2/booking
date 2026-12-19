@@ -668,6 +668,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 벤더 목록 (사용 가능 쿠폰 수 포함) */
+        get: operations["admin_vendors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/vendors/{id}/refund-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 벤더 단위 사용 불가 일괄 환불 미리보기 (BR-43a 벤더 도산) */
+        get: operations["admin_vendor_refund_preview"];
+        put?: never;
+        /**
+         * 벤더 단위 일괄 환불 신청 (ops·finance): 벤더 판매 스위치를 끄고 상품 판매 중지 후 쿠폰마다 100% 환불.
+         *     `skipVendorCancel`은 재무 권한만 — 벤더 PIN 취소 없이 카드 취소
+         */
+        post: operations["admin_vendor_refund_all"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/otp": {
         parameters: {
             query?: never;
@@ -1376,7 +1414,7 @@ export interface components {
             rejectReason?: string | null;
             /** @description requested · vendor_cancelling · approved · processing · completed · rejected · needs_review */
             status: string;
-            /** @description not_required · pending · succeeded · failed_used · failed_error */
+            /** @description not_required · pending · succeeded · failed_used · failed_error · skipped(벤더 도산 일괄 환불에서 생략) */
             vendorCancel: string;
         };
         AdminResent: {
@@ -2164,6 +2202,8 @@ export interface components {
             expectedCount: number;
             /** @description 사유 (2~200자, 감사 로그) */
             reason: string;
+            /** @description 벤더 단위에서만: 벤더 PIN 취소를 생략하고 카드 취소만 (재무 권한) */
+            skipVendorCancel?: boolean;
         };
         /** @description 일괄 환불 묶음과 진행 상황 */
         RefundBatch: {
@@ -2191,6 +2231,8 @@ export interface components {
              */
             rejected: number;
             requestedBy: string;
+            /** @description 벤더 PIN 취소를 생략한 묶음 (벤더 도산) */
+            skipVendorCancel: boolean;
             /** Format: int64 */
             totalAmount: number;
         };
@@ -2378,6 +2420,27 @@ export interface components {
             url: string;
             /** Format: int32 */
             width: number;
+        };
+        VendorRefundPreview: {
+            batches: components["schemas"]["RefundBatch"][];
+            /** Format: int64 */
+            couponCount: number;
+            products: components["schemas"]["MerchantRefundProduct"][];
+            /** Format: int64 */
+            totalAmount: number;
+            vendor: components["schemas"]["VendorSummary"];
+        };
+        VendorSummary: {
+            /** @description 판매 스위치 (false면 이 벤더 상품을 팔지 않음) */
+            active: boolean;
+            /** Format: int64 */
+            activeCoupons: number;
+            code: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            productCount: number;
         };
         VerifyRequest: {
             code: string;
@@ -3782,6 +3845,106 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_vendors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorSummary"][];
+                };
+            };
+        };
+    };
+    admin_vendor_refund_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorRefundPreview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_vendor_refund_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundAllInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundBatch"];
+                };
+            };
+            /** @description FORBIDDEN (생략은 재무만) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description NOTHING_TO_REFUND · COUNT_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description REASON_REQUIRED */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

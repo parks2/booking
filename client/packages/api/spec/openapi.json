@@ -2238,6 +2238,157 @@
         ]
       }
     },
+    "/api/admin/v1/vendors": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "벤더 목록 (사용 가능 쿠폰 수 포함)",
+        "operationId": "admin_vendors",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VendorSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/vendors/{id}/refund-all": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "벤더 단위 사용 불가 일괄 환불 미리보기 (BR-43a 벤더 도산)",
+        "operationId": "admin_vendor_refund_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorRefundPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "벤더 단위 일괄 환불 신청 (ops·finance): 벤더 판매 스위치를 끄고 상품 판매 중지 후 쿠폰마다 100% 환불.\n`skipVendorCancel`은 재무 권한만 — 벤더 PIN 취소 없이 카드 취소",
+        "operationId": "admin_vendor_refund_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundAllInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundBatch"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (생략은 재무만)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOTHING_TO_REFUND · COUNT_CHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/otp": {
       "post": {
         "tags": [
@@ -4452,7 +4603,7 @@
           },
           "vendorCancel": {
             "type": "string",
-            "description": "not_required · pending · succeeded · failed_used · failed_error"
+            "description": "not_required · pending · succeeded · failed_used · failed_error · skipped(벤더 도산 일괄 환불에서 생략)"
           }
         }
       },
@@ -6936,6 +7087,10 @@
           "reason": {
             "type": "string",
             "description": "사유 (2~200자, 감사 로그)"
+          },
+          "skipVendorCancel": {
+            "type": "boolean",
+            "description": "벤더 단위에서만: 벤더 PIN 취소를 생략하고 카드 취소만 (재무 권한)"
           }
         }
       },
@@ -6953,7 +7108,8 @@
           "completedAmount",
           "inProgress",
           "needsReview",
-          "rejected"
+          "rejected",
+          "skipVendorCancel"
         ],
         "properties": {
           "completed": {
@@ -6995,6 +7151,10 @@
           },
           "requestedBy": {
             "type": "string"
+          },
+          "skipVendorCancel": {
+            "type": "boolean",
+            "description": "벤더 PIN 취소를 생략한 묶음 (벤더 도산)"
           },
           "totalAmount": {
             "type": "integer",
@@ -7627,6 +7787,76 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "VendorRefundPreview": {
+        "type": "object",
+        "required": [
+          "vendor",
+          "products",
+          "couponCount",
+          "totalAmount",
+          "batches"
+        ],
+        "properties": {
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundBatch"
+            }
+          },
+          "couponCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MerchantRefundProduct"
+            }
+          },
+          "totalAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/VendorSummary"
+          }
+        }
+      },
+      "VendorSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "active",
+          "productCount",
+          "activeCoupons"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "판매 스위치 (false면 이 벤더 상품을 팔지 않음)"
+          },
+          "activeCoupons": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productCount": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

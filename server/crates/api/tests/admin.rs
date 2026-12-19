@@ -1095,4 +1095,40 @@ async fn merchant_refund_routes_and_roles(pool: PgPool) {
         )
         .await;
     assert_eq!(s, 404);
+
+    // 벤더 단위
+    let (s, vs) = t
+        .call("GET", "/api/admin/v1/vendors", Some(&viewer), None, "")
+        .await;
+    assert_eq!(s, 200, "{vs}");
+    let vid = vs[0]["id"].as_str().unwrap().to_string();
+    let vuri = format!("/api/admin/v1/vendors/{vid}/refund-all");
+    let (s, p) = t.call("GET", &vuri, Some(&viewer), None, "").await;
+    assert_eq!(
+        (s, p["vendor"]["active"].as_bool()),
+        (200, Some(true)),
+        "{p}"
+    );
+    let (s, b) = t
+        .json(
+            "POST",
+            &vuri,
+            Some(&ops),
+            json!({ "reason": "벤더 도산", "expectedCount": 0, "skipVendorCancel": true }),
+        )
+        .await;
+    assert_eq!(
+        (s, b["code"].as_str()),
+        (403, Some("FORBIDDEN")),
+        "PIN 취소 생략은 재무만"
+    );
+    let (s, b) = t
+        .json(
+            "POST",
+            &vuri,
+            Some(&ops),
+            json!({ "reason": "벤더 도산", "expectedCount": 0 }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("NOTHING_TO_REFUND")));
 }

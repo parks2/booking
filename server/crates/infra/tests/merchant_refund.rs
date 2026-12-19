@@ -191,6 +191,7 @@ async fn br43a_merchant_refund_all(pool: PgPool) {
     let input = |reason: &str, n: i64| RefundAllInput {
         reason: reason.into(),
         expected_count: n,
+        skip_vendor_cancel: false,
     };
     assert_eq!(
         code(
@@ -362,6 +363,7 @@ async fn br43a_vendor_used_rejected_and_pending_skipped(pool: PgPool) {
         &RefundAllInput {
             reason: "벤더 통보로 사용 불가".into(),
             expected_count: 2,
+            skip_vendor_cancel: false,
         },
     )
     .await
@@ -372,4 +374,165 @@ async fn br43a_vendor_used_rejected_and_pending_skipped(pool: PgPool) {
     let p = mr::preview(&t.ctx, &fin, id(KAYAK_CLUB)).await.unwrap();
     let s = p.batches.iter().find(|x| x.id == batch.id).unwrap();
     assert_eq!((s.completed, s.rejected), (1, 1));
+}
+
+const MOCK_VENDOR: &str = "01940000-0000-7000-8002-000000000001";
+
+fn vinput(reason: &str, n: i64, skip: bool) -> RefundAllInput {
+    RefundAllInput {
+        reason: reason.into(),
+        expected_count: n,
+        skip_vendor_cancel: skip,
+    }
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br43a_vendor_refund_all(pool: PgPool) {
+    let t = setup(pool).await;
+    let ops = admin(&t, "ops@example.com", Role::Ops).await;
+    let a = buy(&t, CAFE, &[FRIEND]).await[0];
+    let b = buy(&t, "01940000-0000-7000-8004-000000000006", &[]).await[0]; // 베이커리
+    let surf = buy(&t, SURF, &[]).await[0]; // 직접 발행: 벤더 범위 밖
+    let (tr,): (String,) = sqlx::query_as("SELECT vendor_tr_id FROM coupons WHERE id = $1")
+        .bind(b)
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    t.vendor.mark_used(&tr);
+
+    let vs = mr::vendor_list(&t.ctx, &ops).await.unwrap();
+    assert_eq!((vs.len(), vs[0].active_coupons, vs[0].active), (1, 2, true));
+    let p = mr::vendor_preview(&t.ctx, &ops, id(MOCK_VENDOR))
+        .await
+        .unwrap();
+    assert_eq!(
+        (p.coupon_count, p.total_amount),
+        (
+            2,
+            14_500
+                + p.products
+                    .iter()
+                    .find(|x| x.name.contains("식빵"))
+                    .unwrap()
+                    .amount
+        )
+    );
+    assert_eq!(
+        code(
+            mr::vendor_refund_all(
+                &t.ctx,
+                &ops,
+                id(MOCK_VENDOR),
+                &vinput("벤더 영업 중단", 3, false)
+            )
+            .await
+            .unwrap_err()
+        ),
+        "COUNT_CHANGED"
+    );
+    let batch = mr::vendor_refund_all(
+        &t.ctx,
+        &ops,
+        id(MOCK_VENDOR),
+        &vinput("벤더 영업 중단 통보", 2, false),
+    )
+    .await
+    .unwrap();
+    assert!(!batch.skip_vendor_cancel);
+    let (active,): (bool,) = sqlx::query_as("SELECT active FROM vendors WHERE id = $1")
+        .bind(id(MOCK_VENDOR))
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    assert!(!active, "벤더 판매 스위치를 끈다");
+    let (on_sale,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM products WHERE vendor_id = $1 AND status = 'on_sale'")
+            .bind(id(MOCK_VENDOR))
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(on_sale, 0);
+
+    jobs::drain(&t.ctx).await.unwrap();
+    assert_eq!(coupon_status(&t, a).await, "cancelled");
+    assert_eq!(
+        coupon_status(&t, b).await,
+        "used",
+        "벤더가 사용됨으로 답하면 거절"
+    );
+    assert_eq!(coupon_status(&t, surf).await, "active");
+    let p = mr::vendor_preview(&t.ctx, &ops, id(MOCK_VENDOR))
+        .await
+        .unwrap();
+    assert_eq!((p.batches[0].completed, p.batches[0].rejected), (1, 1));
+    assert!(t
+        .sms
+        .sent()
+        .iter()
+        .any(|m| m.to == "01033334444" && text(&m.body).contains("보내신 분께 전액 환불")));
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM admin_audit_logs WHERE action = 'refund.vendor_all' AND target_id = $1",
+    )
+    .bind(MOCK_VENDOR)
+    .fetch_one(&t.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br43a_vendor_insolvent_skip_pin_cancel(pool: PgPool) {
+    let t = setup(pool).await;
+    let ops = admin(&t, "ops@example.com", Role::Ops).await;
+    let fin = admin(&t, "fin@example.com", Role::Finance).await;
+    let a = buy(&t, CAFE, &[]).await[0];
+    let b = buy(&t, CAFE, &[]).await[0];
+    // 벤더가 사라져 사용 여부를 확인할 수 없다 (생략하면 벤더 쪽 사용 기록과 상관없이 환불된다)
+    let (tr,): (String,) = sqlx::query_as("SELECT vendor_tr_id FROM coupons WHERE id = $1")
+        .bind(b)
+        .fetch_one(&t.ctx.pool)
+        .await
+        .unwrap();
+    t.vendor.mark_used(&tr);
+
+    assert_eq!(
+        code(
+            mr::vendor_refund_all(&t.ctx, &ops, id(MOCK_VENDOR), &vinput("벤더 도산", 2, true))
+                .await
+                .unwrap_err()
+        ),
+        "FORBIDDEN",
+        "생략은 재무만"
+    );
+    assert_eq!(
+        code(
+            mr::refund_all(&t.ctx, &fin, id(SURF_SCHOOL), &vinput("폐업 확인", 0, true))
+                .await
+                .unwrap_err()
+        ),
+        "SKIP_NOT_ALLOWED"
+    );
+    let batch = mr::vendor_refund_all(
+        &t.ctx,
+        &fin,
+        id(MOCK_VENDOR),
+        &vinput("벤더 도산(파산 공고)", 2, true),
+    )
+    .await
+    .unwrap();
+    assert!(batch.skip_vendor_cancel);
+    jobs::drain(&t.ctx).await.unwrap();
+    for c in [a, b] {
+        assert_eq!(coupon_status(&t, c).await, "cancelled");
+    }
+    let vc: Vec<(String, String)> =
+        sqlx::query_as("SELECT vendor_cancel, status FROM refunds WHERE batch_id = $1")
+            .bind(batch.id)
+            .fetch_all(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert!(
+        vc.iter().all(|(v, s)| v == "skipped" && s == "completed"),
+        "{vc:?}"
+    );
 }

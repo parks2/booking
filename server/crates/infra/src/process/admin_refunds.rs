@@ -46,7 +46,7 @@ pub struct RefundSummary {
     pub method: String,
     /// requested · vendor_cancelling · approved · processing · completed · rejected · needs_review
     pub status: String,
-    /// not_required · pending · succeeded · failed_used · failed_error
+    /// not_required · pending · succeeded · failed_used · failed_error · skipped(벤더 도산 일괄 환불에서 생략)
     pub vendor_cancel: String,
     pub order_no: String,
     pub coupon_id: Option<Uuid>,

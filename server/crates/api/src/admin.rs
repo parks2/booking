@@ -25,6 +25,7 @@ use infra::process::expiry_notices::{
 use infra::process::media::{self, Slot, Uploaded};
 use infra::process::merchant_refunds::{
     self as mr, MerchantRefundPreview, MerchantSummary, RefundAllInput, RefundBatch,
+    VendorRefundPreview, VendorSummary,
 };
 use infra::process::mms_templates::{
     self as tpl, Draft, Preview, ProductMmsPreview, TemplateDetail, TemplateSummary, TestSent,
@@ -646,6 +647,45 @@ pub async fn merchant_refund_all(
     Ok(Json(mr::refund_all(&s.ctx, &a, id, &b).await?))
 }
 
+/// 벤더 목록 (사용 가능 쿠폰 수 포함)
+#[utoipa::path(operation_id = "admin_vendors", get, path = "/api/admin/v1/vendors", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = Vec<VendorSummary>)))]
+pub async fn vendors(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<Vec<VendorSummary>>, ApiError> {
+    Ok(Json(mr::vendor_list(&s.ctx, &a).await?))
+}
+
+/// 벤더 단위 사용 불가 일괄 환불 미리보기 (BR-43a 벤더 도산)
+#[utoipa::path(operation_id = "admin_vendor_refund_preview", get, path = "/api/admin/v1/vendors/{id}/refund-all", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)),
+    responses((status = 200, body = VendorRefundPreview), (status = 404, body = crate::error::Problem)))]
+pub async fn vendor_refund_preview(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+) -> Result<Json<VendorRefundPreview>, ApiError> {
+    Ok(Json(mr::vendor_preview(&s.ctx, &a, id).await?))
+}
+
+/// 벤더 단위 일괄 환불 신청 (ops·finance): 벤더 판매 스위치를 끄고 상품 판매 중지 후 쿠폰마다 100% 환불.
+/// `skipVendorCancel`은 재무 권한만 — 벤더 PIN 취소 없이 카드 취소
+#[utoipa::path(operation_id = "admin_vendor_refund_all", post, path = "/api/admin/v1/vendors/{id}/refund-all", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = RefundAllInput,
+    responses((status = 200, body = RefundBatch),
+              (status = 403, body = crate::error::Problem, description = "FORBIDDEN (생략은 재무만)"),
+              (status = 409, body = crate::error::Problem, description = "NOTHING_TO_REFUND · COUNT_CHANGED"),
+              (status = 422, body = crate::error::Problem, description = "REASON_REQUIRED")))]
+pub async fn vendor_refund_all(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RefundAllInput>,
+) -> Result<Json<RefundBatch>, ApiError> {
+    Ok(Json(mr::vendor_refund_all(&s.ctx, &a, id, &b).await?))
+}
+
 /// 만료 통지 설정·최근 실적·지금 실행 시 대상 수 (BR-50)
 #[utoipa::path(operation_id = "admin_expiry_notice_settings", get, path = "/api/admin/v1/settings/expiry-notice", tag = "admin", security(("bearer" = [])),
     responses((status = 200, body = ExpiryNoticeOverview)))]
@@ -893,6 +933,11 @@ pub fn routes() -> axum::Router<AppState> {
         .route(
             "/merchants/{id}/refund-all",
             get(merchant_refund_preview).post(merchant_refund_all),
+        )
+        .route("/vendors", get(vendors))
+        .route(
+            "/vendors/{id}/refund-all",
+            get(vendor_refund_preview).post(vendor_refund_all),
         )
         .route("/notifications", get(notifications))
         .route("/banned-words", get(banned_word_list).post(banned_word_add))

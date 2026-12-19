@@ -119,6 +119,8 @@ export const adminKeys = {
   refunds: (status: string, kind: string, overdue: boolean, batch: string) => ["admin", "refunds", status, kind, overdue, batch] as const,
   merchants: (q: string) => ["admin", "merchants", q] as const,
   merchantRefund: (id: string) => ["admin", "merchant-refund", id] as const,
+  vendors: ["admin", "vendors"] as const,
+  vendorRefund: (id: string) => ["admin", "vendor-refund", id] as const,
   refund: (id: string) => ["admin", "refund", id] as const,
   expiryNotice: ["admin", "settings", "expiry-notice"] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
@@ -745,11 +747,41 @@ export function useMerchantRefundAll(id: string) {
   const { api } = useAdmin();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { reason: string; expectedCount: number }) =>
+    mutationFn: (body: { reason: string; expectedCount: number; skipVendorCancel?: boolean }) =>
       unwrap(api.POST("/api/admin/v1/merchants/{id}/refund-all", { params: { path: { id } }, body })),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: adminKeys.merchantRefund(id) });
       qc.invalidateQueries({ queryKey: ["admin", "merchants"] });
+      qc.invalidateQueries({ queryKey: ["admin", "refunds"] });
+    },
+  });
+}
+
+export type VendorSummary = S["VendorSummary"];
+export type VendorRefundPreview = S["VendorRefundPreview"];
+
+export function useAdminVendors() {
+  const { api } = useAdmin();
+  return useQuery({ queryKey: adminKeys.vendors, queryFn: () => unwrap(api.GET("/api/admin/v1/vendors")) });
+}
+
+export function useVendorRefundPreview(id: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.vendorRefund(id),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/vendors/{id}/refund-all", { params: { path: { id } } })),
+  });
+}
+
+export function useVendorRefundAll(id: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { reason: string; expectedCount: number; skipVendorCancel?: boolean }) =>
+      unwrap(api.POST("/api/admin/v1/vendors/{id}/refund-all", { params: { path: { id } }, body })),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: adminKeys.vendorRefund(id) });
+      qc.invalidateQueries({ queryKey: adminKeys.vendors });
       qc.invalidateQueries({ queryKey: ["admin", "refunds"] });
     },
   });
