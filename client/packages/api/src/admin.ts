@@ -1226,3 +1226,11 @@ export function useCreateTerm() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "terms"] }),
   });
 }
+
+export type LaunchCheck = S["LaunchCheck"];
+
+/** 운영 전환 점검 */
+export function useLaunchCheck() {
+  const { api } = useAdmin();
+  return useQuery({ queryKey: ["admin", "launch-check"], queryFn: () => unwrap(api.GET("/api/admin/v1/launch-check")) });
+}

@@ -734,6 +734,32 @@
         ]
       }
     },
+    "/api/admin/v1/launch-check": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "운영 전환 점검: 가짜 연동·로컬 저장소·등록 안 된 문구·약관 등 (값은 보여 주지 않음)",
+        "operationId": "admin_launch_check",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchCheck"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/me": {
       "get": {
         "tags": [
@@ -9225,6 +9251,14 @@
           }
         }
       },
+      "CheckLevel": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "warn",
+          "fail"
+        ]
+      },
       "ConfirmRequest": {
         "type": "object",
         "required": [
@@ -10495,6 +10529,57 @@
           },
           "temporaryPassword": {
             "type": "string"
+          }
+        }
+      },
+      "LaunchCheck": {
+        "type": "object",
+        "required": [
+          "appEnv",
+          "items",
+          "ready"
+        ],
+        "properties": {
+          "appEnv": {
+            "type": "string",
+            "description": "local · staging · production"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LaunchCheckItem"
+            }
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "fail이 하나도 없으면 true"
+          }
+        }
+      },
+      "LaunchCheckItem": {
+        "type": "object",
+        "required": [
+          "key",
+          "group",
+          "label",
+          "level",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/CheckLevel"
           }
         }
       },

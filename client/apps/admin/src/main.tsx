@@ -24,6 +24,7 @@ import { ProductPage } from "./pages/ProductPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 import { MessageTemplatePage, MessageTemplatesPage } from "./pages/MessageTemplatesPage";
 import { TermsPage } from "./pages/TermsPage";
+import { LaunchCheckPage } from "./pages/LaunchCheckPage";
 import { BannedWordsPage } from "./pages/BannedWordsPage";
 import { CouponPage } from "./pages/CouponPage";
 import { CouponsPage } from "./pages/CouponsPage";
@@ -62,6 +63,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="message-templates" element={<MessageTemplatesPage />} />
               <Route path="message-templates/:code" element={<MessageTemplatePage />} />
               <Route path="terms" element={<TermsPage />} />
+              <Route path="launch-check" element={<LaunchCheckPage />} />
               <Route path="orders" element={<OrdersPage />} />
               <Route path="orders/:orderNo" element={<OrderPage />} />
               <Route path="coupons" element={<CouponsPage />} />

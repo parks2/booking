@@ -1278,6 +1278,16 @@ pub async fn preview_message_template(
     Ok(Json(refdata::preview(&a, &code, &b)?))
 }
 
+/// 운영 전환 점검: 가짜 연동·로컬 저장소·등록 안 된 문구·약관 등 (값은 보여 주지 않음)
+#[utoipa::path(operation_id = "admin_launch_check", get, path = "/api/admin/v1/launch-check", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = infra::process::launch_check::LaunchCheck)))]
+pub async fn launch_check(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<infra::process::launch_check::LaunchCheck>, ApiError> {
+    Ok(Json(infra::process::launch_check::run(&s.ctx, &a).await?))
+}
+
 #[utoipa::path(operation_id = "admin_terms", get, path = "/api/admin/v1/terms", tag = "admin", security(("bearer" = [])),
     responses((status = 200, body = Vec<TermView>)))]
 pub async fn terms(
@@ -1574,6 +1584,7 @@ pub fn routes() -> axum::Router<AppState> {
             post(preview_message_template),
         )
         .route("/terms", get(terms).post(create_term))
+        .route("/launch-check", get(launch_check))
         .route("/vendors", get(vendors))
         .route(
             "/merchants/{id}/settle-account",

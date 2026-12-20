@@ -80,6 +80,7 @@ use utoipa::OpenApi;
         crate::admin::preview_message_template,
         crate::admin::terms,
         crate::admin::create_term,
+        crate::admin::launch_check,
         crate::admin::no_show_reports,
         crate::admin::decide_no_show,
         crate::admin::merchant_accounts,

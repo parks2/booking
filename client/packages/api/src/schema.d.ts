@@ -222,6 +222,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/launch-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 운영 전환 점검: 가짜 연동·로컬 저장소·등록 안 된 문구·약관 등 (값은 보여 주지 않음) */
+        get: operations["admin_launch_check"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/me": {
         parameters: {
             query?: never;
@@ -2789,6 +2806,8 @@ export interface components {
             /** @description 10자 이상, 문자와 숫자 섞기, 아이디 넣지 않기 */
             newPassword: string;
         };
+        /** @enum {string} */
+        CheckLevel: "ok" | "warn" | "fail";
         ConfirmRequest: {
             /** Format: int64 */
             amount: number;
@@ -3205,6 +3224,20 @@ export interface components {
         IssuedPassword: {
             account: components["schemas"]["MerchantAccount"];
             temporaryPassword: string;
+        };
+        LaunchCheck: {
+            /** @description local · staging · production */
+            appEnv: string;
+            items: components["schemas"]["LaunchCheckItem"][];
+            /** @description fail이 하나도 없으면 true */
+            ready: boolean;
+        };
+        LaunchCheckItem: {
+            detail: string;
+            group: string;
+            key: string;
+            label: string;
+            level: components["schemas"]["CheckLevel"];
         };
         LoginRequest: {
             email: string;
@@ -5375,6 +5408,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_launch_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchCheck"];
                 };
             };
         };

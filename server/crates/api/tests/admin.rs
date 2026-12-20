@@ -1762,3 +1762,47 @@ async fn message_templates_and_terms_admin(pool: PgPool) {
         .iter()
         .any(|x| x["version"] == "2027.01"));
 }
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn launch_check_lists_mock_and_local_setup(pool: PgPool) {
+    let t = T::new(pool.clone()).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let cs = t.admin("cs@example.com", Role::Cs).await;
+    let uri = "/api/admin/v1/launch-check";
+    let (s, _) = t.call("GET", uri, Some(&cs), None, "").await;
+    assert_eq!(s, 403);
+    let (s, b) = t.call("GET", uri, Some(&ops), None, "").await;
+    assert_eq!(s, 200, "{b}");
+    let level = |key: &str| {
+        b["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["key"] == key)
+            .unwrap_or_else(|| panic!("{key} 없음: {b}"))["level"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    // 테스트는 가짜 연동 + 메모리 저장소 → 운영 불가
+    assert_eq!(b["ready"], false);
+    assert_eq!(level("payments"), "fail");
+    assert_eq!(level("storage"), "fail");
+    assert_eq!(level("templates"), "ok");
+
+    // 템플릿을 지우면 빠진 코드가 보인다
+    sqlx::query("DELETE FROM message_templates WHERE code = 'M-12'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, b) = t.call("GET", uri, Some(&ops), None, "").await;
+    let tpl = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == "templates")
+        .unwrap()
+        .clone();
+    assert_eq!(tpl["level"], "fail");
+    assert!(tpl["detail"].as_str().unwrap().contains("M-12"), "{tpl}");
+}
