@@ -122,13 +122,15 @@ sequenceDiagram
 | GET | `/events` | **SSE**. `notice` 이벤트(`partner_notices` 요약). 30초마다 keep-alive (BR-113) |
 | GET | `/notices?unacked=1` | 안내 목록(폴링 대체) |
 | POST | `/notices/{id}/ack` | 팝업 확인 |
-| GET | `/bookings?from=&to=&status=` | 자기 숙소 예약 목록 |
-| GET | `/bookings/{no}` | 상세. 연락처 원문은 BR-109 기간에만, `?reveal=phone` 호출 시 접근 기록 |
-| POST | `/bookings/{no}/approve` | 승인(owner). 마감 지나면 `409 APPROVAL_EXPIRED` |
-| POST | `/bookings/{no}/reject` | 거절 `{reason: full\|facility\|other, memo}` (owner) |
-| POST | `/bookings/{no}/check-in` | 체크인 처리 |
-| POST | `/bookings/{no}/no-show` | 노쇼 신고(운영자 확인 대기) |
-| GET/PUT | `/rooms/{roomTypeId}/calendar?month=` | 재고 수·판매 중지 수정(owner). 요금은 읽기 전용. `sold`보다 적게 줄이면 `422 BELOW_SOLD` |
+| GET | `/bookings?from=&to=&status=&page=` | 자기 숙소 예약 목록(승인 대기 먼저, 체크인 날짜 순). status = awaiting_approval·confirmed·completed·no_show·cancelled(취소·거절). 이름은 연락처 기간 밖이면 가림 ✅ |
+| GET | `/bookings/{no}` · `/bookings/today` | 상세(할 수 있는 일 `canApprove`·`canCheckIn`·`canReportNoShow`, 이력, 노쇼 신고 마감) · 오늘 요약(승인 대기·가장 빠른 마감·오늘 체크인, 숙소 유무) ✅ |
+| POST | `/bookings/{no}/reveal-phone` | 연락처 원문. BR-109 기간 밖이면 403 `CONTACT_CLOSED`. 열 때마다 `merchant_access_logs(booking_phone_reveal)` ✅ |
+| POST | `/bookings/{no}/approve` | 승인(owner). 마감 지나면 `409 APPROVAL_EXPIRED` ✅ |
+| POST | `/bookings/{no}/reject` | 거절 `{reason: full\|facility\|other, memo}` (owner, 기타는 메모 필수, 422 `INVALID_REASON`). 이력 사유 `merchant_rejected:{reason}` ✅ |
+| POST | `/bookings/{no}/check-in` | 체크인 처리(직원도). 확정 예약을 체크인 날부터 체크아웃 전날까지 ✅ |
+| POST | `/bookings/{no}/no-show` | 노쇼 신고(직원도, 체크인 시각 ~ 다음 날 12시 KST, 체크인한 예약 불가). 운영자 확인 대기 동안 이용 완료 배치가 건너뛴다. 운영 어드민 `GET /no-show-reports`·`POST /bookings/{no}/no-show-decision {confirm, memo}`(운영·상담, 감사 로그) → `no_show` 또는 평소처럼 이용 완료 ✅ |
+| GET | `/rooms` | 내 직접 계약 객실 ✅ |
+| GET/PUT | `/rooms/{roomTypeId}/calendar?month=` | 재고 수·판매 중지 수정(owner, `{changes:[{date, allotment?, closed?}]}` 한 번에 62일까지, 날짜 순서로 잠금). 요금은 읽기 전용. `sold`보다 적게 줄이면 `422 BELOW_SOLD`, 지난 날짜·요금 없는 날짜 422 `INVALID_CHANGE` ✅ |
 | GET/POST/PUT | `/staff` | 직원 계정(owner) |
 | GET/PUT | `/notify-settings` | 이벤트별 채널·방해 금지·문자 전환 시간 |
 | POST | `/contacts` → `POST /contacts/{id}/verify` | 알림 번호 등록(OTP 확인, 최대 3개) |

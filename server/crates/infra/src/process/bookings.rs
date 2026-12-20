@@ -1132,6 +1132,7 @@ pub async fn complete_finished(ctx: &Ctx) -> PResult<usize> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "UPDATE bookings SET status = 'completed', completed_at = now()
          WHERE status = 'confirmed'
+           AND NOT (no_show_reported_at IS NOT NULL AND no_show_decision IS NULL)
            AND ((date_trunc('day', end_at AT TIME ZONE 'Asia/Seoul') + interval '1 day') AT TIME ZONE 'Asia/Seoul') <= now()
          RETURNING id",
     )

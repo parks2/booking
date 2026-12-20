@@ -35,6 +35,7 @@ use infra::process::paging::{Page, PageParams};
 use infra::process::partner_auth::{
     self as pa, IssuedPassword, MerchantAccount, NewMerchantAccount,
 };
+use infra::process::partner_bookings::{self as pbk, NoShowReport};
 use infra::process::partner_settlements::{
     self as ps, AffiliateInput, AffiliateStatement, PartnerGenerateResult, PartnerSettlementDetail,
     PartnerSettlementFilter, PartnerSettlementSummary,
@@ -1172,6 +1173,42 @@ pub async fn republish(
     Ok(Json(tpl::republish(&s.ctx, &a, id, p.version).await?))
 }
 
+// ── 직접 계약 숙소 노쇼 확인 (BR-104) ──
+
+/// 확인 대기 노쇼 신고 (오래된 것부터)
+#[utoipa::path(operation_id = "admin_no_show_reports", get, path = "/api/admin/v1/no-show-reports", tag = "admin", security(("bearer" = [])),
+    params(PageParams), responses((status = 200, body = Page<NoShowReport>)))]
+pub async fn no_show_reports(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<NoShowReport>>, ApiError> {
+    Ok(Json(pbk::no_show_reports(&s.ctx, &a, &pg).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NoShowDecision {
+    /// true: 노쇼 확정(정산 포함) · false: 노쇼 아님(평소처럼 이용 완료)
+    pub confirm: bool,
+    /// 확인 내용 (2~200자, 감사 로그)
+    pub memo: String,
+}
+
+/// 노쇼 신고 확인 (운영·상담)
+#[utoipa::path(operation_id = "admin_no_show_decide", post, path = "/api/admin/v1/bookings/{no}/no-show-decision", tag = "admin", security(("bearer" = [])),
+    params(("no" = String, Path)), request_body = NoShowDecision,
+    responses((status = 204), (status = 409, body = crate::error::Problem)))]
+pub async fn decide_no_show(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(no): Path<String>,
+    Json(b): Json<NoShowDecision>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    pbk::decide_no_show(&s.ctx, &a, &no, b.confirm, &b.memo).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 // ── 벤더·공급사 정산, 항공 제휴 (BR-93·95) ──
 
 /// 벤더·공급사 정산 목록
@@ -1381,6 +1418,8 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/coupons", get(coupons))
         .route("/coupons/{id}", get(coupon))
         .route("/coupons/{id}/reveal-code", post(reveal_coupon_code))
+        .route("/no-show-reports", get(no_show_reports))
+        .route("/bookings/{no}/no-show-decision", post(decide_no_show))
         .route("/coupons/{id}/resend", post(resend_coupon))
         .route("/coupons/{id}/reissue-link", post(reissue_coupon_link))
         .route("/refunds", get(refunds))

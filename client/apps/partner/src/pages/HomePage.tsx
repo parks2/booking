@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { PARTNER_SETTLEMENT_STATUS, useMySettlements, usePartnerMe, useRedemptions, won } from "@yeogi/api";
+import { PARTNER_SETTLEMENT_STATUS, useBookingToday, useMySettlements, usePartnerMe, useRedemptions, won } from "@yeogi/api";
 
 /** 홈: 쿠폰 확인 바로 가기, 오늘 사용 처리, 대표는 최근 정산 */
 export function HomePage() {
@@ -9,6 +9,7 @@ export function HomePage() {
     <div className="stack">
       <h1>안녕하세요, {me.data?.name}님</h1>
       <Link to="/coupons" className="btn primary big-btn" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>쿠폰 확인</Link>
+      <TodayBookings />
       <TodayRedemptions />
       {owner ? <LatestSettlement /> : <p className="panel muted small">정산은 대표 계정에서 볼 수 있어요.</p>}
     </div>
@@ -45,6 +46,28 @@ function TodayRedemptions() {
         <span>오늘 사용 처리</span>
         <strong className="big num">{q.data ? `${q.data.count}건` : "…"}</strong>
         <span className="small muted">{q.data ? won(q.data.amount) : ""}</span>
+      </Link>
+    </section>
+  );
+}
+
+/** 숙소가 있는 가맹점: 승인 대기·오늘 체크인 */
+function TodayBookings() {
+  const q = useBookingToday();
+  const t = q.data;
+  if (!t?.hasStay) return null;
+  return (
+    <section className="panel stack" aria-label="오늘 예약">
+      {t.awaiting > 0 && (
+        <Link to="/bookings?status=awaiting_approval" className="notice" style={{ display: "block" }}>
+          <strong className="err">승인 대기 {t.awaiting}건</strong>
+          {t.nextDueAt && <span className="small"> · 가장 빠른 마감 {new Date(t.nextDueAt).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" })}</span>}
+        </Link>
+      )}
+      <Link to="/bookings" className="card-link">
+        <span>오늘 체크인</span>
+        <strong className="big num">{t.checkedIn} / {t.checkIns}건</strong>
+        <span className="small muted">처리 / 예정</span>
       </Link>
     </section>
   );

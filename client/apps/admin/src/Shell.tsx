@@ -21,6 +21,7 @@ export function Shell() {
         <NavLink to="/refunds">환불</NavLink>
         <NavLink to="/expiry-notice">만료 통지</NavLink>
         <NavLink to="/merchants">가맹점</NavLink>
+        <NavLink to="/no-show">노쇼 신고</NavLink>
         <NavLink to="/vendors">벤더</NavLink>
         <NavLink to="/settlements">정산</NavLink>
         <NavLink to="/partner-settlements">벤더·공급사 정산</NavLink>

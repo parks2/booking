@@ -1103,3 +1103,30 @@ export function useOtpOverview() {
     queryFn: () => unwrap(api.GET("/api/admin/v1/otp-overview")),
   });
 }
+
+// ── 직접 계약 숙소 노쇼 확인 (BR-104) ──
+export type NoShowReport = S["NoShowReport"];
+
+export function useNoShowReports(page = 1) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: ["admin", "no-show-reports", page],
+    queryFn: () => unwrap(api.GET("/api/admin/v1/no-show-reports", { params: { query: { page } } })),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useDecideNoShow() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (a: { no: string; confirm: boolean; memo: string }) => {
+      const r = await api.POST("/api/admin/v1/bookings/{no}/no-show-decision", {
+        params: { path: { no: a.no } },
+        body: { confirm: a.confirm, memo: a.memo },
+      });
+      if (!r.response.ok) throw new ApiError(r.response.status, (r.error ?? {}) as ConstructorParameters<typeof ApiError>[1]);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "no-show-reports"] }),
+  });
+}

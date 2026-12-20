@@ -8,6 +8,7 @@ import { MerchantsPage } from "./pages/MerchantsPage";
 import { VendorPage } from "./pages/VendorPage";
 import { VendorsPage } from "./pages/VendorsPage";
 import { PartnerSettlementsPage } from "./pages/PartnerSettlementsPage";
+import { NoShowPage } from "./pages/NoShowPage";
 import { PartnerSettlementPage } from "./pages/PartnerSettlementPage";
 import { SettlementPage } from "./pages/SettlementPage";
 import { SettlementsPage } from "./pages/SettlementsPage";
@@ -70,6 +71,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="vendors/:id" element={<VendorPage />} />
               <Route path="settlements" element={<SettlementsPage />} />
               <Route path="settlements/:id" element={<SettlementPage />} />
+              <Route path="no-show" element={<NoShowPage />} />
               <Route path="partner-settlements" element={<PartnerSettlementsPage />} />
               <Route path="partner-settlements/:id" element={<PartnerSettlementPage />} />
             </Route>

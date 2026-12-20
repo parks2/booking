@@ -12,6 +12,10 @@ use axum::{
 };
 use infra::process::paging::{Page, PageParams};
 use infra::process::partner_auth::{self as pa, MerchantUser};
+use infra::process::partner_bookings::{
+    self as pb, BookingFilter, BookingToday, CalendarDay, CalendarUpdate, PartnerBooking,
+    PartnerBookingDetail, PartnerRoom, RejectRequest, RevealedPhone, RoomCalendar,
+};
 use infra::process::partner_coupons::{self as pc, CouponCheck, PinStatus, Redeemed, Redemptions};
 use infra::process::settlements::{self as st, PartnerSettlement, PartnerSettlementView};
 use serde::{Deserialize, Serialize};
@@ -310,6 +314,149 @@ pub async fn redemptions(
     Ok(Json(pc::redemptions(&s.ctx, &session.user, q.date).await?))
 }
 
+// ---------------------------------------------------------------- 예약·객실 (08-partner-admin §4.1)
+
+#[utoipa::path(operation_id = "partner_bookings_today", get, path = "/api/partner/v1/bookings/today", tag = "partner", security(("bearer" = [])),
+    responses((status = 200, body = BookingToday)))]
+pub async fn bookings_today(
+    State(s): State<AppState>,
+    session: PartnerSession,
+) -> Result<Json<BookingToday>, ApiError> {
+    Ok(Json(pb::today(&s.ctx, &session.user).await?))
+}
+
+/// 내 숙소 예약 목록: 승인 대기 먼저, 그다음 체크인 날짜 순
+#[utoipa::path(operation_id = "partner_bookings", get, path = "/api/partner/v1/bookings", tag = "partner", security(("bearer" = [])),
+    params(BookingFilter, PageParams), responses((status = 200, body = Page<PartnerBooking>)))]
+pub async fn bookings(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Query(f): Query<BookingFilter>,
+    Query(p): Query<PageParams>,
+) -> Result<Json<Page<PartnerBooking>>, ApiError> {
+    Ok(Json(pb::list(&s.ctx, &session.user, &f, &p).await?))
+}
+
+#[utoipa::path(operation_id = "partner_booking", get, path = "/api/partner/v1/bookings/{no}", tag = "partner", security(("bearer" = [])),
+    params(("no" = String, Path)),
+    responses((status = 200, body = PartnerBookingDetail), (status = 404, body = crate::error::Problem)))]
+pub async fn booking(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(no): Path<String>,
+) -> Result<Json<PartnerBookingDetail>, ApiError> {
+    Ok(Json(pb::detail(&s.ctx, &session.user, &no).await?))
+}
+
+/// 투숙객 연락처 원문 (체크인 3일 전 ~ 체크아웃 다음 날, 열람 기록)
+#[utoipa::path(operation_id = "partner_booking_reveal_phone", post, path = "/api/partner/v1/bookings/{no}/reveal-phone", tag = "partner", security(("bearer" = [])),
+    params(("no" = String, Path)),
+    responses((status = 200, body = RevealedPhone), (status = 403, body = crate::error::Problem, description = "CONTACT_CLOSED")))]
+pub async fn booking_reveal_phone(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    ip: crate::client_ip::ClientIp,
+    Path(no): Path<String>,
+) -> Result<Json<RevealedPhone>, ApiError> {
+    Ok(Json(
+        pb::reveal_phone(&s.ctx, &session.user, &no, ip.0).await?,
+    ))
+}
+
+/// 승인 (대표만). 마감이 지났으면 409 APPROVAL_EXPIRED
+#[utoipa::path(operation_id = "partner_booking_approve", post, path = "/api/partner/v1/bookings/{no}/approve", tag = "partner", security(("bearer" = [])),
+    params(("no" = String, Path)),
+    responses((status = 200, body = PartnerBookingDetail), (status = 403, body = crate::error::Problem), (status = 409, body = crate::error::Problem)))]
+pub async fn booking_approve(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(no): Path<String>,
+) -> Result<Json<PartnerBookingDetail>, ApiError> {
+    pb::approve(&s.ctx, &session.user, &no).await?;
+    Ok(Json(pb::detail(&s.ctx, &session.user, &no).await?))
+}
+
+/// 거절 (대표만) → 재고 복구, 고객 전액 환불
+#[utoipa::path(operation_id = "partner_booking_reject", post, path = "/api/partner/v1/bookings/{no}/reject", tag = "partner", security(("bearer" = [])),
+    params(("no" = String, Path)), request_body = RejectRequest,
+    responses((status = 200, body = PartnerBookingDetail), (status = 422, body = crate::error::Problem)))]
+pub async fn booking_reject(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(no): Path<String>,
+    Json(r): Json<RejectRequest>,
+) -> Result<Json<PartnerBookingDetail>, ApiError> {
+    pb::reject(&s.ctx, &session.user, &no, &r).await?;
+    Ok(Json(pb::detail(&s.ctx, &session.user, &no).await?))
+}
+
+#[utoipa::path(operation_id = "partner_booking_check_in", post, path = "/api/partner/v1/bookings/{no}/check-in", tag = "partner", security(("bearer" = [])),
+    params(("no" = String, Path)),
+    responses((status = 200, body = PartnerBookingDetail), (status = 409, body = crate::error::Problem)))]
+pub async fn booking_check_in(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(no): Path<String>,
+) -> Result<Json<PartnerBookingDetail>, ApiError> {
+    Ok(Json(pb::check_in(&s.ctx, &session.user, &no).await?))
+}
+
+/// 노쇼 신고 (체크인 시각 ~ 다음 날 12시). 운영자가 확인한다
+#[utoipa::path(operation_id = "partner_booking_no_show", post, path = "/api/partner/v1/bookings/{no}/no-show", tag = "partner", security(("bearer" = [])),
+    params(("no" = String, Path)),
+    responses((status = 200, body = PartnerBookingDetail), (status = 409, body = crate::error::Problem)))]
+pub async fn booking_no_show(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(no): Path<String>,
+) -> Result<Json<PartnerBookingDetail>, ApiError> {
+    Ok(Json(pb::report_no_show(&s.ctx, &session.user, &no).await?))
+}
+
+#[utoipa::path(operation_id = "partner_rooms", get, path = "/api/partner/v1/rooms", tag = "partner", security(("bearer" = [])),
+    responses((status = 200, body = Vec<PartnerRoom>)))]
+pub async fn rooms(
+    State(s): State<AppState>,
+    session: PartnerSession,
+) -> Result<Json<Vec<PartnerRoom>>, ApiError> {
+    Ok(Json(pb::rooms(&s.ctx, &session.user).await?))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MonthParams {
+    /// YYYY-MM
+    pub month: String,
+}
+
+#[utoipa::path(operation_id = "partner_room_calendar", get, path = "/api/partner/v1/rooms/{id}/calendar", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path), MonthParams), responses((status = 200, body = RoomCalendar)))]
+pub async fn room_calendar(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<MonthParams>,
+) -> Result<Json<RoomCalendar>, ApiError> {
+    Ok(Json(
+        pb::calendar(&s.ctx, &session.user, id, &q.month).await?,
+    ))
+}
+
+/// 재고 수·판매 중지 바꾸기 (대표만). 팔린 수보다 적게 줄이면 422 BELOW_SOLD
+#[utoipa::path(operation_id = "partner_room_calendar_update", put, path = "/api/partner/v1/rooms/{id}/calendar", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = CalendarUpdate,
+    responses((status = 200, body = Vec<CalendarDay>), (status = 422, body = crate::error::Problem)))]
+pub async fn room_calendar_update(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(id): Path<Uuid>,
+    Json(r): Json<CalendarUpdate>,
+) -> Result<Json<Vec<CalendarDay>>, ApiError> {
+    Ok(Json(
+        pb::update_calendar(&s.ctx, &session.user, id, &r).await?,
+    ))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/login", post(login))
@@ -321,6 +468,19 @@ pub fn routes() -> Router<AppState> {
         .route("/coupons/{id}/redeem", post(redeem))
         .route("/coupons/{id}/redeem-cancel", post(redeem_cancel))
         .route("/redemptions", get(redemptions))
+        .route("/bookings", get(bookings))
+        .route("/bookings/today", get(bookings_today))
+        .route("/bookings/{no}", get(booking))
+        .route("/bookings/{no}/reveal-phone", post(booking_reveal_phone))
+        .route("/bookings/{no}/approve", post(booking_approve))
+        .route("/bookings/{no}/reject", post(booking_reject))
+        .route("/bookings/{no}/check-in", post(booking_check_in))
+        .route("/bookings/{no}/no-show", post(booking_no_show))
+        .route("/rooms", get(rooms))
+        .route(
+            "/rooms/{id}/calendar",
+            get(room_calendar).put(room_calendar_update),
+        )
         .route("/settlements", get(settlements))
         .route("/settlements/{id}", get(settlement))
         .route("/settlements/{id}/export.csv", get(settlement_csv))

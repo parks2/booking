@@ -122,6 +122,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/bookings/{no}/no-show-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 노쇼 신고 확인 (운영·상담) */
+        post: operations["admin_no_show_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/coupons": {
         parameters: {
             query?: never;
@@ -429,6 +446,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["admin_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/no-show-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 확인 대기 노쇼 신고 (오래된 것부터) */
+        get: operations["admin_no_show_reports"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1146,6 +1180,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/partner/v1/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 숙소 예약 목록: 승인 대기 먼저, 그다음 체크인 날짜 순 */
+        get: operations["partner_bookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/bookings/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_bookings_today"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/bookings/{no}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_booking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/bookings/{no}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 승인 (대표만). 마감이 지났으면 409 APPROVAL_EXPIRED */
+        post: operations["partner_booking_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/bookings/{no}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["partner_booking_check_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/bookings/{no}/no-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 노쇼 신고 (체크인 시각 ~ 다음 날 12시). 운영자가 확인한다 */
+        post: operations["partner_booking_no_show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/bookings/{no}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 거절 (대표만) → 재고 복구, 고객 전액 환불 */
+        post: operations["partner_booking_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/bookings/{no}/reveal-phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 투숙객 연락처 원문 (체크인 3일 전 ~ 체크아웃 다음 날, 열람 기록) */
+        post: operations["partner_booking_reveal_phone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/partner/v1/coupons/lookup": {
         parameters: {
             query?: never;
@@ -1256,6 +1423,39 @@ export interface paths {
         };
         get: operations["partner_redemptions"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_rooms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/rooms/{id}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_room_calendar"];
+        /** 재고 수·판매 중지 바꾸기 (대표만). 팔린 수보다 적게 줄이면 422 BELOW_SOLD */
+        put: operations["partner_room_calendar_update"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2126,6 +2326,13 @@ export interface components {
             format: string;
             value: string;
         };
+        BookingHistory: {
+            actorType: string;
+            /** Format: date-time */
+            at: string;
+            reason?: string | null;
+            toStatus: string;
+        };
         BookingSummary: {
             /** Format: int64 */
             amount: number;
@@ -2140,6 +2347,24 @@ export interface components {
             /** Format: date-time */
             startAt: string;
             status: string;
+        };
+        BookingToday: {
+            /**
+             * Format: int64
+             * @description 승인 대기 건수와 가장 가까운 마감
+             */
+            awaiting: number;
+            /**
+             * Format: int64
+             * @description 오늘 체크인 예정(확정) 건수와 그중 처리한 수
+             */
+            checkIns: number;
+            /** Format: int64 */
+            checkedIn: number;
+            /** @description 이 가맹점에 직접 계약 숙소가 있는지 (없으면 예약 메뉴를 숨긴다) */
+            hasStay: boolean;
+            /** Format: date-time */
+            nextDueAt?: string | null;
         };
         BookingView: {
             /** @description cancel 등 지금 할 수 있는 동작 */
@@ -2174,6 +2399,34 @@ export interface components {
         BuyerIn: {
             name: string;
             phone: string;
+        };
+        CalendarChange: {
+            /**
+             * Format: int32
+             * @description 판매할 객실 수 (이미 팔린 수보다 적게 줄일 수 없다)
+             */
+            allotment?: number | null;
+            /** @description 판매 중지 */
+            closed?: boolean | null;
+            /** Format: date */
+            date: string;
+        };
+        CalendarDay: {
+            /** Format: int32 */
+            allotment: number;
+            closed: boolean;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description 요금은 운영자가 정한다 (읽기 전용)
+             */
+            price: number;
+            /** Format: int32 */
+            sold: number;
+        };
+        CalendarUpdate: {
+            changes: components["schemas"]["CalendarChange"][];
         };
         CancelAccepted: {
             /** Format: int64 */
@@ -2713,6 +2966,27 @@ export interface components {
             name: string;
             role: components["schemas"]["PartnerRole"];
         };
+        NoShowDecision: {
+            /** @description true: 노쇼 확정(정산 포함) · false: 노쇼 아님(평소처럼 이용 완료) */
+            confirm: boolean;
+            /** @description 확인 내용 (2~200자, 감사 로그) */
+            memo: string;
+        };
+        NoShowReport: {
+            /** Format: int64 */
+            amount: number;
+            bookingNo: string;
+            /** Format: date-time */
+            endAt: string;
+            itemName: string;
+            merchantName: string;
+            /** Format: date-time */
+            reportedAt: string;
+            reportedByName: string;
+            roomName: string;
+            /** Format: date-time */
+            startAt: string;
+        };
         OfferView: {
             /**
              * Format: int64
@@ -3043,6 +3317,67 @@ export interface components {
             total: number;
         };
         /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_NoShowReport: {
+            items: {
+                /** Format: int64 */
+                amount: number;
+                bookingNo: string;
+                /** Format: date-time */
+                endAt: string;
+                itemName: string;
+                merchantName: string;
+                /** Format: date-time */
+                reportedAt: string;
+                reportedByName: string;
+                roomName: string;
+                /** Format: date-time */
+                startAt: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_PartnerBooking: {
+            items: {
+                /** Format: int64 */
+                amount: number;
+                /** Format: date-time */
+                approvalDueAt?: string | null;
+                bookingNo: string;
+                /** Format: date */
+                checkIn: string;
+                /** Format: date */
+                checkOut: string;
+                /** Format: date-time */
+                checkedInAt?: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                /** @description 체크인 3일 전 ~ 체크아웃 다음 날에는 원문, 그 밖에는 가림 */
+                guestName: string;
+                /** Format: int32 */
+                guests: number;
+                /** @description 숙소 이름 */
+                itemName: string;
+                /** Format: int64 */
+                nights: number;
+                /** @description 노쇼: reported(운영자 확인 대기) · confirmed · rejected */
+                noShow?: string | null;
+                /** @description 객실 이름 */
+                roomName: string;
+                status: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
         Page_PartnerSettlement: {
             items: {
                 accountMasked?: string | null;
@@ -3145,6 +3480,52 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @description 예약 목록 한 줄 */
+        PartnerBooking: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            approvalDueAt?: string | null;
+            bookingNo: string;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+            /** Format: date-time */
+            checkedInAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description 체크인 3일 전 ~ 체크아웃 다음 날에는 원문, 그 밖에는 가림 */
+            guestName: string;
+            /** Format: int32 */
+            guests: number;
+            /** @description 숙소 이름 */
+            itemName: string;
+            /** Format: int64 */
+            nights: number;
+            /** @description 노쇼: reported(운영자 확인 대기) · confirmed · rejected */
+            noShow?: string | null;
+            /** @description 객실 이름 */
+            roomName: string;
+            status: string;
+        };
+        /** @description 예약 상세: 할 수 있는 일과 이력 */
+        PartnerBookingDetail: components["schemas"]["PartnerBooking"] & {
+            canApprove: boolean;
+            canCheckIn: boolean;
+            canReject: boolean;
+            canReportNoShow: boolean;
+            /** @description 가린 연락처 (원문은 `reveal-phone`) */
+            guestPhoneMasked: string;
+            history: components["schemas"]["BookingHistory"][];
+            /**
+             * Format: date-time
+             * @description 노쇼 신고 마감 (체크인 다음 날 12시 KST)
+             */
+            noShowDeadline: string;
+            /** @description 지금 연락처 원문을 볼 수 있는지 */
+            phoneRevealable: boolean;
+        };
         PartnerConfirmRequest: {
             /** @description 원장과 다른 건이 있으면 필수 (300자) */
             diffReason?: string | null;
@@ -3182,6 +3563,16 @@ export interface components {
         };
         /** @enum {string} */
         PartnerRole: "owner" | "staff";
+        PartnerRoom: {
+            active: boolean;
+            /** Format: int32 */
+            approvalMinutes?: number | null;
+            /** @description instant · approval */
+            confirmMode: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /** @description 가맹점에게 보여 주는 정산 (운영자 이메일·계좌 변경 이력 같은 내부 정보는 빼고) */
         PartnerSettlement: {
             accountMasked?: string | null;
@@ -3606,6 +3997,12 @@ export interface components {
             /** @description 사유 (2~200자, 감사 로그에 남는다) */
             reason: string;
         };
+        RejectRequest: {
+            /** @description 메모 (200자, other면 필수) */
+            memo?: string | null;
+            /** @description full(객실 없음) · facility(시설 문제) · other */
+            reason: string;
+        };
         ResendRemaining: {
             /** Format: int64 */
             today: number;
@@ -3618,8 +4015,22 @@ export interface components {
             action: components["schemas"]["ResolveAction"];
             reason: string;
         };
+        RevealedPhone: {
+            phone: string;
+        };
         /** @enum {string} */
         Role: "super" | "ops" | "cs" | "finance" | "viewer";
+        RoomCalendar: {
+            days: components["schemas"]["CalendarDay"][];
+            /** @description YYYY-MM */
+            month: string;
+            room: components["schemas"]["PartnerRoom"];
+            /**
+             * Format: date
+             * @description 오늘(KST) 전 날짜는 바꿀 수 없다
+             */
+            today: string;
+        };
         SaveDraft: {
             draft: components["schemas"]["Draft"];
             name?: string | null;
@@ -4197,6 +4608,37 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_no_show_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoShowDecision"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4942,6 +5384,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionInfo"][];
+                };
+            };
+        };
+    };
+    admin_no_show_reports: {
+        parameters: {
+            query?: {
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NoShowReport"];
                 };
             };
         };
@@ -6303,6 +6769,241 @@ export interface operations {
             };
         };
     };
+    partner_bookings: {
+        parameters: {
+            query?: {
+                /** @description 체크인 날짜 범위 (KST, 포함) */
+                from?: string;
+                to?: string;
+                /** @description awaiting_approval · confirmed · completed · no_show · cancelled(취소·거절 모두) */
+                status?: string;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PartnerBooking"];
+                };
+            };
+        };
+    };
+    partner_bookings_today: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingToday"];
+                };
+            };
+        };
+    };
+    partner_booking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerBookingDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_booking_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerBookingDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_booking_check_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerBookingDetail"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_booking_no_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerBookingDetail"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_booking_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerBookingDetail"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_booking_reveal_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealedPhone"];
+                };
+            };
+            /** @description CONTACT_CLOSED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     partner_coupon_lookup: {
         parameters: {
             query: {
@@ -6566,6 +7267,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Redemptions"];
+                };
+            };
+        };
+    };
+    partner_rooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerRoom"][];
+                };
+            };
+        };
+    };
+    partner_room_calendar: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM */
+                month: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomCalendar"];
+                };
+            };
+        };
+    };
+    partner_room_calendar_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDay"][];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

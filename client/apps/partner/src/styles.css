@@ -69,3 +69,17 @@ input.pin { letter-spacing: .5em; font-size: 20px; text-align: center; }
 .marquee span { display: inline-block; padding-left: 100%; animation: marquee 6s linear infinite; }
 @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation-duration: 3s; } .marquee span { animation-duration: 18s; } }
+
+/* 예약·객실 */
+.btn.danger { border-color: var(--color-urgent); color: var(--color-urgent); }
+.tabs { display: flex; gap: 4px; overflow-x: auto; }
+.tabs button { flex: none; height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--color-line-strong); background: #fff; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tabs button.on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.cal li { padding: 8px 12px; gap: 8px; }
+.cal li.changed { background: var(--color-primary-soft); }
+.cal li.past { opacity: .55; }
+.cal-date { display: flex; flex-direction: column; gap: 2px; }
+.cal .sun { color: var(--color-urgent); }
+.cal .sat { color: #2B5FB8; }
+.savebar { position: sticky; bottom: 0; background: #fff; border: 1px solid var(--color-line-strong); border-radius: 10px; padding: 10px 12px; box-shadow: 0 -4px 16px rgba(0,0,0,.06); }
+.top nav .count { display: inline-block; min-width: 18px; height: 18px; line-height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--color-urgent); color: #fff; font-size: 11px; text-align: center; }

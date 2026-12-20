@@ -400,6 +400,55 @@
         ]
       }
     },
+    "/api/admin/v1/bookings/{no}/no-show-decision": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "노쇼 신고 확인 (운영·상담)",
+        "operationId": "admin_no_show_decide",
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoShowDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/coupons": {
       "get": {
         "tags": [
@@ -1627,6 +1676,56 @@
                   "items": {
                     "$ref": "#/components/schemas/VersionInfo"
                   }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/no-show-reports": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "확인 대기 노쇼 신고 (오래된 것부터)",
+        "operationId": "admin_no_show_reports",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NoShowReport"
                 }
               }
             }
@@ -3945,6 +4044,403 @@
         ]
       }
     },
+    "/api/partner/v1/bookings": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "내 숙소 예약 목록: 승인 대기 먼저, 그다음 체크인 날짜 순",
+        "operationId": "partner_bookings",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "체크인 날짜 범위 (KST, 포함)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "awaiting_approval · confirmed · completed · no_show · cancelled(취소·거절 모두)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PartnerBooking"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/bookings/today": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_bookings_today",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingToday"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/bookings/{no}": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_booking",
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerBookingDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/bookings/{no}/approve": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "승인 (대표만). 마감이 지났으면 409 APPROVAL_EXPIRED",
+        "operationId": "partner_booking_approve",
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerBookingDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/bookings/{no}/check-in": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_booking_check_in",
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerBookingDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/bookings/{no}/no-show": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "노쇼 신고 (체크인 시각 ~ 다음 날 12시). 운영자가 확인한다",
+        "operationId": "partner_booking_no_show",
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerBookingDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/bookings/{no}/reject": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "거절 (대표만) → 재고 복구, 고객 전액 환불",
+        "operationId": "partner_booking_reject",
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerBookingDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/bookings/{no}/reveal-phone": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "투숙객 연락처 원문 (체크인 3일 전 ~ 체크아웃 다음 날, 열람 기록)",
+        "operationId": "partner_booking_reveal_phone",
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevealedPhone"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CONTACT_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/partner/v1/coupons/lookup": {
       "get": {
         "tags": [
@@ -4321,6 +4817,137 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Redemptions"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/rooms": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_rooms",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PartnerRoom"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/rooms/{id}/calendar": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_room_calendar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomCalendar"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "재고 수·판매 중지 바꾸기 (대표만). 팔린 수보다 적게 줄이면 422 BELOW_SOLD",
+        "operationId": "partner_room_calendar_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarDay"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -7013,6 +7640,32 @@
           }
         }
       },
+      "BookingHistory": {
+        "type": "object",
+        "required": [
+          "toStatus",
+          "actorType",
+          "at"
+        ],
+        "properties": {
+          "actorType": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toStatus": {
+            "type": "string"
+          }
+        }
+      },
       "BookingSummary": {
         "type": "object",
         "required": [
@@ -7059,6 +7712,42 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "BookingToday": {
+        "type": "object",
+        "required": [
+          "awaiting",
+          "checkIns",
+          "checkedIn",
+          "hasStay"
+        ],
+        "properties": {
+          "awaiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "승인 대기 건수와 가장 가까운 마감"
+          },
+          "checkIns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "오늘 체크인 예정(확정) 건수와 그중 처리한 수"
+          },
+          "checkedIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hasStay": {
+            "type": "boolean",
+            "description": "이 가맹점에 직접 계약 숙소가 있는지 (없으면 예약 메뉴를 숨긴다)"
+          },
+          "nextDueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -7180,6 +7869,79 @@
           },
           "phone": {
             "type": "string"
+          }
+        }
+      },
+      "CalendarChange": {
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "allotment": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "판매할 객실 수 (이미 팔린 수보다 적게 줄일 수 없다)"
+          },
+          "closed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "판매 중지"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "CalendarDay": {
+        "type": "object",
+        "required": [
+          "date",
+          "price",
+          "allotment",
+          "sold",
+          "closed"
+        ],
+        "properties": {
+          "allotment": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64",
+            "description": "요금은 운영자가 정한다 (읽기 전용)"
+          },
+          "sold": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CalendarUpdate": {
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarChange"
+            }
           }
         }
       },
@@ -8821,6 +9583,70 @@
           }
         }
       },
+      "NoShowDecision": {
+        "type": "object",
+        "required": [
+          "confirm",
+          "memo"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "description": "true: 노쇼 확정(정산 포함) · false: 노쇼 아님(평소처럼 이용 완료)"
+          },
+          "memo": {
+            "type": "string",
+            "description": "확인 내용 (2~200자, 감사 로그)"
+          }
+        }
+      },
+      "NoShowReport": {
+        "type": "object",
+        "required": [
+          "bookingNo",
+          "merchantName",
+          "itemName",
+          "roomName",
+          "startAt",
+          "endAt",
+          "amount",
+          "reportedAt",
+          "reportedByName"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bookingNo": {
+            "type": "string"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "merchantName": {
+            "type": "string"
+          },
+          "reportedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reportedByName": {
+            "type": "string"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "OfferView": {
         "type": "object",
         "required": [
@@ -9784,6 +10610,189 @@
           }
         }
       },
+      "Page_NoShowReport": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "bookingNo",
+                "merchantName",
+                "itemName",
+                "roomName",
+                "startAt",
+                "endAt",
+                "amount",
+                "reportedAt",
+                "reportedByName"
+              ],
+              "properties": {
+                "amount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "bookingNo": {
+                  "type": "string"
+                },
+                "endAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "itemName": {
+                  "type": "string"
+                },
+                "merchantName": {
+                  "type": "string"
+                },
+                "reportedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reportedByName": {
+                  "type": "string"
+                },
+                "roomName": {
+                  "type": "string"
+                },
+                "startAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_PartnerBooking": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "예약 목록 한 줄",
+              "required": [
+                "bookingNo",
+                "itemName",
+                "roomName",
+                "status",
+                "checkIn",
+                "checkOut",
+                "nights",
+                "guests",
+                "amount",
+                "guestName",
+                "createdAt"
+              ],
+              "properties": {
+                "amount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "approvalDueAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "bookingNo": {
+                  "type": "string"
+                },
+                "checkIn": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "checkOut": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "checkedInAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "guestName": {
+                  "type": "string",
+                  "description": "체크인 3일 전 ~ 체크아웃 다음 날에는 원문, 그 밖에는 가림"
+                },
+                "guests": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "itemName": {
+                  "type": "string",
+                  "description": "숙소 이름"
+                },
+                "nights": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "noShow": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "노쇼: reported(운영자 확인 대기) · confirmed · rejected"
+                },
+                "roomName": {
+                  "type": "string",
+                  "description": "객실 이름"
+                },
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Page_PartnerSettlement": {
         "type": "object",
         "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
@@ -10062,6 +11071,142 @@
           }
         }
       },
+      "PartnerBooking": {
+        "type": "object",
+        "description": "예약 목록 한 줄",
+        "required": [
+          "bookingNo",
+          "itemName",
+          "roomName",
+          "status",
+          "checkIn",
+          "checkOut",
+          "nights",
+          "guests",
+          "amount",
+          "guestName",
+          "createdAt"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "approvalDueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "bookingNo": {
+            "type": "string"
+          },
+          "checkIn": {
+            "type": "string",
+            "format": "date"
+          },
+          "checkOut": {
+            "type": "string",
+            "format": "date"
+          },
+          "checkedInAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "guestName": {
+            "type": "string",
+            "description": "체크인 3일 전 ~ 체크아웃 다음 날에는 원문, 그 밖에는 가림"
+          },
+          "guests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemName": {
+            "type": "string",
+            "description": "숙소 이름"
+          },
+          "nights": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "noShow": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "노쇼: reported(운영자 확인 대기) · confirmed · rejected"
+          },
+          "roomName": {
+            "type": "string",
+            "description": "객실 이름"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "PartnerBookingDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PartnerBooking"
+          },
+          {
+            "type": "object",
+            "required": [
+              "guestPhoneMasked",
+              "phoneRevealable",
+              "canApprove",
+              "canReject",
+              "canCheckIn",
+              "canReportNoShow",
+              "noShowDeadline",
+              "history"
+            ],
+            "properties": {
+              "canApprove": {
+                "type": "boolean"
+              },
+              "canCheckIn": {
+                "type": "boolean"
+              },
+              "canReject": {
+                "type": "boolean"
+              },
+              "canReportNoShow": {
+                "type": "boolean"
+              },
+              "guestPhoneMasked": {
+                "type": "string",
+                "description": "가린 연락처 (원문은 `reveal-phone`)"
+              },
+              "history": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BookingHistory"
+                }
+              },
+              "noShowDeadline": {
+                "type": "string",
+                "format": "date-time",
+                "description": "노쇼 신고 마감 (체크인 다음 날 12시 KST)"
+              },
+              "phoneRevealable": {
+                "type": "boolean",
+                "description": "지금 연락처 원문을 볼 수 있는지"
+              }
+            }
+          }
+        ],
+        "description": "예약 상세: 할 수 있는 일과 이력"
+      },
       "PartnerConfirmRequest": {
         "type": "object",
         "properties": {
@@ -10160,6 +11305,38 @@
           "owner",
           "staff"
         ]
+      },
+      "PartnerRoom": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "confirmMode",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "approvalMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "confirmMode": {
+            "type": "string",
+            "description": "instant · approval"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "PartnerSettlement": {
         "type": "object",
@@ -11431,6 +12608,25 @@
           }
         }
       },
+      "RejectRequest": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "메모 (200자, other면 필수)"
+          },
+          "reason": {
+            "type": "string",
+            "description": "full(객실 없음) · facility(시설 문제) · other"
+          }
+        }
+      },
       "ResendRemaining": {
         "type": "object",
         "required": [
@@ -11470,6 +12666,17 @@
           }
         }
       },
+      "RevealedPhone": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string"
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -11479,6 +12686,35 @@
           "finance",
           "viewer"
         ]
+      },
+      "RoomCalendar": {
+        "type": "object",
+        "required": [
+          "room",
+          "month",
+          "today",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarDay"
+            }
+          },
+          "month": {
+            "type": "string",
+            "description": "YYYY-MM"
+          },
+          "room": {
+            "$ref": "#/components/schemas/PartnerRoom"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "description": "오늘(KST) 전 날짜는 바꿀 수 없다"
+          }
+        }
       },
       "SaveDraft": {
         "type": "object",

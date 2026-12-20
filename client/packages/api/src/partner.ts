@@ -178,3 +178,98 @@ export function useRedemptions(date = "") {
     placeholderData: keepPreviousData,
   });
 }
+
+// ── 예약·객실 (08-partner-admin §4.1) ──
+export type PartnerBooking = S["PartnerBooking"];
+export type PartnerBookingDetail = S["PartnerBookingDetail"];
+export type BookingToday = S["BookingToday"];
+export type PartnerRoom = S["PartnerRoom"];
+export type RoomCalendar = S["RoomCalendar"];
+export type CalendarDay = S["CalendarDay"];
+export type CalendarChange = S["CalendarChange"];
+
+export const PARTNER_BOOKING_STATUS: Record<string, string> = {
+  awaiting_approval: "승인 대기",
+  confirmed: "확정",
+  cancel_requested: "취소 중",
+  cancelled: "취소",
+  cancelled_by_supplier: "취소",
+  failed: "거절·자동 취소",
+  completed: "이용 완료",
+  no_show: "노쇼",
+};
+export const REJECT_REASONS: Record<string, string> = { full: "객실이 없어요", facility: "시설 문제", other: "기타 (메모)" };
+
+export function useBookingToday() {
+  const { api } = usePartner();
+  return useQuery({ queryKey: ["partner", "bookings", "today"], queryFn: () => unwrap(api.GET("/api/partner/v1/bookings/today")), refetchInterval: 60_000 });
+}
+export function usePartnerBookings(f: { from?: string; to?: string; status?: string; page?: number }) {
+  const { api } = usePartner();
+  return useQuery({
+    queryKey: ["partner", "bookings", "list", f],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/partner/v1/bookings", {
+          params: { query: { from: f.from || undefined, to: f.to || undefined, status: f.status || undefined, page: f.page, size: 20 } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+export function usePartnerBooking(no: string) {
+  const { api } = usePartner();
+  return useQuery({
+    queryKey: ["partner", "bookings", "detail", no],
+    queryFn: () => unwrap(api.GET("/api/partner/v1/bookings/{no}", { params: { path: { no } } })),
+  });
+}
+type BookingAction =
+  | { action: "approve" | "check-in" | "no-show" }
+  | { action: "reject"; reason: string; memo?: string };
+export function usePartnerBookingAction(no: string) {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: BookingAction) => {
+      const path = { path: { no } };
+      switch (a.action) {
+        case "approve":
+          return unwrap(api.POST("/api/partner/v1/bookings/{no}/approve", { params: path }));
+        case "check-in":
+          return unwrap(api.POST("/api/partner/v1/bookings/{no}/check-in", { params: path }));
+        case "no-show":
+          return unwrap(api.POST("/api/partner/v1/bookings/{no}/no-show", { params: path }));
+        case "reject":
+          return unwrap(api.POST("/api/partner/v1/bookings/{no}/reject", { params: path, body: { reason: a.reason, memo: a.memo || null } }));
+      }
+    },
+    onSuccess: (d) => qc.setQueryData(["partner", "bookings", "detail", no], d),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "bookings"] }),
+  });
+}
+export function useRevealGuestPhone(no: string) {
+  const { api } = usePartner();
+  return useMutation({ mutationFn: () => unwrap(api.POST("/api/partner/v1/bookings/{no}/reveal-phone", { params: { path: { no } } })) });
+}
+export function usePartnerRooms() {
+  const { api } = usePartner();
+  return useQuery({ queryKey: ["partner", "rooms"], queryFn: () => unwrap(api.GET("/api/partner/v1/rooms")) });
+}
+export function useRoomCalendar(id: string, month: string) {
+  const { api } = usePartner();
+  return useQuery({
+    queryKey: ["partner", "rooms", id, month],
+    queryFn: () => unwrap(api.GET("/api/partner/v1/rooms/{id}/calendar", { params: { path: { id }, query: { month } } })),
+    enabled: !!id,
+    placeholderData: keepPreviousData,
+  });
+}
+export function useUpdateRoomCalendar(id: string) {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (changes: CalendarChange[]) => unwrap(api.PUT("/api/partner/v1/rooms/{id}/calendar", { params: { path: { id } }, body: { changes } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "rooms", id] }),
+  });
+}

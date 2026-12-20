@@ -294,13 +294,18 @@ pub async fn approve(ctx: &Ctx, booking_id: Uuid) -> PResult<()> {
 
 /// 가맹점 거절 → 재고 복구 + 전액 환불 (BR-103)
 pub async fn reject(ctx: &Ctx, booking_id: Uuid) -> PResult<()> {
+    reject_with(ctx, booking_id, "merchant_rejected").await
+}
+
+/// 거절 사유를 이력에 남기며 거절 (`merchant_rejected:full` 등)
+pub async fn reject_with(ctx: &Ctx, booking_id: Uuid, reason: &str) -> PResult<()> {
     let status: Option<(String,)> = sqlx::query_as("SELECT status FROM bookings WHERE id = $1")
         .bind(booking_id)
         .fetch_optional(&ctx.pool)
         .await?;
     match status {
         Some((s,)) if s == "awaiting_approval" => {
-            bookings::fail(ctx, booking_id, "merchant_rejected", "supplier").await
+            bookings::fail(ctx, booking_id, reason, "supplier").await
         }
         Some(_) => Err(ProcessError::rule(
             409,
