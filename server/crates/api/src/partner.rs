@@ -478,29 +478,42 @@ impl NoticeHub {
                 let (tx, _) = tokio::sync::broadcast::channel(256);
                 let out = tx.clone();
                 let pool = pool.clone();
+                // 첫 LISTEN은 끝날 때까지 기다린다: 첫 화면이 열린 직후에 온 안내를 놓치지 않게
+                let first = Self::listen(&pool).await;
                 tokio::spawn(async move {
+                    let mut listener = first;
                     loop {
-                        match sqlx::postgres::PgListener::connect_with(&pool).await {
-                            Ok(mut l) => {
-                                if let Err(e) = l.listen("partner_notice").await {
-                                    tracing::warn!(error = %e, "partner_notice LISTEN 실패");
-                                } else {
-                                    while let Ok(n) = l.recv().await {
-                                        if let Ok(id) = Uuid::parse_str(n.payload()) {
-                                            let _ = out.send(id);
-                                        }
-                                    }
+                        if let Some(mut l) = listener.take() {
+                            while let Ok(n) = l.recv().await {
+                                if let Ok(id) = Uuid::parse_str(n.payload()) {
+                                    let _ = out.send(id);
                                 }
                             }
-                            Err(e) => tracing::warn!(error = %e, "partner_notice 연결 실패"),
                         }
                         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        listener = Self::listen(&pool).await;
                     }
                 });
                 tx
             })
             .await;
         tx.subscribe()
+    }
+
+    async fn listen(pool: &sqlx::PgPool) -> Option<sqlx::postgres::PgListener> {
+        match sqlx::postgres::PgListener::connect_with(pool).await {
+            Ok(mut l) => match l.listen("partner_notice").await {
+                Ok(()) => Some(l),
+                Err(e) => {
+                    tracing::warn!(error = %e, "partner_notice LISTEN 실패");
+                    None
+                }
+            },
+            Err(e) => {
+                tracing::warn!(error = %e, "partner_notice 연결 실패");
+                None
+            }
+        }
     }
 }
 
