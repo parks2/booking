@@ -676,6 +676,7 @@ export function useRefundAction(id: string) {
     mutationFn: (
       a:
         | { type: "approve" | "verify-holder" | "paid" }
+        | { type: "holder-check"; result: "verified" | "mismatch" | "not_found"; memo: string }
         | { type: "reject"; reason: string }
         | { type: "resolve"; action: "retry" | "vendor_cancelled"; reason: string },
     ) => {
@@ -684,6 +685,8 @@ export function useRefundAction(id: string) {
           return unwrap(api.POST("/api/admin/v1/refunds/{id}/approve", path));
         case "verify-holder":
           return unwrap(api.POST("/api/admin/v1/refunds/{id}/verify-holder", path));
+        case "holder-check":
+          return unwrap(api.POST("/api/admin/v1/refunds/{id}/holder-check", { ...path, body: { result: a.result, memo: a.memo } }));
         case "paid":
           return unwrap(api.POST("/api/admin/v1/refunds/{id}/paid", path));
         case "reject":
@@ -918,7 +921,7 @@ export function useSetSettleAccount(id: string) {
   const { api } = useAdmin();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { bankCode: string; account: string; holder: string }) =>
+    mutationFn: (body: { bankCode: string; account: string; holder: string; manualConfirmed?: boolean }) =>
       unwrap(api.PUT("/api/admin/v1/merchants/{id}/settle-account", { params: { path: { id } }, body })),
     onSuccess: (d) => {
       qc.setQueryData(adminKeys.settleAccount(id), d);

@@ -223,6 +223,8 @@ pub struct RefundDetail {
     pub summary: RefundSummary,
     /// 운영자 처리 기록 (감사 로그)
     pub logs: Vec<RefundLog>,
+    /// 예금주 조회 업체가 없어(수동 모드) 운영자가 직접 확인해 기록한다
+    pub holder_manual_mode: bool,
 }
 
 async fn one(ctx: &Ctx, id: Uuid) -> PResult<Row> {
@@ -247,6 +249,8 @@ pub async fn detail(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<RefundDet
     Ok(RefundDetail {
         summary: summary(row, Utc::now()),
         logs,
+        holder_manual_mode: ctx.ext.accounts.info().provider
+            == integrations::bank::manual::PROVIDER,
     })
 }
 
@@ -324,6 +328,44 @@ pub async fn verify_holder(ctx: &Ctx, admin: &AdminUser, id: Uuid) -> PResult<Re
         "refund",
         &id.to_string(),
         json!({ "result": result }),
+    )
+    .await?;
+    detail(ctx, admin, id).await
+}
+
+#[derive(Debug, Clone, serde::Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualHolderCheck {
+    /// verified · mismatch · not_found
+    pub result: String,
+    /// 어떻게 확인했는지 (2~200자, 예: 은행 앱 이체 화면 예금주 확인)
+    pub memo: String,
+}
+
+/// 예금주 직접 확인 기록 (수동 모드, 또는 업체 장애로 확인 대기일 때)
+pub async fn record_holder(
+    ctx: &Ctx,
+    admin: &AdminUser,
+    id: Uuid,
+    input: &ManualHolderCheck,
+) -> PResult<RefundDetail> {
+    admin.require(CHECKERS)?;
+    let memo = input.memo.trim();
+    if !(2..=200).contains(&memo.chars().count()) {
+        return Err(ProcessError::rule(
+            422,
+            "INVALID_MEMO",
+            "어떻게 확인했는지 2~200자로 적어 주세요",
+        ));
+    }
+    bank_refunds::record_holder_manually(ctx, id, admin.id, &input.result, memo).await?;
+    audit(
+        ctx,
+        admin.id,
+        "refund.holder_manual",
+        "refund",
+        &id.to_string(),
+        json!({ "result": input.result, "memo": memo }),
     )
     .await?;
     detail(ctx, admin, id).await

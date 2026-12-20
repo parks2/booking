@@ -18,6 +18,7 @@ const LOG_LABELS: Record<string, string> = {
   "refund.approve": "승인",
   "refund.approve_blocked": "승인 중 벤더 사용 확인 → 거절",
   "refund.verify_holder": "예금주 다시 확인",
+  "refund.holder_manual": "예금주 직접 확인",
   "refund.reveal_account": "계좌 보기",
   "refund.paid": "지급 완료",
   "refund.reject": "거절",
@@ -37,6 +38,7 @@ export function RefundPage() {
   const [rejectReason, setRejectReason] = useState("");
   const [revealReason, setRevealReason] = useState("");
   const [resolveReason, setResolveReason] = useState("");
+  const [holderMemo, setHolderMemo] = useState("");
   if (r.isPending) return <p className="muted">불러오는 중…</p>;
   if (r.isError) return <p className="err">{errorMessage(r.error)}</p>;
   const d = r.data;
@@ -86,9 +88,23 @@ export function RefundPage() {
             <section className="panel stack" aria-label="예금주 확인">
               <h2>예금주 확인</h2>
               <p className="muted small" style={{ margin: 0 }}>
-                {d.holderCheck === "pending" ? "업체 응답이 없어 보류됐어요." : "고객에게 계좌를 다시 입력해 달라는 문자가 갔어요. 고객이 바꾸면 자동으로 다시 확인해요."}
+                {d.holderManualMode && d.holderCheck === "pending"
+                  ? "예금주 조회 업체가 아직 없어요. 승인 후 「지급」에서 계좌를 보고 은행 앱 이체 화면 등으로 예금주를 확인한 뒤 결과를 기록해 주세요."
+                  : d.holderCheck === "pending"
+                    ? "업체 응답이 없어 보류됐어요."
+                    : "고객에게 계좌를 다시 입력해 달라는 문자가 갔어요. 고객이 바꾸면 자동으로 다시 확인해요."}
               </p>
-              <div className="row"><button className="btn" disabled={busy} onClick={() => act.mutate({ type: "verify-holder" })}>다시 확인</button></div>
+              {!d.holderManualMode && <div className="row"><button className="btn" disabled={busy} onClick={() => act.mutate({ type: "verify-holder" })}>다시 확인</button></div>}
+              {(d.holderManualMode || d.holderCheck === "pending") && (
+                <div className="stack" aria-label="직접 확인 기록">
+                  <input value={holderMemo} onChange={(e) => setHolderMemo(e.target.value)} maxLength={200} placeholder="어떻게 확인했는지 (예: 은행 앱 이체 화면 예금주 일치)" aria-label="직접 확인 메모" />
+                  <div className="row">
+                    <button className="btn primary" disabled={busy || holderMemo.trim().length < 2} onClick={() => act.mutate({ type: "holder-check", result: "verified", memo: holderMemo }, { onSuccess: () => setHolderMemo("") })}>일치</button>
+                    <button className="btn" disabled={busy || holderMemo.trim().length < 2} onClick={() => act.mutate({ type: "holder-check", result: "mismatch", memo: holderMemo }, { onSuccess: () => setHolderMemo("") })}>불일치</button>
+                    <button className="btn" disabled={busy || holderMemo.trim().length < 2} onClick={() => act.mutate({ type: "holder-check", result: "not_found", memo: holderMemo }, { onSuccess: () => setHolderMemo("") })}>없는 계좌</button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
@@ -97,7 +113,7 @@ export function RefundPage() {
               <h2>지급</h2>
               {sameApprover ? (
                 <p className="muted">10만원 이상은 승인한 운영자({d.approvedBy})와 다른 사람이 지급해야 해요.</p>
-              ) : d.holderCheck !== "verified" ? (
+              ) : d.holderCheck !== "verified" && !d.holderManualMode ? (
                 <p className="muted">예금주 확인이 끝나야 지급할 수 있어요.</p>
               ) : (
                 <>
@@ -115,13 +131,19 @@ export function RefundPage() {
                     </div>
                   )}
                   {reveal.isError && <p className="err" role="alert">{errorMessage(reveal.error)}</p>}
-                  <p className="muted small" style={{ margin: 0 }}>은행에서 이체를 마친 뒤 누르세요. 누르면 계좌 원문은 지워지고 고객에게 입금 문자가 가요.</p>
-                  <div className="row">
-                    <button className="btn primary" disabled={busy}
-                      onClick={() => { if (window.confirm(`${won(d.refundAmount)} 이체를 마쳤나요?`)) act.mutate({ type: "paid" }); }}>
-                      지급 완료
-                    </button>
-                  </div>
+                  {d.holderCheck !== "verified" ? (
+                    <p className="muted small" style={{ margin: 0 }}>계좌를 보고 예금주를 확인한 뒤 위 「예금주 확인」에 결과를 기록하면 지급할 수 있어요.</p>
+                  ) : (
+                    <>
+                      <p className="muted small" style={{ margin: 0 }}>은행에서 이체를 마친 뒤 누르세요. 누르면 계좌 원문은 지워지고 고객에게 입금 문자가 가요.</p>
+                      <div className="row">
+                        <button className="btn primary" disabled={busy}
+                          onClick={() => { if (window.confirm(`${won(d.refundAmount)} 이체를 마쳤나요?`)) act.mutate({ type: "paid" }); }}>
+                          지급 완료
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </section>

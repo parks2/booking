@@ -1339,3 +1339,11 @@ CREATE UNIQUE INDEX partner_notices_due_soon_uq ON partner_notices (booking_id) 
 CREATE INDEX partner_notices_admin_idx ON partner_notices (merchant_id, created_at) WHERE event = 'admin_notice';
 -- 안내 한 건으로 나간 문자 찾기 (운영 어드민 안내 기록)
 CREATE INDEX notifications_partner_notice_idx ON notifications ((variables->>'partnerNoticeId'));
+
+-- 0023_manual_holder_check.sql
+-- 예금주 확인 수동 모드 (ACCOUNT_VERIFY_PROVIDER=manual): 조회 업체 계약 전에는 운영자가 직접 확인하고 누가 했는지 남긴다
+ALTER TABLE refunds
+  ADD COLUMN holder_checked_by uuid REFERENCES admin_users(id),  -- NULL = 조회 업체 결과
+  ADD COLUMN holder_check_memo text CHECK (char_length(holder_check_memo) <= 200);
+ALTER TABLE merchants
+  ADD COLUMN settle_holder_check text CHECK (settle_holder_check IN ('api','manual'));  -- 정산 계좌 예금주를 어떻게 확인했나

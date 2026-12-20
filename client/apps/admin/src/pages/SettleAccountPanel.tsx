@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { errorMessage, useAdminBanks, useMerchantSettleAccount, useSetSettleAccount } from "@yeogi/api";
+import { ApiError, errorMessage, useAdminBanks, useMerchantSettleAccount, useSetSettleAccount } from "@yeogi/api";
 import { fmtKst } from "./BulkRefund";
 
 /** 가맹점 정산 계좌 (재무만 바꿔요). 예금주 확인을 통과해야 저장되고, 화면에는 끝 4자리만 */
@@ -11,6 +11,7 @@ export function SettleAccountPanel({ merchantId, canEdit }: { merchantId: string
   const [bankCode, setBankCode] = useState("");
   const [account, setAccount] = useState("");
   const [holder, setHolder] = useState("");
+  const [manual, setManual] = useState(false);
   const cur = q.data;
   return (
     <section className="panel stack" aria-label="정산 계좌">
@@ -24,7 +25,7 @@ export function SettleAccountPanel({ merchantId, canEdit }: { merchantId: string
           <dt>은행</dt><dd>{cur.bankName}</dd>
           <dt>계좌</dt><dd className="mono">{cur.accountMasked}</dd>
           <dt>예금주</dt><dd>{cur.holder}</dd>
-          <dt>확인</dt><dd className="small">{fmtKst(cur.verifiedAt)} 예금주 확인{cur.changedBy ? ` · ${cur.changedBy}` : ""}</dd>
+          <dt>확인</dt><dd className="small">{fmtKst(cur.verifiedAt)} 예금주 확인{cur.holderCheck === "manual" ? "(직접 확인)" : ""}{cur.changedBy ? ` · ${cur.changedBy}` : ""}</dd>
         </dl>
       ) : (
         <p className="muted">등록된 정산 계좌가 없어요. 계좌가 있어야 정산을 확정할 수 있어요.</p>
@@ -40,7 +41,7 @@ export function SettleAccountPanel({ merchantId, canEdit }: { merchantId: string
           className="stack panel-inner"
           onSubmit={(e) => {
             e.preventDefault();
-            save.mutate({ bankCode, account, holder: holder.trim() }, { onSuccess: () => setEditing(false) });
+            save.mutate({ bankCode, account, holder: holder.trim(), manualConfirmed: manual }, { onSuccess: () => setEditing(false) });
           }}
         >
           <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} aria-label="정산 은행" required>
@@ -53,6 +54,11 @@ export function SettleAccountPanel({ merchantId, canEdit }: { merchantId: string
           <input value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="예금주 (사업자명)" aria-label="정산 예금주" required />
           <p className="small muted" style={{ margin: 0 }}>바꾼 사람은 24시간 동안 이 가맹점 정산을 확정할 수 없어요 (다른 재무 담당이 확인).</p>
           {save.isError && <p className="err" role="alert">{errorMessage(save.error)}</p>}
+          {(manual || (save.error instanceof ApiError && save.error.problem.code === "MANUAL_CHECK_REQUIRED")) && (
+            <label className="row small">
+              <input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> 통장 사본으로 예금주를 직접 확인했어요
+            </label>
+          )}
           <div className="toolbar" style={{ marginBottom: 0 }}>
             <button className="btn primary" disabled={save.isPending || !bankCode || !account || holder.trim().length < 2}>
               {save.isPending ? "예금주 확인 중…" : "확인하고 저장"}

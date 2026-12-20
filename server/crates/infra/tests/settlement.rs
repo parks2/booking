@@ -261,6 +261,7 @@ async fn br60_monthly_settlement_flow(pool: PgPool) {
         bank_code: "004".into(),
         account: account.into(),
         holder: "속초 서핑 스쿨".into(),
+        manual_confirmed: false,
     };
     assert_eq!(
         code(

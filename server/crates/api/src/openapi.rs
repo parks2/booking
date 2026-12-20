@@ -73,6 +73,7 @@ use utoipa::OpenApi;
         crate::partner::contact_delete,
         crate::admin::merchant_partner_notices,
         crate::admin::send_merchant_partner_notice,
+        crate::admin::record_refund_holder,
         crate::admin::no_show_reports,
         crate::admin::decide_no_show,
         crate::admin::merchant_accounts,

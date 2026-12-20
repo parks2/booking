@@ -11,7 +11,7 @@
 //!
 //! 결제·발송·예금주 확인이 mock이면 `APP_ENV=local`이거나 `ALLOW_MOCK_INTEGRATIONS=true`일 때만 시작한다.
 //! mock 결제는 모든 승인·취소를 통과시키므로, 설정을 빠뜨린 운영 배포가 돈 없이 쿠폰을 내주지 않게 막는다.
-use crate::bank::{AccountVerifier, MockAccountVerifier};
+use crate::bank::{AccountVerifier, ManualAccountVerifier, MockAccountVerifier};
 use crate::messaging::{Messenger, MockMessenger, Solapi};
 use crate::payment::{MockPayments, PaymentGateway, TossPayments};
 use crate::storage::{LocalStore, MemoryStore, ObjectStore, S3Config, S3Store};
@@ -37,6 +37,21 @@ pub struct ConfigError(String);
 
 fn var(name: &str) -> Result<String, ConfigError> {
     std::env::var(name).map_err(|_| ConfigError(format!("{name} 환경 변수가 필요해요")))
+}
+
+/// 운영은 서버가 여러 대라 로컬 폴더 저장소를 쓸 수 없고, 화면 주소는 https CDN이어야 한다
+pub fn check_production_storage(provider: &str, public_url: &str) -> Result<(), ConfigError> {
+    if provider != "s3" {
+        return Err(ConfigError(format!(
+            "운영(production)에서는 STORAGE_PROVIDER=s3 만 쓸 수 있어요 (지금 {provider}). 서버가 여러 대라 로컬 폴더에 둔 사진은 다른 서버에서 안 보여요"
+        )));
+    }
+    if !public_url.starts_with("https://") {
+        return Err(ConfigError(
+            "운영(production)에서는 STORAGE_PUBLIC_URL이 https CDN 주소여야 해요".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl Integrations {
@@ -115,13 +130,23 @@ impl Integrations {
             .unwrap_or("mock")
         {
             "mock" => {}
+            // 예금주 조회 업체 계약 전: 운영자가 직접 확인해 기록한다
+            "manual" => b = b.accounts(Arc::new(ManualAccountVerifier)),
             other => {
                 return Err(ConfigError(format!(
-                    "ACCOUNT_VERIFY_PROVIDER={other} 는 지원하지 않아요"
+                    "ACCOUNT_VERIFY_PROVIDER={other} 는 지원하지 않아요 (mock · manual)"
                 )))
             }
         }
         let public = std::env::var("STORAGE_PUBLIC_URL");
+        if std::env::var("APP_ENV").as_deref() == Ok("production") {
+            check_production_storage(
+                std::env::var("STORAGE_PROVIDER")
+                    .as_deref()
+                    .unwrap_or("local"),
+                public.as_deref().unwrap_or(""),
+            )?;
+        }
         match std::env::var("STORAGE_PROVIDER")
             .as_deref()
             .unwrap_or("local")
@@ -240,7 +265,15 @@ impl IntegrationsBuilder {
 
 #[cfg(test)]
 mod guard_tests {
-    use super::Integrations;
+    use super::{check_production_storage, Integrations};
+
+    #[test]
+    fn production_storage_must_be_s3_behind_https() {
+        assert!(check_production_storage("local", "https://cdn.example.com").is_err());
+        assert!(check_production_storage("s3", "http://cdn.example.com").is_err());
+        assert!(check_production_storage("s3", "").is_err());
+        assert!(check_production_storage("s3", "https://cdn.example.com").is_ok());
+    }
 
     #[test]
     fn mock_providers_default_to_mock() {

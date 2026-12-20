@@ -1,8 +1,10 @@
 //! 예금주 확인 (BR-42, R-21). 만료 후 환불처럼 계좌로 돌려줄 때, 지급 전에 계좌 주인과 입력한 이름이 같은지 본다.
 //! 업체(예금주 조회 API 또는 1원 인증)는 계약 전이라 mock만 있다. 실제 업체는 이 trait을 구현해
 //! `Integrations::accounts`로 넣는다 (`ACCOUNT_VERIFY_PROVIDER`).
+pub mod manual;
 mod mock;
 
+pub use manual::ManualAccountVerifier;
 pub use mock::MockAccountVerifier;
 
 use crate::{AdapterInfo, Result};

@@ -890,6 +890,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/refunds/{id}/holder-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 예금주 다시 확인
+         *     예금주 직접 확인 기록 (수동 모드, 또는 업체 장애로 확인 대기일 때). 불일치·없는 계좌면 구매자에게 계좌 다시 입력 안내
+         */
+        post: operations["admin_record_refund_holder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/refunds/{id}/paid": {
         parameters: {
             query?: never;
@@ -967,7 +987,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 예금주 다시 확인 */
         post: operations["admin_verify_refund_holder"];
         delete?: never;
         options?: never;
@@ -2419,6 +2438,8 @@ export interface components {
             refundAmount: number;
         };
         AdminRefundDetail: components["schemas"]["AdminRefundSummary"] & {
+            /** @description 예금주 조회 업체가 없어(수동 모드) 운영자가 직접 확인해 기록한다 */
+            holderManualMode: boolean;
             /** @description 운영자 처리 기록 (감사 로그) */
             logs: components["schemas"]["AdminRefundLog"][];
         };
@@ -3135,6 +3156,12 @@ export interface components {
              * @description 끊은 세션 수
              */
             revoked: number;
+        };
+        ManualHolderCheck: {
+            /** @description 어떻게 확인했는지 (2~200자, 예: 은행 앱 이체 화면 예금주 확인) */
+            memo: string;
+            /** @description verified · mismatch · not_found */
+            result: string;
         };
         Merchant: {
             address: string;
@@ -4423,6 +4450,8 @@ export interface components {
             bankCode: string;
             /** @description 예금주 (사업자명) */
             holder: string;
+            /** @description 예금주 조회 업체가 없을 때(수동 모드): 통장 사본 등으로 직접 확인했음 */
+            manualConfirmed?: boolean;
         };
         SettleAccountView: {
             accountMasked: string;
@@ -4431,6 +4460,8 @@ export interface components {
             /** @description 마지막으로 바꾼 운영자 */
             changedBy?: string | null;
             holder: string;
+            /** @description api(조회 업체) · manual(운영자가 직접 확인) */
+            holderCheck?: string | null;
             /**
              * Format: date-time
              * @description 예금주 확인·등록 시각 (= 마지막 변경 시각)
@@ -6609,6 +6640,49 @@ export interface operations {
             };
             /** @description REFUND_STATE · ALREADY_USED */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_record_refund_holder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualHolderCheck"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRefundDetail"];
+                };
+            };
+            /** @description HOLDER_CHECKED · REFUND_CLOSED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_RESULT · INVALID_MEMO */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

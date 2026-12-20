@@ -232,6 +232,7 @@ async fn br105_direct_stay_bookings_in_merchant_settlement(pool: PgPool) {
             bank_code: "004".into(),
             account: "110-1234-5678".into(),
             holder: "속초 파도소리 스테이".into(),
+            manual_confirmed: false,
         },
     )
     .await

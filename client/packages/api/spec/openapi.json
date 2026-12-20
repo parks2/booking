@@ -3222,6 +3222,73 @@
         ]
       }
     },
+    "/api/admin/v1/refunds/{id}/holder-check": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "예금주 다시 확인\n예금주 직접 확인 기록 (수동 모드, 또는 업체 장애로 확인 대기일 때). 불일치·없는 계좌면 구매자에게 계좌 다시 입력 안내",
+        "operationId": "admin_record_refund_holder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualHolderCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRefundDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "HOLDER_CHECKED · REFUND_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_RESULT · INVALID_MEMO",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/refunds/{id}/paid": {
       "post": {
         "tags": [
@@ -3445,7 +3512,6 @@
         "tags": [
           "admin"
         ],
-        "summary": "예금주 다시 확인",
         "operationId": "admin_verify_refund_holder",
         "parameters": [
           {
@@ -8016,9 +8082,14 @@
           {
             "type": "object",
             "required": [
-              "logs"
+              "logs",
+              "holderManualMode"
             ],
             "properties": {
+              "holderManualMode": {
+                "type": "boolean",
+                "description": "예금주 조회 업체가 없어(수동 모드) 운영자가 직접 확인해 기록한다"
+              },
               "logs": {
                 "type": "array",
                 "items": {
@@ -10211,6 +10282,23 @@
             "type": "integer",
             "format": "int64",
             "description": "끊은 세션 수"
+          }
+        }
+      },
+      "ManualHolderCheck": {
+        "type": "object",
+        "required": [
+          "result",
+          "memo"
+        ],
+        "properties": {
+          "memo": {
+            "type": "string",
+            "description": "어떻게 확인했는지 (2~200자, 예: 은행 앱 이체 화면 예금주 확인)"
+          },
+          "result": {
+            "type": "string",
+            "description": "verified · mismatch · not_found"
           }
         }
       },
@@ -14004,6 +14092,10 @@
           "holder": {
             "type": "string",
             "description": "예금주 (사업자명)"
+          },
+          "manualConfirmed": {
+            "type": "boolean",
+            "description": "예금주 조회 업체가 없을 때(수동 모드): 통장 사본 등으로 직접 확인했음"
           }
         }
       },
@@ -14035,6 +14127,13 @@
           },
           "holder": {
             "type": "string"
+          },
+          "holderCheck": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "api(조회 업체) · manual(운영자가 직접 확인)"
           },
           "verifiedAt": {
             "type": "string",

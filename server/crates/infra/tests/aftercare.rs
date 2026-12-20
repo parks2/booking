@@ -42,13 +42,21 @@ fn text(b: &Body) -> String {
 }
 
 async fn setup(pool: PgPool) -> T {
+    setup_with(pool, false).await
+}
+
+/// `manual`: 예금주 조회 업체 없이(수동 모드) 시작
+async fn setup_with(pool: PgPool, manual: bool) -> T {
     sqlx::raw_sql(SEED).execute(&pool).await.unwrap();
     let sms = Arc::new(MockMessenger::new());
     let vendor = Arc::new(MockVendor::new());
-    let ext = Integrations::builder()
+    let mut b = Integrations::builder()
         .messenger(sms.clone())
-        .vendor("mock", vendor.clone())
-        .build();
+        .vendor("mock", vendor.clone());
+    if manual {
+        b = b.accounts(Arc::new(integrations::bank::ManualAccountVerifier));
+    }
+    let ext = b.build();
     let ctx = Ctx::new(pool, Crypto::for_tests(), ext, Settings::default());
     let p = domain::phone::Phone::parse(BUYER).unwrap();
     let sent = auth::send_otp(&ctx, &p, OtpPurpose::Purchase)
@@ -773,4 +781,106 @@ async fn br40_needs_review_resolution(pool: PgPool) {
         .await
         .unwrap_err();
     assert_eq!(code(e), "REFUND_STATE");
+}
+
+/// 예금주 조회 업체 계약 전(수동 모드): 신청은 확인 대기 → 운영자가 직접 확인해 기록, 정산 계좌는 "직접 확인했어요"가 있어야 저장
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br42_manual_holder_check_mode(pool: PgPool) {
+    use infra::process::admin_auth::{create_admin, Role};
+    use infra::process::admin_refunds::{self, ManualHolderCheck};
+    use infra::process::settlements::{self as st, SettleAccountInput};
+    let t = setup_with(pool, true).await;
+    let ops = create_admin(&t.ctx, "ops@example.com", Role::Ops)
+        .await
+        .unwrap()
+        .user;
+    let fin = create_admin(&t.ctx, "fin@example.com", Role::Finance)
+        .await
+        .unwrap()
+        .user;
+    let (_, c) = buy(&t, CAFE).await;
+    sqlx::query("UPDATE coupons SET status = 'expired' WHERE id = $1")
+        .bind(c)
+        .execute(&t.ctx.pool)
+        .await
+        .unwrap();
+    let token = t.ctx.crypto.link_token(c, 1);
+    let acc = bank_refunds::request(&t.ctx, &token, &t.hash, &account())
+        .await
+        .unwrap();
+    assert_eq!(acc.holder_verification, "pending");
+    let d = admin_refunds::detail(&t.ctx, &ops, acc.refund_id)
+        .await
+        .unwrap();
+    assert!(d.holder_manual_mode);
+
+    // 메모 없으면 422 → 불일치 기록이면 계좌 다시 입력 안내 → 다시 확인해 일치 기록 → 승인 가능
+    let rec = |result: &str, memo: &str| ManualHolderCheck {
+        result: result.into(),
+        memo: memo.into(),
+    };
+    assert_eq!(
+        code(
+            admin_refunds::record_holder(&t.ctx, &ops, acc.refund_id, &rec("verified", ""))
+                .await
+                .unwrap_err()
+        ),
+        "INVALID_MEMO"
+    );
+    admin_refunds::record_holder(
+        &t.ctx,
+        &ops,
+        acc.refund_id,
+        &rec("mismatch", "은행 앱 예금주 다름"),
+    )
+    .await
+    .unwrap();
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM notifications WHERE template_code = 'M-08-account'")
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(n, 1);
+    let d = admin_refunds::record_holder(
+        &t.ctx,
+        &ops,
+        acc.refund_id,
+        &rec("verified", "은행 앱 이체 화면 예금주 김민지 확인"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.summary.holder_check.as_deref(), Some("verified"));
+    assert!(d.logs.iter().any(|l| l.action == "refund.holder_manual"));
+    let (by,): (Option<Uuid>,) =
+        sqlx::query_as("SELECT holder_checked_by FROM refunds WHERE id = $1")
+            .bind(acc.refund_id)
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(by, Some(ops.id));
+    admin_refunds::approve(&t.ctx, &ops, acc.refund_id)
+        .await
+        .unwrap();
+
+    // 정산 계좌: 체크 없으면 422, 체크하면 manual로 저장
+    let merchant = Uuid::parse_str("01940000-0000-7000-8003-000000000001").unwrap();
+    let mut input = SettleAccountInput {
+        bank_code: "004".into(),
+        account: "110-1234-5678".into(),
+        holder: "속초 서핑 스쿨".into(),
+        manual_confirmed: false,
+    };
+    assert_eq!(
+        code(
+            st::set_settle_account(&t.ctx, &fin, merchant, &input)
+                .await
+                .unwrap_err()
+        ),
+        "MANUAL_CHECK_REQUIRED"
+    );
+    input.manual_confirmed = true;
+    let v = st::set_settle_account(&t.ctx, &fin, merchant, &input)
+        .await
+        .unwrap();
+    assert_eq!(v.holder_check.as_deref(), Some("manual"));
 }

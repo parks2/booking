@@ -5,6 +5,7 @@ use super::coupon_page::{resolve, PageRow};
 use super::{notifications, Ctx, PResult, ProcessError};
 use chrono::{DateTime, NaiveDate, Utc};
 use domain::bank;
+use integrations::bank::manual::MANUAL_REQUIRED;
 use integrations::bank::{HolderQuery, HolderResult};
 use integrations::voucher::VendorCouponStatus;
 use serde::{Deserialize, Serialize};
@@ -392,10 +393,12 @@ pub async fn request(
     })
 }
 
-/// 신청 직후 예금주 확인. 업체 장애면 pending으로 두고 운영자가 다시 확인한다
+/// 신청 직후 예금주 확인. 업체 장애면 pending으로 두고 운영자가 다시 확인한다.
+/// 수동 모드(`ACCOUNT_VERIFY_PROVIDER=manual`)면 조용히 pending — 운영자가 직접 확인해 기록한다
 async fn verify_quietly(ctx: &Ctx, refund_id: Uuid) -> String {
     match verify_holder(ctx, refund_id).await {
         Ok(s) => s,
+        Err(ProcessError::External(e)) if e.code == MANUAL_REQUIRED => "pending".into(),
         Err(e) => {
             tracing::warn!(%refund_id, error = %e, "예금주 확인 보류");
             "pending".into()
@@ -403,8 +406,15 @@ async fn verify_quietly(ctx: &Ctx, refund_id: Uuid) -> String {
     }
 }
 
-/// 예금주 확인 → holder_check. 불일치·없는 계좌면 구매자에게 계좌 다시 입력 안내(M-08-account)
-pub async fn verify_holder(ctx: &Ctx, refund_id: Uuid) -> PResult<String> {
+struct HolderInputs {
+    bank_code: String,
+    digits: String,
+    holder: String,
+    check: Option<String>,
+    key: String,
+}
+
+async fn holder_inputs(ctx: &Ctx, refund_id: Uuid) -> PResult<HolderInputs> {
     let row: Option<(String, Option<String>, Option<Vec<u8>>, Option<String>, Option<String>)> =
         sqlx::query_as(
             "SELECT status, bank_code, account_enc, account_holder, holder_check FROM refunds WHERE id = $1 AND method = 'bank_transfer'",
@@ -427,14 +437,54 @@ pub async fn verify_holder(ctx: &Ctx, refund_id: Uuid) -> PResult<String> {
         .decrypt_str(&enc)
         .map_err(|e| ProcessError::Other(e.into()))?;
     let key = hex::encode(&ctx.crypto.hash(&format!("{bank_code}:{digits}:{holder}"))[..8]);
+    Ok(HolderInputs {
+        bank_code,
+        digits,
+        holder,
+        check,
+        key,
+    })
+}
+
+/// 확인 결과 기록. 불일치·없는 계좌면 구매자에게 계좌 다시 입력 안내(M-08-account, 같은 계좌로는 한 번)
+async fn apply_holder_result(
+    ctx: &Ctx,
+    refund_id: Uuid,
+    h: &HolderInputs,
+    new: &str,
+    manual: Option<(Uuid, &str)>,
+) -> PResult<()> {
+    let mut tx = ctx.pool.begin().await?;
+    sqlx::query(
+        "UPDATE refunds SET holder_check = $2, holder_checked_at = now(),
+                holder_verified_at = CASE WHEN $2 = 'verified' THEN now() END,
+                holder_checked_by = $3, holder_check_memo = $4
+         WHERE id = $1",
+    )
+    .bind(refund_id)
+    .bind(new)
+    .bind(manual.map(|m| m.0))
+    .bind(manual.map(|m| m.1))
+    .execute(&mut *tx)
+    .await?;
+    if new != "verified" && h.check.as_deref() != Some(new) {
+        notifications::enqueue_refund_message(&mut tx, refund_id, "M-08-account", &h.key).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// 예금주 확인(조회 업체) → holder_check
+pub async fn verify_holder(ctx: &Ctx, refund_id: Uuid) -> PResult<String> {
+    let h = holder_inputs(ctx, refund_id).await?;
     let result = ctx
         .ext
         .accounts
         .verify_holder(&HolderQuery {
-            bank_code,
-            account_no: digits,
-            holder_name: holder,
-            idempotency_key: format!("{refund_id}:{key}"),
+            bank_code: h.bank_code.clone(),
+            account_no: h.digits.clone(),
+            holder_name: h.holder.clone(),
+            idempotency_key: format!("{refund_id}:{}", h.key),
         })
         .await?;
     let new = match result {
@@ -442,21 +492,36 @@ pub async fn verify_holder(ctx: &Ctx, refund_id: Uuid) -> PResult<String> {
         HolderResult::Mismatch => "mismatch",
         HolderResult::AccountNotFound => "not_found",
     };
-    let mut tx = ctx.pool.begin().await?;
-    sqlx::query(
-        "UPDATE refunds SET holder_check = $2, holder_checked_at = now(),
-                holder_verified_at = CASE WHEN $2 = 'verified' THEN now() END
-         WHERE id = $1",
-    )
-    .bind(refund_id)
-    .bind(new)
-    .execute(&mut *tx)
-    .await?;
-    if new != "verified" && check.as_deref() != Some(new) {
-        notifications::enqueue_refund_message(&mut tx, refund_id, "M-08-account", &key).await?;
-    }
-    tx.commit().await?;
+    apply_holder_result(ctx, refund_id, &h, new, None).await?;
     Ok(new.into())
+}
+
+/// 운영자가 직접 확인한 결과 기록 (수동 모드, 또는 업체 장애로 확인 대기일 때만).
+/// 조회 업체가 낸 불일치·없는 계좌를 손으로 뒤집지 못하게 한다
+pub async fn record_holder_manually(
+    ctx: &Ctx,
+    refund_id: Uuid,
+    admin_id: Uuid,
+    result: &str,
+    memo: &str,
+) -> PResult<()> {
+    if !matches!(result, "verified" | "mismatch" | "not_found") {
+        return Err(ProcessError::rule(
+            422,
+            "INVALID_RESULT",
+            "확인 결과를 골라 주세요",
+        ));
+    }
+    let h = holder_inputs(ctx, refund_id).await?;
+    let manual_mode = ctx.ext.accounts.info().provider == integrations::bank::manual::PROVIDER;
+    if !manual_mode && h.check.as_deref() != Some("pending") {
+        return Err(ProcessError::rule(
+            409,
+            "HOLDER_CHECKED",
+            "조회 업체로 이미 확인한 계좌예요. 다시 확인을 눌러 주세요",
+        ));
+    }
+    apply_holder_result(ctx, refund_id, &h, result, Some((admin_id, memo))).await
 }
 
 /// PUT /g/{token}/refund-account: 예금주 확인이 안 된 계좌를 바꾼다 → 다시 확인 (BR-42 "계좌를 바꾸면 다시 확인")

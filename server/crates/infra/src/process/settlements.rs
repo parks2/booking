@@ -40,6 +40,9 @@ pub struct SettleAccountInput {
     pub account: String,
     /// 예금주 (사업자명)
     pub holder: String,
+    /// 예금주 조회 업체가 없을 때(수동 모드): 통장 사본 등으로 직접 확인했음
+    #[serde(default)]
+    pub manual_confirmed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
@@ -53,6 +56,8 @@ pub struct SettleAccountView {
     pub verified_at: DateTime<Utc>,
     /// 마지막으로 바꾼 운영자
     pub changed_by: Option<String>,
+    /// api(조회 업체) · manual(운영자가 직접 확인)
+    pub holder_check: Option<String>,
 }
 
 /// 계좌를 바꾼 사람이 그 가맹점 정산을 확정하지 못하는 시간
@@ -70,9 +75,9 @@ pub async fn settle_account(
 
 async fn account_view(ctx: &Ctx, merchant_id: Uuid) -> PResult<Option<SettleAccountView>> {
     #[allow(clippy::type_complexity)]
-    let row: Option<(Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<String>)> =
+    let row: Option<(Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<String>, Option<String>)> =
         sqlx::query_as(
-            "SELECT m.settle_bank_code, m.settle_account_masked, m.settle_holder, m.settle_verified_at, a.email::text
+            "SELECT m.settle_bank_code, m.settle_account_masked, m.settle_holder, m.settle_verified_at, a.email::text, m.settle_holder_check
              FROM merchants m LEFT JOIN admin_users a ON a.id = m.settle_changed_by WHERE m.id = $1",
         )
         .bind(merchant_id)
@@ -86,14 +91,17 @@ async fn account_view(ctx: &Ctx, merchant_id: Uuid) -> PResult<Option<SettleAcco
         ));
     };
     Ok(match row {
-        (Some(code), Some(masked), Some(holder), Some(at), changed_by) => Some(SettleAccountView {
-            bank_name: bank::bank_name(&code).unwrap_or("").to_string(),
-            bank_code: code,
-            account_masked: masked,
-            holder,
-            verified_at: at,
-            changed_by,
-        }),
+        (Some(code), Some(masked), Some(holder), Some(at), changed_by, holder_check) => {
+            Some(SettleAccountView {
+                bank_name: bank::bank_name(&code).unwrap_or("").to_string(),
+                bank_code: code,
+                account_masked: masked,
+                holder,
+                verified_at: at,
+                changed_by,
+                holder_check,
+            })
+        }
         _ => None,
     })
 }
@@ -137,28 +145,40 @@ pub async fn set_settle_account(
             holder_name: holder.clone(),
             idempotency_key: format!("{merchant_id}:{key}"),
         })
-        .await?;
-    match result {
-        HolderResult::Matched => {}
-        HolderResult::Mismatch => {
+        .await;
+    let how = match result {
+        Ok(HolderResult::Matched) => "api",
+        Ok(HolderResult::Mismatch) => {
             return Err(ProcessError::rule(
                 422,
                 "HOLDER_MISMATCH",
                 "예금주가 계좌와 맞지 않아요",
             ))
         }
-        HolderResult::AccountNotFound => {
+        Ok(HolderResult::AccountNotFound) => {
             return Err(ProcessError::rule(
                 422,
                 "ACCOUNT_NOT_FOUND",
                 "없는 계좌예요",
             ))
         }
-    }
+        // 조회 업체 계약 전(수동 모드): 통장 사본 등으로 직접 확인했다고 표시해야 저장한다
+        Err(e) if e.code == integrations::bank::manual::MANUAL_REQUIRED => {
+            if !input.manual_confirmed {
+                return Err(ProcessError::rule(
+                    422,
+                    "MANUAL_CHECK_REQUIRED",
+                    "예금주 조회 업체가 없어요. 통장 사본으로 예금주를 확인한 뒤 '직접 확인했어요'를 체크해 주세요",
+                ));
+            }
+            "manual"
+        }
+        Err(e) => return Err(e.into()),
+    };
     let masked = bank::mask_account(&digits);
     let n = sqlx::query(
         "UPDATE merchants SET settle_bank_enc = $2, settle_bank_code = $3, settle_account_masked = $4,
-                settle_holder = $5, settle_verified_at = now(), settle_changed_by = $6 WHERE id = $1",
+                settle_holder = $5, settle_verified_at = now(), settle_changed_by = $6, settle_holder_check = $7 WHERE id = $1",
     )
     .bind(merchant_id)
     .bind(ctx.crypto.encrypt_str(&digits))
@@ -166,6 +186,7 @@ pub async fn set_settle_account(
     .bind(&masked)
     .bind(&holder)
     .bind(admin.id)
+    .bind(how)
     .execute(&ctx.pool)
     .await?
     .rows_affected();
@@ -182,7 +203,7 @@ pub async fn set_settle_account(
         "merchant.settle_account",
         "merchant",
         &merchant_id.to_string(),
-        json!({ "bankCode": input.bank_code, "accountMasked": masked, "holder": holder }),
+        json!({ "bankCode": input.bank_code, "accountMasked": masked, "holder": holder, "holderCheck": how }),
     )
     .await?;
     account_view(ctx, merchant_id).await?.ok_or_else(not_found)

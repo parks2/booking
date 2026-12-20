@@ -665,6 +665,20 @@ pub async fn approve_refund(
 }
 
 /// 예금주 다시 확인
+/// 예금주 직접 확인 기록 (수동 모드, 또는 업체 장애로 확인 대기일 때). 불일치·없는 계좌면 구매자에게 계좌 다시 입력 안내
+#[utoipa::path(operation_id = "admin_record_refund_holder", post, path = "/api/admin/v1/refunds/{id}/holder-check", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = infra::process::admin_refunds::ManualHolderCheck,
+    responses((status = 200, body = RefundDetail), (status = 409, body = crate::error::Problem, description = "HOLDER_CHECKED · REFUND_CLOSED"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_RESULT · INVALID_MEMO")))]
+pub async fn record_refund_holder(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<infra::process::admin_refunds::ManualHolderCheck>,
+) -> Result<Json<RefundDetail>, ApiError> {
+    Ok(Json(rf::record_holder(&s.ctx, &a, id, &b).await?))
+}
+
 #[utoipa::path(operation_id = "admin_verify_refund_holder", post, path = "/api/admin/v1/refunds/{id}/verify-holder", tag = "admin", security(("bearer" = [])),
     params(("id" = Uuid, Path)), responses((status = 200, body = RefundDetail), (status = 503, body = crate::error::Problem, description = "업체 장애")))]
 pub async fn verify_refund_holder(
@@ -1457,6 +1471,7 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/refunds/{id}", get(refund))
         .route("/refunds/{id}/approve", post(approve_refund))
         .route("/refunds/{id}/verify-holder", post(verify_refund_holder))
+        .route("/refunds/{id}/holder-check", post(record_refund_holder))
         .route("/refunds/{id}/reveal-account", post(reveal_refund_account))
         .route("/refunds/{id}/paid", post(mark_refund_paid))
         .route("/refunds/{id}/reject", post(reject_refund))
