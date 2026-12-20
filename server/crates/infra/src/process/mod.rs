@@ -15,6 +15,7 @@ pub mod image_meta;
 pub mod jobs;
 pub mod launch_check;
 pub mod media;
+pub mod media_migrate;
 pub mod merchant_refunds;
 pub mod mine;
 pub mod mms_templates;

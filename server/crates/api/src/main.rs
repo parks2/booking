@@ -87,7 +87,10 @@ async fn main() -> anyhow::Result<()> {
 
 async fn media_command(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
     use infra::process::media::{upload_product_image, Slot};
-    let usage = "사용법: api media upload <상품 ID> <main|mms> <파일>";
+    if args.first().map(String::as_str) == Some("migrate") {
+        return media_migrate(ctx, &args[1..]).await;
+    }
+    let usage = "사용법: api media upload <상품 ID> <main|mms> <파일>  |  api media migrate <로컬 폴더> [--from-url /files] [--dry-run]";
     let [cmd, id, slot, file] = args else {
         anyhow::bail!(usage);
     };
@@ -101,6 +104,52 @@ async fn media_command(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     println!("{}", serde_json::to_string_pretty(&up)?);
+    Ok(())
+}
+
+/// `api media migrate <로컬 폴더> [--from-url <옛 공개 주소>] [--dry-run]`
+/// 로컬 저장소 파일을 지금 설정된 저장소(STORAGE_PROVIDER=s3)로 같은 키로 옮기고, 약관 원문 주소를 고친다
+async fn media_migrate(ctx: &Ctx, args: &[String]) -> anyhow::Result<()> {
+    use infra::process::media_migrate::{copy_dir, rewrite_term_urls};
+    let usage = "사용법: api media migrate <로컬 폴더> [--from-url /files] [--dry-run]";
+    let mut dir = None;
+    let mut from_url = None;
+    let mut dry_run = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--dry-run" => dry_run = true,
+            "--from-url" => from_url = Some(it.next().context(usage)?.clone()),
+            _ if dir.is_none() => dir = Some(std::path::PathBuf::from(a)),
+            _ => anyhow::bail!(usage),
+        }
+    }
+    let dir = dir.context(usage)?;
+    anyhow::ensure!(dir.is_dir(), "{} 폴더가 없어요", dir.display());
+    let store = ctx.ext.storage.as_ref();
+    anyhow::ensure!(
+        !matches!(store.info().provider, "local" | "memory"),
+        "옮겨 갈 저장소가 {}예요. STORAGE_PROVIDER=s3 와 S3_* 환경 변수를 정하고 실행해 주세요",
+        store.info().provider
+    );
+    let mut report = copy_dir(&dir, store, dry_run).await?;
+    if let Some(old) = from_url {
+        report.terms_rewritten = rewrite_term_urls(&ctx.pool, &old, store, dry_run).await?;
+    }
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    eprintln!(
+        "{}옮김 {} · 이미 있음 {} · 충돌 {} · 건너뜀 {} · 약관 주소 {}",
+        if dry_run { "(미리 보기) " } else { "" },
+        report.copied.len(),
+        report.already.len(),
+        report.conflicts.len(),
+        report.skipped.len(),
+        report.terms_rewritten
+    );
+    anyhow::ensure!(
+        report.conflicts.is_empty(),
+        "같은 키에 다른 내용이 있어요. 확인 후 다시 실행해 주세요"
+    );
     Ok(())
 }
 

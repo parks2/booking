@@ -23,6 +23,7 @@
 
 | 변수 | 비고 |
 |---|---|
+| `ACCOUNT_VERIFY_PROVIDER=manual` | 예금주 조회 업체 계약 전. 환불·정산 계좌는 운영자가 통장 사본으로 확인하고 기록(감사 로그) |
 | `PAYMENT_PROVIDER`, `MESSAGING_PROVIDER`, `ACCOUNT_VERIFY_PROVIDER` | 하나라도 mock이면 `APP_ENV=local`이거나 `ALLOW_MOCK_INTEGRATIONS=true`일 때만 시작 |
 | `ALLOW_MOCK_INTEGRATIONS` | 내부 테스트 서버(staging)용. **production에서는 쓸 수 없음** |
 | 공급사 웹훅 | 어댑터마다 서명 검증(`integrations::webhook`: HMAC-SHA256, 5분 창, 상수 시간 비교)과 계약 테스트 |
@@ -46,3 +47,13 @@
 ## 6. API 응답
 
 - 모든 응답에 nosniff, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'`, 기본 `Cache-Control: no-store`. `APP_ENV`가 local이 아니면 HSTS.
+
+## 7. 저장소
+
+- production은 `STORAGE_PROVIDER=s3` + `STORAGE_PUBLIC_URL`이 `https://`가 아니면 시작하지 않는다.
+- 설정·CDN·로컬에서 옮기기: [운영 저장소 설정](production-storage.md).
+
+## 8. 운영 기준 데이터와 운영 점검
+
+- 운영 DB에는 개발 시드가 없다. 첫 슈퍼 관리자는 `api admin create <이메일> super`로 만들고, 어드민 「메시지 템플릿」에서 문구(알림톡은 카카오 검수 템플릿 ID), 「약관」에서 법률 검토를 마친 원문을 올린다.
+- 어드민 「운영 점검」(`GET /api/admin/v1/launch-check`)에서 "막힘"이 없어야 한다: 가짜 연동, 로컬 저장소·http 공개 주소, 판매 중인 벤더·공급사의 연동 모듈, 등록 안 된 템플릿, 시행 중이 아닌 필수 약관. 슈퍼 관리자는 2명 이상 권장.

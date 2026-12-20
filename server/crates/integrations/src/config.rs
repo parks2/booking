@@ -5,7 +5,7 @@
 //! | `PAYMENT_PROVIDER` | `mock`(기본) · `toss` (+ `TOSS_SECRET_KEY`, `TOSS_BASE_URL`) |
 //! | `MESSAGING_PROVIDER` | `mock`(기본) · `solapi` (+ `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_SENDER`, `SOLAPI_PF_ID`, `SOLAPI_BASE_URL`) |
 //! | `STORAGE_PROVIDER` | `local`(기본, + `STORAGE_DIR`=`var/storage`, `STORAGE_PUBLIC_URL`=`/files`(api 기준 상대 주소)) · `s3` (+ `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PATH_STYLE`, `STORAGE_PUBLIC_URL`) · `memory` |
-//! | `ACCOUNT_VERIFY_PROVIDER` | `mock`(기본). 예금주 조회 업체 계약 후 추가 (BR-42) |
+//! | `ACCOUNT_VERIFY_PROVIDER` | `mock`(기본) · `manual`(업체 계약 전: 운영자가 통장 사본으로 직접 확인). 예금주 조회 업체 계약 후 추가 (BR-42) |
 //! | 쿠폰 벤더 | `vendors.code`별 등록. 계약 전에는 `mock`만 |
 //! | 공급사 | `suppliers.code`별 등록. 계약 전에는 `mock_stay`, `mock_car`만 |
 //!

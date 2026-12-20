@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 const PROVIDER: &str = "s3";
+/// 키는 매번 새 이름(UUID·sha)으로 쓰고 같은 키를 고쳐 쓰지 않는다 → CDN·브라우저가 1년 동안 그대로 둔다
+pub const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
 
 #[derive(Debug, Clone)]
 pub struct S3Config {
@@ -92,6 +94,7 @@ impl S3Store {
         ];
         if let Some(ct) = content_type {
             headers.push(("content-type".into(), ct.into()));
+            headers.push(("cache-control".into(), IMMUTABLE_CACHE.into()));
         }
         let auth = sign(
             &SignInput {
