@@ -48,6 +48,38 @@ pub fn quiet_hours_resume(t: DateTime<Utc>) -> Option<DateTime<Utc>> {
     )
 }
 
+/// 가맹점이 정한 방해 금지 시간(KST, `from`~`to`, 자정을 넘겨도 됨). 그 안이면 끝나는 시각, 밖이면 None
+pub fn quiet_window_resume(
+    t: DateTime<Utc>,
+    from: chrono::NaiveTime,
+    to: chrono::NaiveTime,
+) -> Option<DateTime<Utc>> {
+    if from == to {
+        return None;
+    }
+    let local = to_kst(t);
+    let now = local.time();
+    let today = local.date_naive();
+    let end_day = if from < to {
+        if now < from || now >= to {
+            return None;
+        }
+        today
+    } else if now >= from {
+        today.succ_opt()?
+    } else if now < to {
+        today
+    } else {
+        return None;
+    };
+    Some(
+        kst()
+            .from_local_datetime(&end_day.and_time(to))
+            .single()?
+            .with_timezone(&Utc),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +106,40 @@ mod tests {
         assert_eq!(
             quiet_hours_resume(utc("2026-12-18T03:00:00+09:00")),
             Some(utc("2026-12-18T08:00:00+09:00"))
+        );
+    }
+
+    #[test]
+    fn partner_quiet_window() {
+        let utc = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
+        let hm = |h, m| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        // 22:00 ~ 07:00 (자정 넘김)
+        let (f, t) = (hm(22, 0), hm(7, 0));
+        assert_eq!(
+            quiet_window_resume(utc("2026-12-18T21:59:00+09:00"), f, t),
+            None
+        );
+        assert_eq!(
+            quiet_window_resume(utc("2026-12-18T23:10:00+09:00"), f, t),
+            Some(utc("2026-12-19T07:00:00+09:00"))
+        );
+        assert_eq!(
+            quiet_window_resume(utc("2026-12-19T06:59:00+09:00"), f, t),
+            Some(utc("2026-12-19T07:00:00+09:00"))
+        );
+        assert_eq!(
+            quiet_window_resume(utc("2026-12-19T07:00:00+09:00"), f, t),
+            None
+        );
+        // 13:00 ~ 14:00 (같은 날)
+        let (f, t) = (hm(13, 0), hm(14, 0));
+        assert_eq!(
+            quiet_window_resume(utc("2026-12-18T13:30:00+09:00"), f, t),
+            Some(utc("2026-12-18T14:00:00+09:00"))
+        );
+        assert_eq!(
+            quiet_window_resume(utc("2026-12-18T14:00:00+09:00"), f, t),
+            None
         );
     }
 }

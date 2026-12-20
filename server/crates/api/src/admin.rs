@@ -32,6 +32,9 @@ use infra::process::mms_templates::{
     VersionInfo,
 };
 use infra::process::paging::{Page, PageParams};
+use infra::process::partner_alerts::{
+    self as palert, AdminNoticeInput, AdminNoticeSent, AdminPartnerNotice,
+};
 use infra::process::partner_auth::{
     self as pa, IssuedPassword, MerchantAccount, NewMerchantAccount,
 };
@@ -1209,6 +1212,34 @@ pub async fn decide_no_show(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+// ── 가맹점 안내 기록·운영자 수동 안내 (BR-114) ──
+
+/// 가맹점에 보낸 안내 (시스템·운영자, 최근부터, 팝업 확인·문자 수)
+#[utoipa::path(operation_id = "admin_merchant_partner_notices", get, path = "/api/admin/v1/merchants/{id}/partner-notices", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path), PageParams), responses((status = 200, body = Page<AdminPartnerNotice>)))]
+pub async fn merchant_partner_notices(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Query(pg): Query<PageParams>,
+) -> Result<Json<Page<AdminPartnerNotice>>, ApiError> {
+    Ok(Json(palert::admin_list_notices(&s.ctx, &a, id, &pg).await?))
+}
+
+/// 운영자 수동 안내 (운영·상담). 고정 제목 + 메모 200자. 10분 안에 같은 안내면 409 `DUPLICATE_NOTICE` → `force`로 다시
+#[utoipa::path(operation_id = "admin_send_merchant_partner_notice", post, path = "/api/admin/v1/merchants/{id}/partner-notices", tag = "admin", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = AdminNoticeInput,
+    responses((status = 200, body = AdminNoticeSent), (status = 409, body = crate::error::Problem, description = "DUPLICATE_NOTICE"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_MEMO · INVALID_CHANNEL · INVALID_BOOKING")))]
+pub async fn send_merchant_partner_notice(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AdminNoticeInput>,
+) -> Result<Json<AdminNoticeSent>, ApiError> {
+    Ok(Json(palert::send_admin_notice(&s.ctx, &a, id, &b).await?))
+}
+
 // ── 벤더·공급사 정산, 항공 제휴 (BR-93·95) ──
 
 /// 벤더·공급사 정산 목록
@@ -1439,6 +1470,10 @@ pub fn routes() -> axum::Router<AppState> {
         .route(
             "/merchants/{id}/refund-all",
             get(merchant_refund_preview).post(merchant_refund_all),
+        )
+        .route(
+            "/merchants/{id}/partner-notices",
+            get(merchant_partner_notices).post(send_merchant_partner_notice),
         )
         .route("/vendors", get(vendors))
         .route(

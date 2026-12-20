@@ -15,13 +15,15 @@ const KAYAK: &str = "01940000-0000-7000-8003-000000000002";
 
 struct T {
     st: AppState,
+    mm: Arc<MockMessenger>,
 }
 
 impl T {
     async fn new(pool: PgPool) -> Self {
         sqlx::raw_sql(SEED).execute(&pool).await.unwrap();
+        let mm = Arc::new(MockMessenger::new());
         let ext = integrations::Integrations::builder()
-            .messenger(Arc::new(MockMessenger::new()))
+            .messenger(mm.clone())
             .build();
         let ctx = infra::Ctx::new(
             pool,
@@ -34,6 +36,7 @@ impl T {
                 ctx,
                 api::auth::Jwt::new(b"test-secret-test-secret-test-secret"),
             ),
+            mm,
         }
     }
 
@@ -713,4 +716,215 @@ async fn next_event(b: &mut Body) -> String {
         .unwrap()
         .unwrap();
     String::from_utf8(f.into_data().unwrap().to_vec()).unwrap()
+}
+
+/// 마지막으로 그 번호로 보낸 인증번호
+fn otp_to(t: &T, phone: &str) -> String {
+    let m = t.mm.last_to(phone).expect("문자 없음");
+    let text = match m.body {
+        integrations::messaging::Body::Sms { text } => text,
+        other => format!("{other:?}"),
+    };
+    text.split('[')
+        .nth(2)
+        .unwrap()
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect()
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br114_115_contacts_settings_and_admin_notice(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let finance = t.admin("fin@example.com", Role::Finance).await;
+    let owner = owner_token(&t, &ops, SURF, "surf-boss").await;
+
+    // 기본 설정: 6종, 승인 필요·마감 임박은 문자 강제
+    let (s, b) = t.get("/api/partner/v1/notify-settings", &owner).await;
+    assert_eq!(s, 200, "{b}");
+    let events = b["events"].as_array().unwrap();
+    assert_eq!(events.len(), 6);
+    assert!(events
+        .iter()
+        .any(|e| e["event"] == "approval_due_soon" && e["smsForced"] == true && e["sms"] == true));
+    assert_eq!(b["contactCount"], 0);
+    let (s, b) = t
+        .json(
+            "PUT",
+            "/api/partner/v1/notify-settings",
+            Some(&owner),
+            json!({ "events": [{ "event": "booking_cancelled", "popup": false, "sms": false }], "quietFrom": null, "quietTo": null }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("INVALID_SETTING")));
+    let (s, b) = t
+        .json(
+            "PUT",
+            "/api/partner/v1/notify-settings",
+            Some(&owner),
+            json!({ "events": [], "quietFrom": "22:00", "quietTo": null }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("INVALID_SETTING")));
+    let (s, b) = t
+        .json(
+            "PUT",
+            "/api/partner/v1/notify-settings",
+            Some(&owner),
+            json!({ "events": [{ "event": "admin_notice", "popup": true, "sms": true }], "quietFrom": "23:00", "quietTo": "06:30" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(
+        (b["quietFrom"].as_str(), b["quietTo"].as_str()),
+        (Some("23:00"), Some("06:30"))
+    );
+
+    // 가맹점 알림 인증은 공개 인증 API로 받을 수 없다
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/v1/auth/otp",
+            None,
+            json!({ "phone": "010-5555-0001", "purpose": "partner_contact" }),
+        )
+        .await;
+    assert_eq!(
+        (s, b["code"].as_str()),
+        (400, Some("INVALID_PURPOSE")),
+        "{b}"
+    );
+
+    // 번호 3개 등록(OTP 확인) → 4번째는 409, 하나 지우면 다시 가능
+    let mut ids = vec![];
+    for i in 1..=3 {
+        let phone = format!("0105555000{i}");
+        let (s, b) = t
+            .json(
+                "POST",
+                "/api/partner/v1/contacts",
+                Some(&owner),
+                json!({ "name": format!("번호{i}"), "phone": phone }),
+            )
+            .await;
+        assert_eq!(s, 200, "{b}");
+        let id = b["id"].as_str().unwrap().to_string();
+        if i == 1 {
+            let (s, b) = t
+                .json(
+                    "POST",
+                    &format!("/api/partner/v1/contacts/{id}/verify"),
+                    Some(&owner),
+                    json!({ "code": "000000" }),
+                )
+                .await;
+            assert_eq!((s, b["code"].as_str()), (400, Some("OTP_INVALID")));
+        }
+        let code = otp_to(&t, &phone);
+        let (s, b) = t
+            .json(
+                "POST",
+                &format!("/api/partner/v1/contacts/{id}/verify"),
+                Some(&owner),
+                json!({ "code": code }),
+            )
+            .await;
+        assert_eq!(s, 200, "{b}");
+        assert_eq!(b["verified"], true);
+        ids.push(id);
+    }
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/partner/v1/contacts",
+            Some(&owner),
+            json!({ "name": "넷째", "phone": "010-5555-0009" }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("CONTACT_LIMIT")));
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/partner/v1/contacts",
+            Some(&owner),
+            json!({ "name": "중복", "phone": "010-5555-0001" }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("CONTACT_EXISTS")));
+    let (s, _) = t
+        .call(
+            "DELETE",
+            &format!("/api/partner/v1/contacts/{}", ids[2]),
+            Some(&owner),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 204);
+    let (_, list) = t.get("/api/partner/v1/contacts", &owner).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list[0]["phoneMasked"], "010-****-0001");
+
+    // 운영자 수동 안내: 팝업 + 문자(확인된 번호 2개), 10분 안 같은 안내는 확인을 묻고 force로 보냄 (BR-114)
+    let uri = format!("/api/admin/v1/merchants/{SURF}/partner-notices");
+    let notice =
+        json!({ "memo": "오늘 오후 정산 계좌 확인 부탁드려요", "popup": true, "sms": true });
+    let (s, _) = t.json("POST", &uri, Some(&finance), notice.clone()).await;
+    assert_eq!(s, 403);
+    let (s, b) = t
+        .json(
+            "POST",
+            &uri,
+            Some(&ops),
+            json!({ "memo": "짧", "popup": true, "sms": false }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("INVALID_MEMO")));
+    let (s, b) = t
+        .json("POST", &uri, Some(&ops), json!({ "memo": "다른 가맹점 예약", "bookingNo": "B000000000000", "popup": true, "sms": false }))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("INVALID_BOOKING")));
+    let (s, b) = t.json("POST", &uri, Some(&ops), notice.clone()).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(
+        (
+            b["viaPopup"].as_bool(),
+            b["viaSms"].as_bool(),
+            b["smsCount"].as_i64()
+        ),
+        (Some(true), Some(true), Some(2))
+    );
+    let (s, b) = t.json("POST", &uri, Some(&ops), notice.clone()).await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("DUPLICATE_NOTICE")));
+    let mut forced = notice.clone();
+    forced["force"] = json!(true);
+    let (s, _) = t.json("POST", &uri, Some(&ops), forced).await;
+    assert_eq!(s, 200);
+
+    // 기록: 보낸 운영자·문자 수, 가맹점 화면 팝업
+    let (s, b) = t.get(&uri, &ops).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["total"], 2);
+    assert_eq!(b["items"][0]["sentByEmail"], "ops@example.com");
+    assert_eq!(b["items"][0]["smsCount"], 2);
+    let (_, b) = t.get("/api/partner/v1/notices?unacked=true", &owner).await;
+    assert_eq!(b["items"][0]["title"], "운영팀 안내");
+
+    // 문자 발송: 제목·본문을 발송 때 읽어 조립
+    let (nid,): (uuid::Uuid,) = sqlx::query_as(
+        "SELECT id FROM notifications WHERE template_code = 'M-22' ORDER BY id LIMIT 1",
+    )
+    .fetch_one(&t.st.ctx.pool)
+    .await
+    .unwrap();
+    infra::process::notifications::send(&t.st.ctx, nid)
+        .await
+        .unwrap();
+    let m = t.mm.last_to("01055550001").unwrap();
+    let text = format!("{:?}", m.body);
+    assert!(
+        text.contains("파트너] 운영팀 안내") && text.contains("정산 계좌 확인"),
+        "{text}"
+    );
 }

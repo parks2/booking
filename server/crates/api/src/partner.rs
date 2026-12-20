@@ -7,10 +7,13 @@ use crate::AppState;
 use axum::{
     extract::{FromRequestParts, Path, Query, State},
     http::request::Parts,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use infra::process::paging::{Page, PageParams};
+use infra::process::partner_alerts::{
+    self as palert, ContactStarted, NewContact, NotifySettings, PartnerContact,
+};
 use infra::process::partner_auth::{self as pa, MerchantUser};
 use infra::process::partner_auth::{IssuedPassword, MerchantAccount, NewStaffAccount};
 use infra::process::partner_bookings::{
@@ -658,6 +661,92 @@ pub async fn staff_active(
     ))
 }
 
+// ---------------------------------------------------------------- 알림 설정·알림 번호 (대표, BR-110·111·115)
+
+/// 이벤트별 안내 채널·방해 금지 시간 (설정 안 한 이벤트는 기본값: 팝업, 승인 필요·마감 임박은 문자도)
+#[utoipa::path(operation_id = "partner_notify_settings", get, path = "/api/partner/v1/notify-settings", tag = "partner", security(("bearer" = [])),
+    responses((status = 200, body = NotifySettings), (status = 403, body = crate::error::Problem)))]
+pub async fn notify_settings(
+    State(s): State<AppState>,
+    session: PartnerSession,
+) -> Result<Json<NotifySettings>, ApiError> {
+    Ok(Json(palert::get_settings(&s.ctx, &session.user).await?))
+}
+
+#[utoipa::path(operation_id = "partner_notify_settings_update", put, path = "/api/partner/v1/notify-settings", tag = "partner", security(("bearer" = [])),
+    request_body = NotifySettings,
+    responses((status = 200, body = NotifySettings), (status = 422, body = crate::error::Problem, description = "INVALID_SETTING")))]
+pub async fn notify_settings_update(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Json(b): Json<NotifySettings>,
+) -> Result<Json<NotifySettings>, ApiError> {
+    Ok(Json(
+        palert::update_settings(&s.ctx, &session.user, &b).await?,
+    ))
+}
+
+/// 알림 번호 (확인 전 번호 포함)
+#[utoipa::path(operation_id = "partner_contacts", get, path = "/api/partner/v1/contacts", tag = "partner", security(("bearer" = [])),
+    responses((status = 200, body = Vec<PartnerContact>)))]
+pub async fn contacts(
+    State(s): State<AppState>,
+    session: PartnerSession,
+) -> Result<Json<Vec<PartnerContact>>, ApiError> {
+    Ok(Json(palert::list_contacts(&s.ctx, &session.user).await?))
+}
+
+/// 알림 번호 등록: 그 번호로 인증번호를 보낸다 (최대 3개, 같은 번호면 인증을 다시 보냄)
+#[utoipa::path(operation_id = "partner_contact_create", post, path = "/api/partner/v1/contacts", tag = "partner", security(("bearer" = [])),
+    request_body = NewContact,
+    responses((status = 200, body = ContactStarted),
+              (status = 409, body = crate::error::Problem, description = "CONTACT_LIMIT · CONTACT_EXISTS"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_PHONE · INVALID_NAME"),
+              (status = 429, body = crate::error::Problem, description = "OTP_TOO_SOON 등 인증 문자 한도")))]
+pub async fn contact_create(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    ip: crate::client_ip::ClientIp,
+    Json(b): Json<NewContact>,
+) -> Result<Json<ContactStarted>, ApiError> {
+    Ok(Json(
+        palert::start_contact(&s.ctx, &session.user, &b, ip.0).await?,
+    ))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ContactVerify {
+    pub code: String,
+}
+
+/// 받은 인증번호 확인 → 그때부터 이 번호로 안내 문자가 나간다
+#[utoipa::path(operation_id = "partner_contact_verify", post, path = "/api/partner/v1/contacts/{id}/verify", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = ContactVerify,
+    responses((status = 200, body = PartnerContact), (status = 400, body = crate::error::Problem, description = "OTP_INVALID · OTP_EXPIRED"),
+              (status = 409, body = crate::error::Problem, description = "CONTACT_LIMIT · ALREADY_VERIFIED")))]
+pub async fn contact_verify(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ContactVerify>,
+) -> Result<Json<PartnerContact>, ApiError> {
+    Ok(Json(
+        palert::verify_contact(&s.ctx, &session.user, id, &b.code).await?,
+    ))
+}
+
+/// 알림 번호 지우기 (번호 원문도 지움)
+#[utoipa::path(operation_id = "partner_contact_delete", delete, path = "/api/partner/v1/contacts/{id}", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 204), (status = 404, body = crate::error::Problem)))]
+pub async fn contact_delete(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(id): Path<Uuid>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    palert::remove_contact(&s.ctx, &session.user, id).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/login", post(login))
@@ -683,6 +772,13 @@ pub fn routes() -> Router<AppState> {
         .route("/staff", get(staff).post(staff_create))
         .route("/staff/{id}/reset-password", post(staff_reset))
         .route("/staff/{id}/active", put(staff_active))
+        .route(
+            "/notify-settings",
+            get(notify_settings).put(notify_settings_update),
+        )
+        .route("/contacts", get(contacts).post(contact_create))
+        .route("/contacts/{id}/verify", post(contact_verify))
+        .route("/contacts/{id}", delete(contact_delete))
         .route("/rooms", get(rooms))
         .route(
             "/rooms/{id}/calendar",

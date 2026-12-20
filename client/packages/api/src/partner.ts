@@ -4,7 +4,7 @@ import { createContext, createElement, useContext, useEffect, useState, type Rea
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components } from "./schema";
 import { createAdminClient, type TokenStore } from "./admin";
-import { unwrap } from "./client";
+import { ApiError, unwrap } from "./client";
 
 type S = components["schemas"];
 export type MerchantUser = S["MerchantUser"];
@@ -372,5 +372,53 @@ export function useStaffAction() {
       }
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "staff"] }),
+  });
+}
+
+// ---------------------------------------------------------------- 알림 설정·알림 번호 (대표, BR-110·111·115)
+
+export type NotifySettings = components["schemas"]["NotifySettings"];
+export type EventSetting = components["schemas"]["EventSetting"];
+export type PartnerContact = components["schemas"]["PartnerContact"];
+
+export function useNotifySettings() {
+  const { api } = usePartner();
+  return useQuery({ queryKey: ["partner", "notify-settings"], queryFn: () => unwrap(api.GET("/api/partner/v1/notify-settings")) });
+}
+export function useSaveNotifySettings() {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: NotifySettings) => unwrap(api.PUT("/api/partner/v1/notify-settings", { body })),
+    onSuccess: (d) => qc.setQueryData(["partner", "notify-settings"], d),
+  });
+}
+export function usePartnerContacts() {
+  const { api } = usePartner();
+  return useQuery({ queryKey: ["partner", "contacts"], queryFn: () => unwrap(api.GET("/api/partner/v1/contacts")) });
+}
+export function useContactAction() {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      a: { action: "start"; name: string; phone: string } | { action: "verify"; id: string; code: string } | { action: "remove"; id: string },
+    ): Promise<{ id?: string; phoneMasked?: string; resendAfter?: number }> => {
+      switch (a.action) {
+        case "start":
+          return unwrap(api.POST("/api/partner/v1/contacts", { body: { name: a.name, phone: a.phone } }));
+        case "verify":
+          return unwrap(api.POST("/api/partner/v1/contacts/{id}/verify", { params: { path: { id: a.id } }, body: { code: a.code } }));
+        case "remove": {
+          const r = await api.DELETE("/api/partner/v1/contacts/{id}", { params: { path: { id: a.id } } });
+          if (!r.response.ok) throw new ApiError(r.response.status, (r.error ?? {}) as ConstructorParameters<typeof ApiError>[1]);
+          return {};
+        }
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["partner", "contacts"] });
+      qc.invalidateQueries({ queryKey: ["partner", "notify-settings"] });
+    },
   });
 }

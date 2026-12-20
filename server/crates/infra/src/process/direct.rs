@@ -1,7 +1,7 @@
 //! 직접 계약 숙소 (08-partner-admin.md BR-100~103). 재고가 우리 DB(`room_rates`)에 있어서
 //! 외부 어댑터가 아니라 여기서 검색·견적·예약(재고 차감)·취소(재고 복구)를 한다.
 //! 재고 차감과 예약 상태 변경은 한 트랜잭션이다 → 재실행해도 두 번 차감하지 않는다.
-use super::{bookings, Ctx, PResult, ProcessError};
+use super::{bookings, partner_alerts, Ctx, PResult, ProcessError};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use domain::booking::{kst_at, policy_from_days_before, stay_dates, PolicyRule};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -217,10 +217,10 @@ pub async fn book(ctx: &Ctx, booking_id: Uuid) -> PResult<()> {
             "approval_requested",
         )
         .await?;
-        partner_notice(
+        partner_alerts::notify(
             &mut tx,
             b.merchant_id,
-            booking_id,
+            Some(booking_id),
             "booking_new_approval",
             "새 예약 승인 요청",
             &format!(
@@ -232,10 +232,10 @@ pub async fn book(ctx: &Ctx, booking_id: Uuid) -> PResult<()> {
         tx.commit().await?;
         return Ok(());
     }
-    partner_notice(
+    partner_alerts::notify(
         &mut tx,
         b.merchant_id,
-        booking_id,
+        Some(booking_id),
         "booking_new_confirmed",
         "새 예약",
         &format!("{} {} {guest}님", b.option_name, period),
@@ -318,30 +318,6 @@ pub async fn reject_with(ctx: &Ctx, booking_id: Uuid, reason: &str) -> PResult<(
             "예약을 찾을 수 없어요",
         )),
     }
-}
-
-async fn partner_notice(
-    tx: &mut Transaction<'_, Postgres>,
-    merchant_id: Uuid,
-    booking_id: Uuid,
-    event: &str,
-    title: &str,
-    body: &str,
-) -> PResult<()> {
-    // 지금은 팝업 기록만 남긴다. 채널 설정(BR-110)에 따른 문자 발송·미확인 전환은 가맹점 어드민 구간에서 붙인다
-    sqlx::query(
-        "INSERT INTO partner_notices (id, merchant_id, booking_id, event, title, body, via_popup, via_sms)
-         VALUES ($1, $2, $3, $4, $5, $6, true, false)",
-    )
-    .bind(Uuid::now_v7())
-    .bind(merchant_id)
-    .bind(booking_id)
-    .bind(event)
-    .bind(title)
-    .bind(body)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
 }
 
 /// 가맹점 안내에는 투숙객 이름을 가린다 (김민지 → 김*지)

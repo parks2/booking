@@ -968,6 +968,14 @@ pub async fn fail(ctx: &Ctx, booking_id: Uuid, reason: &str, actor: &str) -> PRe
     }
     if from == "awaiting_approval" {
         direct::release(&mut tx, booking_id).await?;
+        if reason == "approval_timeout" {
+            super::partner_alerts::booking_cancelled(
+                &mut tx,
+                booking_id,
+                "승인 시간이 지나 자동 취소됐어요",
+            )
+            .await?;
+        }
     }
     sqlx::query("UPDATE bookings SET status = 'failed' WHERE id = $1")
         .bind(booking_id)
@@ -1381,6 +1389,12 @@ pub async fn supplier_cancel(ctx: &Ctx, refund_id: Uuid) -> PResult<()> {
     .await?;
     if r.mode == "direct" {
         direct::release(&mut tx, r.booking_id).await?;
+        super::partner_alerts::booking_cancelled(
+            &mut tx,
+            r.booking_id,
+            "취소돼 객실 재고가 다시 열렸어요",
+        )
+        .await?;
     }
     if let Some(cost) = r.net_cost {
         // 공급사에서 돌려받을 원가: 고객 환불 비율과 같은 비율로 잡고 월말 정산서로 맞춘다 (BR-93)

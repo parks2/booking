@@ -132,8 +132,8 @@ sequenceDiagram
 | GET | `/rooms` | 내 직접 계약 객실 ✅ |
 | GET/PUT | `/rooms/{roomTypeId}/calendar?month=` | 재고 수·판매 중지 수정(owner, `{changes:[{date, allotment?, closed?}]}` 한 번에 62일까지, 날짜 순서로 잠금). 요금은 읽기 전용. `sold`보다 적게 줄이면 `422 BELOW_SOLD`, 지난 날짜·요금 없는 날짜 422 `INVALID_CHANGE` ✅ |
 | GET/POST | `/staff` · POST `/staff/{id}/reset-password` · PUT `/staff/{id}/active` | 직원 계정(owner). 대표는 자기 가맹점 **직원**만 만들고(역할은 직원 고정, 임시 비밀번호 한 번)·초기화·정지(세션 바로 끊김). 대표 계정·자기 자신은 403(운영팀). 한 일은 `merchant_account_events`(0021) ✅ |
-| GET/PUT | `/notify-settings` | 이벤트별 채널·방해 금지·문자 전환 시간 |
-| POST | `/contacts` → `POST /contacts/{id}/verify` | 알림 번호 등록(OTP 확인, 최대 3개) |
+| GET/PUT | `/notify-settings` | 이벤트별 채널(`events[{event, popup, sms, escalateAfterMin}]`)·방해 금지(`quietFrom`·`quietTo` "HH:MM", 함께 또는 둘 다 없음)(owner). 둘 다 끄기·문자 켠 안내에 전환·1~60분 밖은 422 `INVALID_SETTING`. 승인 요청·마감 임박은 `smsForced`(끌 수 없음). 응답에 확인된 번호 수 `contactCount` ✅ |
+| GET/POST | `/contacts` → `POST /contacts/{id}/verify {code}` · DELETE `/contacts/{id}` | 알림 번호(owner). 등록하면 그 번호로 인증번호(목적 `partner_contact`, 기존 OTP 한도 그대로) → 확인해야 문자 대상. 확인된 번호 3개면 409 `CONTACT_LIMIT`, 확인된 같은 번호 409 `CONTACT_EXISTS`. 지우면 `phone_enc` 삭제 ✅ |
 
 기존 쿠폰 API(`/coupons/lookup`, `/redeem`, `/redeem-cancel`, `/redemptions`, `/settlements`)는 그대로 쓴다.
 
@@ -142,7 +142,7 @@ sequenceDiagram
 | 영역 | 엔드포인트 |
 |---|---|
 | 예약 관리 | `GET /bookings?supplier=&merchant=&status=&from=&to=`, `GET /bookings/{no}` (안내 기록 포함), `POST /bookings/{no}/cancel` (`{mode: policy\|full, reason}` — full은 관리자 승인), `POST /bookings/{no}/approve`·`/reject` (가맹점 대신), `POST /bookings/{no}/no-show/confirm` |
-| 가맹점 안내 | `POST /bookings/{no}/partner-notice` (`{popup, sms, memo}`), `GET /partner-notices?merchant=&unacked=` |
+| 가맹점 안내 | `POST /merchants/{id}/partner-notices` (`{bookingNo?, memo, popup, sms, force}`, 운영·상담, 감사 로그 `merchant.partner_notice`, 10분 안 같은 예약·같은 내용이면 409 `DUPLICATE_NOTICE`), `GET /merchants/{id}/partner-notices?page=` (시스템 안내 포함, 확인자·문자 수·전환 시각) ✅ |
 | 대리 예약 | `POST /assisted/quotes` (검색·견적), `POST /assisted/orders` (`{quoteId, buyerName, buyerPhone, guest}` → 주문 + 결제 링크 문자), `POST /assisted/orders/{orderNo}/resend-link` |
 | 직접 계약 숙소 | `POST /direct-stays` (가맹점 연결 → 공급사 `direct`), `PUT /direct-stays/{id}`, `GET/POST/PUT /direct-stays/{id}/room-types`, `PUT /room-types/{id}/calendar` (기간·요일 패턴 일괄 입력), `POST /direct-stays/{id}/status` (판매 시작 조건 검사) |
 

@@ -306,6 +306,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/merchants/{id}/partner-notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 가맹점에 보낸 안내 (시스템·운영자, 최근부터, 팝업 확인·문자 수) */
+        get: operations["admin_merchant_partner_notices"];
+        put?: never;
+        /** 운영자 수동 안내 (운영·상담). 고정 제목 + 메모 200자. 10분 안에 같은 안내면 409 `DUPLICATE_NOTICE` → `force`로 다시 */
+        post: operations["admin_send_merchant_partner_notice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/merchants/{id}/refund-all": {
         parameters: {
             query?: never;
@@ -1313,6 +1331,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/partner/v1/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 알림 번호 (확인 전 번호 포함) */
+        get: operations["partner_contacts"];
+        put?: never;
+        /** 알림 번호 등록: 그 번호로 인증번호를 보낸다 (최대 3개, 같은 번호면 인증을 다시 보냄) */
+        post: operations["partner_contact_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/contacts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 알림 번호 지우기 (번호 원문도 지움) */
+        delete: operations["partner_contact_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/contacts/{id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 받은 인증번호 확인 → 그때부터 이 번호로 안내 문자가 나간다 */
+        post: operations["partner_contact_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/partner/v1/coupons/lookup": {
         parameters: {
             query?: never;
@@ -1461,6 +1531,23 @@ export interface paths {
         put?: never;
         /** 팝업 확인 (한 명이 확인하면 모든 화면에서 닫힘) */
         post: operations["partner_notice_ack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/notify-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 이벤트별 안내 채널·방해 금지 시간 (설정 안 한 이벤트는 기본값: 팝업, 승인 필요·마감 임박은 문자도) */
+        get: operations["partner_notify_settings"];
+        put: operations["partner_notify_settings_update"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2163,6 +2250,27 @@ export interface components {
             /** Format: int32 */
             tokenVersion: number;
         };
+        AdminNoticeInput: {
+            /** @description 관련 예약 (그 가맹점 예약이어야 함) */
+            bookingNo?: string | null;
+            /** @description 10분 안에 같은 안내를 보냈어도 보낸다 (`DUPLICATE_NOTICE` 확인 후) */
+            force?: boolean;
+            /** @description 안내 내용 (2~200자, 고정 제목 "운영팀 안내" 아래에 붙음) */
+            memo: string;
+            popup: boolean;
+            sms: boolean;
+        };
+        AdminNoticeSent: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description 문자를 보낸 알림 번호 수 (0이면 확인된 번호가 없어 팝업만)
+             */
+            smsCount: number;
+            viaPopup: boolean;
+            viaSms: boolean;
+        };
         AdminNotificationView: {
             /** @description 실제로 간 채널 (alimtalk · lms · sms · mms) */
             channelUsed?: string | null;
@@ -2224,6 +2332,33 @@ export interface components {
             status: string;
             /** Format: int64 */
             total: number;
+        };
+        AdminPartnerNotice: {
+            /** Format: date-time */
+            ackedAt?: string | null;
+            ackedByName?: string | null;
+            body: string;
+            bookingNo?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description 팝업 미확인으로 문자 전환한 시각
+             */
+            escalatedAt?: string | null;
+            event: string;
+            /** Format: uuid */
+            id: string;
+            /** @description 보낸 운영자 (수동 안내만) */
+            sentByEmail?: string | null;
+            /**
+             * Format: int64
+             * @description 이 안내로 나간 문자 수
+             */
+            smsCount: number;
+            title: string;
+            viaPopup: boolean;
+            viaSms: boolean;
         };
         AdminPaymentView: {
             /** Format: int64 */
@@ -2579,6 +2714,21 @@ export interface components {
             /** @description paid | confirming */
             status: string;
         };
+        ContactStarted: {
+            /**
+             * Format: int64
+             * @description 인증번호 유효 시간(초)
+             */
+            expiresIn: number;
+            /** Format: uuid */
+            id: string;
+            phoneMasked: string;
+            /** Format: int64 */
+            resendAfter: number;
+        };
+        ContactVerify: {
+            code: string;
+        };
         CouponAction: {
             disabledReason?: string | null;
             enabled: boolean;
@@ -2818,6 +2968,19 @@ export interface components {
             birthYear: number;
             name: string;
             phone?: string | null;
+        };
+        EventSetting: {
+            /**
+             * Format: int32
+             * @description 팝업만 켰을 때, 몇 분 안에 아무도 확인하지 않으면 문자로 (1~60, 없으면 안 함)
+             */
+            escalateAfterMin?: number | null;
+            /** @description booking_new_approval · booking_new_confirmed · booking_cancelled · checkin_tomorrow · approval_due_soon · admin_notice */
+            event: string;
+            popup: boolean;
+            sms: boolean;
+            /** @description 설정과 관계없이 문자도 나가는 이벤트 (BR-111) — 응답에만 */
+            smsForced?: boolean;
         };
         /** @description 지금 실행하면 새로 만들 통지 수 (현재 설정 기준) */
         ExpiryDue: {
@@ -3062,6 +3225,11 @@ export interface components {
             senderName: string;
             templateCode: string;
         };
+        NewContact: {
+            /** @description 받는 분 이름·역할 (예: 대표 휴대폰, 프런트) */
+            name: string;
+            phone: string;
+        };
         NewMerchantAccount: {
             /** @description 영문 소문자·숫자·`.`·`_`·`-` 4~40자 */
             loginId: string;
@@ -3093,6 +3261,17 @@ export interface components {
             roomName: string;
             /** Format: date-time */
             startAt: string;
+        };
+        NotifySettings: {
+            /**
+             * Format: int64
+             * @description 확인된 알림 번호 수 (0이면 문자가 나가지 않음) — 응답에만
+             */
+            contactCount?: number;
+            events: components["schemas"]["EventSetting"][];
+            /** @description 문자 방해 금지 시작 (KST "HH:MM", 없으면 안 씀). 승인 필요·마감 임박 문자는 무시 */
+            quietFrom?: string | null;
+            quietTo?: string | null;
         };
         OfferView: {
             /**
@@ -3289,6 +3468,42 @@ export interface components {
                 status: string;
                 /** Format: int64 */
                 total: number;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_AdminPartnerNotice: {
+            items: {
+                /** Format: date-time */
+                ackedAt?: string | null;
+                ackedByName?: string | null;
+                body: string;
+                bookingNo?: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                /**
+                 * Format: date-time
+                 * @description 팝업 미확인으로 문자 전환한 시각
+                 */
+                escalatedAt?: string | null;
+                event: string;
+                /** Format: uuid */
+                id: string;
+                /** @description 보낸 운영자 (수동 안내만) */
+                sentByEmail?: string | null;
+                /**
+                 * Format: int64
+                 * @description 이 안내로 나간 문자 수
+                 */
+                smsCount: number;
+                title: string;
+                viaPopup: boolean;
+                viaSms: boolean;
             }[];
             /** Format: int64 */
             page: number;
@@ -3660,6 +3875,16 @@ export interface components {
         PartnerConfirmRequest: {
             /** @description 원장과 다른 건이 있으면 필수 (300자) */
             diffReason?: string | null;
+        };
+        PartnerContact: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phoneMasked: string;
+            /** @description 인증번호를 확인했는지 (확인 전에는 문자가 나가지 않음) */
+            verified: boolean;
         };
         PartnerGenerateResult: {
             /** Format: int64 */
@@ -5131,6 +5356,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssuedPassword"];
+                };
+            };
+        };
+    };
+    admin_merchant_partner_notices: {
+        parameters: {
+            query?: {
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AdminPartnerNotice"];
+                };
+            };
+        };
+    };
+    admin_send_merchant_partner_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminNoticeInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNoticeSent"];
+                };
+            };
+            /** @description DUPLICATE_NOTICE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_MEMO · INVALID_CHANNEL · INVALID_BOOKING */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -7153,6 +7447,145 @@ export interface operations {
             };
         };
     };
+    partner_contacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerContact"][];
+                };
+            };
+        };
+    };
+    partner_contact_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewContact"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactStarted"];
+                };
+            };
+            /** @description CONTACT_LIMIT · CONTACT_EXISTS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_PHONE · INVALID_NAME */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description OTP_TOO_SOON 등 인증 문자 한도 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_contact_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_contact_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactVerify"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerContact"];
+                };
+            };
+            /** @description OTP_INVALID · OTP_EXPIRED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description CONTACT_LIMIT · ALREADY_VERIFIED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     partner_coupon_lookup: {
         parameters: {
             query: {
@@ -7459,6 +7892,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PartnerNotice"];
+                };
+            };
+        };
+    };
+    partner_notify_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifySettings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_notify_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotifySettings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifySettings"];
+                };
+            };
+            /** @description INVALID_SETTING */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

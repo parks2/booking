@@ -9,6 +9,7 @@ use infra::process::bookings::{self, Schedule};
 use infra::process::direct;
 use infra::process::orders::{self, CouponItemInput, CreateOrder};
 use infra::process::paging::PageParams;
+use infra::process::partner_alerts::{self as palert, EventSetting, NewContact, NotifySettings};
 use infra::process::partner_auth::{self as pa, MerchantUser, NewMerchantAccount, PartnerRole};
 use infra::process::partner_bookings::{
     self as pb, BookingFilter, CalendarChange, CalendarUpdate, RejectRequest,
@@ -37,6 +38,7 @@ const BUYER: &str = "010-1111-2222";
 struct T {
     ctx: Ctx,
     hash: Vec<u8>,
+    sms: Arc<MockMessenger>,
 }
 
 fn text(b: &Body) -> String {
@@ -74,7 +76,7 @@ async fn setup(pool: PgPool) -> T {
         .await
         .unwrap()
         .phone_hash;
-    T { ctx, hash }
+    T { ctx, hash, sms }
 }
 
 async fn pay(t: &T, bookings: Vec<Uuid>, coupon: Option<&str>) -> String {
@@ -634,4 +636,216 @@ async fn br102_partner_calendar_allotment_and_stop_sale(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(by, "merchant");
+}
+
+async fn notice_of(t: &T, no: Option<&str>, event: &str) -> (Uuid, bool, bool, String) {
+    sqlx::query_as(
+        "SELECT n.id, n.via_popup, n.via_sms, n.body FROM partner_notices n LEFT JOIN bookings b ON b.id = n.booking_id
+         WHERE n.event = $2 AND ($1::text IS NULL OR b.booking_no = $1) ORDER BY n.created_at DESC LIMIT 1",
+    )
+    .bind(no)
+    .bind(event)
+    .fetch_one(&t.ctx.pool)
+    .await
+    .unwrap()
+}
+
+/// 안내 한 건으로 쌓인 문자: (건수, not_before 있는 건수)
+async fn sms_of(t: &T, notice: Uuid) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT count(*), count(not_before) FROM notifications WHERE variables->>'partnerNoticeId' = $1::text",
+    )
+    .bind(notice)
+    .fetch_one(&t.ctx.pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br110_111_partner_sms_settings_escalation_due_soon_and_summary(pool: PgPool) {
+    let t = setup(pool).await;
+    let ops = admin(&t, "ops@example.com", Role::Ops).await;
+    let owner = partner(&t, &ops, STAY_MERCHANT, "wave-owner", PartnerRole::Owner).await;
+    let staff = partner(&t, &ops, STAY_MERCHANT, "wave-staff", PartnerRole::Staff).await;
+
+    // 알림 번호: 인증번호 확인 전에는 문자 대상이 아니다 (BR-115)
+    let started = palert::start_contact(
+        &t.ctx,
+        &owner,
+        &NewContact {
+            name: "프런트".into(),
+            phone: "010-7777-0001".into(),
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(started.phone_masked, "010-****-0001");
+    assert!(palert::list_contacts(&t.ctx, &staff).await.is_err());
+    let code: String = text(&t.sms.last_to("01077770001").unwrap().body)
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    assert_eq!(
+        code_of(
+            palert::verify_contact(&t.ctx, &owner, started.id, "000000")
+                .await
+                .unwrap_err()
+        ),
+        "OTP_INVALID"
+    );
+    let c = palert::verify_contact(&t.ctx, &owner, started.id, &code)
+        .await
+        .unwrap();
+    assert!(c.verified);
+
+    // 설정: 새 예약(확정)은 팝업만 + 1분 뒤 문자 전환, 취소는 팝업+문자, 지금을 덮는 방해 금지
+    let now = domain::time::to_kst(Utc::now());
+    let hm = |d: chrono::DateTime<chrono::FixedOffset>| d.format("%H:%M").to_string();
+    let set = |event: &str, popup, sms, esc| EventSetting {
+        event: event.into(),
+        popup,
+        sms,
+        escalate_after_min: esc,
+        sms_forced: false,
+    };
+    let bad = NotifySettings {
+        events: vec![set("booking_cancelled", true, true, Some(5))],
+        quiet_from: None,
+        quiet_to: None,
+        contact_count: 0,
+    };
+    assert_eq!(
+        code_of(
+            palert::update_settings(&t.ctx, &owner, &bad)
+                .await
+                .unwrap_err()
+        ),
+        "INVALID_SETTING",
+        "문자 전환은 팝업만 켠 안내에만"
+    );
+    let saved = palert::update_settings(
+        &t.ctx,
+        &owner,
+        &NotifySettings {
+            events: vec![
+                set("booking_new_confirmed", true, false, Some(1)),
+                set("booking_cancelled", true, true, None),
+                // 승인 필요는 문자를 끌 수 없다 (BR-111)
+                set("booking_new_approval", true, false, None),
+            ],
+            quiet_from: Some(hm(now - Duration::hours(1))),
+            quiet_to: Some(hm(now + Duration::hours(1))),
+            contact_count: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let approval = saved
+        .events
+        .iter()
+        .find(|e| e.event == "booking_new_approval")
+        .unwrap();
+    assert!(approval.sms && approval.sms_forced);
+    assert_eq!(saved.contact_count, 1);
+
+    // 승인 필요: 팝업 + 문자, 방해 금지 무시 → 바로 발송. 문구에 연락처 없음, 이름은 가림
+    let a1 = book(&t, ROOM_APPROVAL, 10).await;
+    let (n_approval, popup, sms, _) = notice_of(&t, Some(&a1), "booking_new_approval").await;
+    assert!(popup && sms);
+    assert_eq!(sms_of(&t, n_approval).await, (1, 0));
+    jobs::drain(&t.ctx).await.unwrap();
+    let msg = text(&t.sms.last_to("01077770001").unwrap().body);
+    assert!(msg.contains("파트너] 새 예약 승인 요청"), "{msg}");
+    assert!(msg.contains("김*지") && !msg.contains("1111-2222"), "{msg}");
+
+    // 즉시 확정: 팝업만
+    let i1 = book(&t, ROOM_INSTANT, 12).await;
+    let (n_confirmed, popup, sms, _) = notice_of(&t, Some(&i1), "booking_new_confirmed").await;
+    assert!(popup && !sms);
+    assert_eq!(sms_of(&t, n_confirmed).await, (0, 0));
+
+    // 팝업 미확인 1분 → 문자 전환 (방해 금지라 끝날 때로 미룸), 두 번은 안 함
+    assert_eq!(palert::escalate(&t.ctx).await.unwrap(), 0, "아직 1분 안 됨");
+    sqlx::query(
+        "UPDATE partner_notices SET created_at = now() - interval '2 minutes' WHERE id = $1",
+    )
+    .bind(n_confirmed)
+    .execute(&t.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(palert::escalate(&t.ctx).await.unwrap(), 1);
+    assert_eq!(palert::escalate(&t.ctx).await.unwrap(), 0);
+    assert_eq!(sms_of(&t, n_confirmed).await, (1, 1));
+
+    // 승인 마감 10분 전 → 마감 임박 (한 번만, 문자 강제)
+    sqlx::query(
+        "UPDATE bookings SET approval_due_at = now() + interval '8 minutes' WHERE booking_no = $1",
+    )
+    .bind(&a1)
+    .execute(&t.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        palert::approval_due_soon(&t.ctx).await.unwrap(),
+        0,
+        "승인 요청 직후는 건너뜀"
+    );
+    sqlx::query(
+        "UPDATE partner_notices SET created_at = now() - interval '6 minutes' WHERE id = $1",
+    )
+    .bind(n_approval)
+    .execute(&t.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(palert::approval_due_soon(&t.ctx).await.unwrap(), 1);
+    assert_eq!(palert::approval_due_soon(&t.ctx).await.unwrap(), 0);
+    let (n_due, _, sms, body) = notice_of(&t, Some(&a1), "approval_due_soon").await;
+    assert!(sms && body.contains("8분 안에 승인하지 않으면"), "{body}");
+    assert_eq!(sms_of(&t, n_due).await, (1, 0));
+
+    // 마감 초과 자동 취소 → 가맹점에 취소 안내 (문자는 방해 금지 끝날 때)
+    sqlx::query(
+        "UPDATE bookings SET approval_due_at = now() - interval '1 minute' WHERE booking_no = $1",
+    )
+    .bind(&a1)
+    .execute(&t.ctx.pool)
+    .await
+    .unwrap();
+    bookings::watch_pending(&t.ctx).await.unwrap();
+    assert_eq!(status(&t, &a1).await, "failed");
+    let (n_cancel, _, sms, body) = notice_of(&t, Some(&a1), "booking_cancelled").await;
+    assert!(sms && body.contains("승인 시간이 지나"), "{body}");
+    assert_eq!(sms_of(&t, n_cancel).await, (1, 1));
+
+    // 내일 체크인 요약: 가맹점마다 하루 한 번
+    shift(&t, &i1, 1).await;
+    assert_eq!(
+        palert::checkin_tomorrow(&t.ctx, Utc::now()).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        palert::checkin_tomorrow(&t.ctx, Utc::now()).await.unwrap(),
+        0
+    );
+    let (_, popup, sms, body) = notice_of(&t, None, "checkin_tomorrow").await;
+    assert!(popup && !sms);
+    assert!(body.contains("김*지"), "{body}");
+
+    // 번호를 지우면 원문도 지우고 문자 대상에서 빠짐
+    palert::remove_contact(&t.ctx, &owner, c.id).await.unwrap();
+    let (enc,): (Option<Vec<u8>>,) =
+        sqlx::query_as("SELECT phone_enc FROM partner_contacts WHERE id = $1")
+            .bind(c.id)
+            .fetch_one(&t.ctx.pool)
+            .await
+            .unwrap();
+    assert!(enc.is_none());
+    assert_eq!(
+        palert::get_settings(&t.ctx, &owner)
+            .await
+            .unwrap()
+            .contact_count,
+        0
+    );
 }

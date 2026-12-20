@@ -1034,6 +1034,130 @@
         ]
       }
     },
+    "/api/admin/v1/merchants/{id}/partner-notices": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "가맹점에 보낸 안내 (시스템·운영자, 최근부터, 팝업 확인·문자 수)",
+        "operationId": "admin_merchant_partner_notices",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1부터 (기본 1)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 쪽 건수 (기본 50, 100까지)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminPartnerNotice"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "운영자 수동 안내 (운영·상담). 고정 제목 + 메모 200자. 10분 안에 같은 안내면 409 `DUPLICATE_NOTICE` → `force`로 다시",
+        "operationId": "admin_send_merchant_partner_notice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoticeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminNoticeSent"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_NOTICE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_MEMO · INVALID_CHANNEL · INVALID_BOOKING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/merchants/{id}/refund-all": {
       "get": {
         "tags": [
@@ -4441,6 +4565,206 @@
         ]
       }
     },
+    "/api/partner/v1/contacts": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "알림 번호 (확인 전 번호 포함)",
+        "operationId": "partner_contacts",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PartnerContact"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "알림 번호 등록: 그 번호로 인증번호를 보낸다 (최대 3개, 같은 번호면 인증을 다시 보냄)",
+        "operationId": "partner_contact_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactStarted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONTACT_LIMIT · CONTACT_EXISTS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_PHONE · INVALID_NAME",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "OTP_TOO_SOON 등 인증 문자 한도",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/contacts/{id}": {
+      "delete": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "알림 번호 지우기 (번호 원문도 지움)",
+        "operationId": "partner_contact_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/contacts/{id}/verify": {
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "받은 인증번호 확인 → 그때부터 이 번호로 안내 문자가 나간다",
+        "operationId": "partner_contact_verify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContact"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OTP_INVALID · OTP_EXPIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONTACT_LIMIT · ALREADY_VERIFIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/partner/v1/coupons/lookup": {
       "get": {
         "tags": [
@@ -4894,6 +5218,85 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PartnerNotice"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/partner/v1/notify-settings": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "이벤트별 안내 채널·방해 금지 시간 (설정 안 한 이벤트는 기본값: 팝업, 승인 필요·마감 임박은 문자도)",
+        "operationId": "partner_notify_settings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifySettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "partner"
+        ],
+        "operationId": "partner_notify_settings_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifySettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_SETTING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -7056,6 +7459,63 @@
           }
         }
       },
+      "AdminNoticeInput": {
+        "type": "object",
+        "required": [
+          "memo",
+          "popup",
+          "sms"
+        ],
+        "properties": {
+          "bookingNo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "관련 예약 (그 가맹점 예약이어야 함)"
+          },
+          "force": {
+            "type": "boolean",
+            "description": "10분 안에 같은 안내를 보냈어도 보낸다 (`DUPLICATE_NOTICE` 확인 후)"
+          },
+          "memo": {
+            "type": "string",
+            "description": "안내 내용 (2~200자, 고정 제목 \"운영팀 안내\" 아래에 붙음)"
+          },
+          "popup": {
+            "type": "boolean"
+          },
+          "sms": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminNoticeSent": {
+        "type": "object",
+        "required": [
+          "id",
+          "viaPopup",
+          "viaSms",
+          "smsCount"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "smsCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "문자를 보낸 알림 번호 수 (0이면 확인된 번호가 없어 팝업만)"
+          },
+          "viaPopup": {
+            "type": "boolean"
+          },
+          "viaSms": {
+            "type": "boolean"
+          }
+        }
+      },
       "AdminNotificationView": {
         "type": "object",
         "required": [
@@ -7272,6 +7732,83 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AdminPartnerNotice": {
+        "type": "object",
+        "required": [
+          "id",
+          "event",
+          "title",
+          "body",
+          "viaPopup",
+          "viaSms",
+          "smsCount",
+          "createdAt"
+        ],
+        "properties": {
+          "ackedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ackedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "bookingNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "escalatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "팝업 미확인으로 문자 전환한 시각"
+          },
+          "event": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sentByEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "보낸 운영자 (수동 안내만)"
+          },
+          "smsCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "이 안내로 나간 문자 수"
+          },
+          "title": {
+            "type": "string"
+          },
+          "viaPopup": {
+            "type": "boolean"
+          },
+          "viaSms": {
+            "type": "boolean"
           }
         }
       },
@@ -8393,6 +8930,44 @@
           }
         }
       },
+      "ContactStarted": {
+        "type": "object",
+        "required": [
+          "id",
+          "phoneMasked",
+          "expiresIn",
+          "resendAfter"
+        ],
+        "properties": {
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64",
+            "description": "인증번호 유효 시간(초)"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "phoneMasked": {
+            "type": "string"
+          },
+          "resendAfter": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ContactVerify": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
       "CouponAction": {
         "type": "object",
         "required": [
@@ -9192,6 +9767,38 @@
           }
         }
       },
+      "EventSetting": {
+        "type": "object",
+        "required": [
+          "event",
+          "popup",
+          "sms"
+        ],
+        "properties": {
+          "escalateAfterMin": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "팝업만 켰을 때, 몇 분 안에 아무도 확인하지 않으면 문자로 (1~60, 없으면 안 함)"
+          },
+          "event": {
+            "type": "string",
+            "description": "booking_new_approval · booking_new_confirmed · booking_cancelled · checkin_tomorrow · approval_due_soon · admin_notice"
+          },
+          "popup": {
+            "type": "boolean"
+          },
+          "sms": {
+            "type": "boolean"
+          },
+          "smsForced": {
+            "type": "boolean",
+            "description": "설정과 관계없이 문자도 나가는 이벤트 (BR-111) — 응답에만"
+          }
+        }
+      },
       "ExpiryDue": {
         "type": "object",
         "description": "지금 실행하면 새로 만들 통지 수 (현재 설정 기준)",
@@ -9851,6 +10458,22 @@
           }
         }
       },
+      "NewContact": {
+        "type": "object",
+        "required": [
+          "name",
+          "phone"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "받는 분 이름·역할 (예: 대표 휴대폰, 프런트)"
+          },
+          "phone": {
+            "type": "string"
+          }
+        }
+      },
       "NewMerchantAccount": {
         "type": "object",
         "required": [
@@ -9948,6 +10571,38 @@
           "startAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "NotifySettings": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "contactCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "확인된 알림 번호 수 (0이면 문자가 나가지 않음) — 응답에만"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSetting"
+            }
+          },
+          "quietFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "문자 방해 금지 시작 (KST \"HH:MM\", 없으면 안 씀). 승인 필요·마감 임박 문자는 무시"
+          },
+          "quietTo": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -10497,6 +11152,110 @@
                 "total": {
                   "type": "integer",
                   "format": "int64"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Page_AdminPartnerNotice": {
+        "type": "object",
+        "description": "한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0)",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "event",
+                "title",
+                "body",
+                "viaPopup",
+                "viaSms",
+                "smsCount",
+                "createdAt"
+              ],
+              "properties": {
+                "ackedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "ackedByName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "body": {
+                  "type": "string"
+                },
+                "bookingNo": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "escalatedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "팝업 미확인으로 문자 전환한 시각"
+                },
+                "event": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sentByEmail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "보낸 운영자 (수동 안내만)"
+                },
+                "smsCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "이 안내로 나간 문자 수"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "viaPopup": {
+                  "type": "boolean"
+                },
+                "viaSms": {
+                  "type": "boolean"
                 }
               }
             }
@@ -11597,6 +12356,36 @@
               "null"
             ],
             "description": "원장과 다른 건이 있으면 필수 (300자)"
+          }
+        }
+      },
+      "PartnerContact": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "phoneMasked",
+          "verified",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phoneMasked": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "인증번호를 확인했는지 (확인 전에는 문자가 나가지 않음)"
           }
         }
       },

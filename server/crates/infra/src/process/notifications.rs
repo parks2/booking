@@ -33,7 +33,15 @@ async fn insert(
     dedupe_key: &str,
 ) -> PResult<Option<Uuid>> {
     insert_at(
-        tx, template, coupon_id, order_id, phone_sql, phone_arg, vars, dedupe_key, None,
+        tx,
+        template,
+        coupon_id,
+        Some(order_id),
+        phone_sql,
+        phone_arg,
+        vars,
+        dedupe_key,
+        None,
     )
     .await
 }
@@ -44,7 +52,7 @@ async fn insert_at(
     tx: &mut Transaction<'_, Postgres>,
     template: &str,
     coupon_id: Option<Uuid>,
-    order_id: Uuid,
+    order_id: Option<Uuid>,
     phone_sql: &str,
     phone_arg: Uuid,
     vars: serde_json::Value,
@@ -235,7 +243,7 @@ pub async fn enqueue_expiry_recipient(
         tx,
         template,
         Some(coupon_id),
-        order_id,
+        Some(order_id),
         "SELECT r.phone_enc AS enc, r.phone_masked AS masked FROM coupons c JOIN order_recipients r ON r.id = c.recipient_id
          WHERE c.id = $5 AND r.phone_enc IS NOT NULL",
         coupon_id,
@@ -260,7 +268,7 @@ pub async fn enqueue_expiry_buyer(
         tx,
         template,
         None,
-        order_id,
+        Some(order_id),
         "SELECT buyer_phone_enc AS enc, buyer_phone_masked AS masked FROM orders WHERE id = $5 AND buyer_phone_enc IS NOT NULL",
         order_id,
         serde_json::json!({ "validUntil": valid_until.to_string(), "unused": unused }),
@@ -320,6 +328,28 @@ pub async fn enqueue_booking_notice(
     )
     .await?;
     Ok(())
+}
+
+/// 가맹점 안내 문자 → 알림 번호 한 개 (M-17~22, BR-111·112). 변수에는 안내 ID만, 문구는 발송할 때 안내에서 읽는다
+pub async fn enqueue_partner_sms(
+    tx: &mut Transaction<'_, Postgres>,
+    template: &str,
+    notice_id: Uuid,
+    contact_id: Uuid,
+    not_before: Option<chrono::DateTime<chrono::Utc>>,
+) -> PResult<Option<Uuid>> {
+    insert_at(
+        tx,
+        template,
+        None,
+        None,
+        "SELECT phone_enc AS enc, phone_masked AS masked FROM partner_contacts WHERE id = $5 AND phone_enc IS NOT NULL",
+        contact_id,
+        serde_json::json!({ "partnerNoticeId": notice_id }),
+        &format!("partner:{notice_id}:{contact_id}"),
+        not_before,
+    )
+    .await
 }
 
 #[derive(sqlx::FromRow)]
@@ -464,6 +494,22 @@ async fn build_vars(ctx: &Ctx, n: &NotificationRow) -> PResult<HashMap<&'static 
         v.insert("product", item);
         v.entry("amount")
             .or_insert_with(|| format!("{}원", group_digits(amount)));
+    }
+    if let Some(notice_id) = n
+        .variables
+        .get("partnerNoticeId")
+        .and_then(|x| x.as_str())
+        .and_then(|s| Uuid::parse_str(s).ok())
+    {
+        let (title, body, merchant): (String, String, String) = sqlx::query_as(
+            "SELECT n.title, n.body, m.name FROM partner_notices n JOIN merchants m ON m.id = n.merchant_id WHERE n.id = $1",
+        )
+        .bind(notice_id)
+        .fetch_one(&ctx.pool)
+        .await?;
+        v.insert("title", title);
+        v.insert("text", body);
+        v.insert("merchant", merchant);
     }
     Ok(v)
 }

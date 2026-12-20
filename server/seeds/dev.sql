@@ -177,7 +177,20 @@ INSERT INTO message_templates (code, version, channel, kakao_template_id, body, 
   ('M-14', 1, 'sms', NULL,
    E'[{service}] {item} 예약 취소가 완료됐어요. 환불 {amount}\n예약번호 {booking_no}', '', now()),
   ('M-16', 1, 'sms', NULL,
-   E'[{service}] 숙소 사정으로 {item} 예약({period})이 취소됐어요. 결제 금액은 전액 환불해 드려요. 비슷한 숙소를 찾아 드릴게요.\n예약번호 {booking_no}', '', now())
+   E'[{service}] 숙소 사정으로 {item} 예약({period})이 취소됐어요. 결제 금액은 전액 환불해 드려요. 비슷한 숙소를 찾아 드릴게요.\n예약번호 {booking_no}', '', now()),
+  -- 가맹점 안내 (08-partner-admin BR-111·112): 안내 제목·본문을 발송 때 읽는다. 투숙객 연락처 없음, 이름은 가림
+  ('M-17', 1, 'sms', NULL,
+   E'[{service} 파트너] {title}\n{text}', '', now()),
+  ('M-18', 1, 'sms', NULL,
+   E'[{service} 파트너] {title}\n{text}', '', now()),
+  ('M-19', 1, 'sms', NULL,
+   E'[{service} 파트너] {title}\n{text}', '', now()),
+  ('M-20', 1, 'sms', NULL,
+   E'[{service} 파트너] {title}\n{text}', '', now()),
+  ('M-21', 1, 'sms', NULL,
+   E'[{service} 파트너] {title}\n{text}', '', now()),
+  ('M-22', 1, 'sms', NULL,
+   E'[{service} 파트너] {title}\n{text}', '', now())
 ON CONFLICT (code) DO NOTHING;
 
 COMMIT;

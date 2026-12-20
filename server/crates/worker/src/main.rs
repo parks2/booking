@@ -2,7 +2,8 @@
 use anyhow::Context;
 use chrono::Timelike;
 use infra::process::{
-    bookings, coupon_page, expiry_notices, jobs, media, notifications, payments, Settings,
+    bookings, coupon_page, expiry_notices, jobs, media, notifications, partner_alerts, payments,
+    Settings,
 };
 use infra::{crypto::Crypto, outbox, Ctx};
 use integrations::Integrations;
@@ -47,6 +48,9 @@ const LOCK_NOTIFICATIONS_SYNC: i64 = 0x0b0c_0007;
 const LOCK_COUPONS_EXPIRE: i64 = 0x0b0c_0008;
 const LOCK_EXPIRY_NOTICE: i64 = 0x0b0c_0009;
 const LOCK_UPLOADS_SWEEP: i64 = 0x0b0c_000a;
+const LOCK_PARTNER_ESCALATE: i64 = 0x0b0c_000b;
+const LOCK_APPROVAL_DUE_SOON: i64 = 0x0b0c_000c;
+const LOCK_CHECKIN_SUMMARY: i64 = 0x0b0c_000d;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -81,6 +85,7 @@ async fn main() -> anyhow::Result<()> {
     let mut poll = tokio::time::interval(Duration::from_millis(500));
     let mut every_minute = tokio::time::interval(Duration::from_secs(60));
     let mut last_reconcile: Option<chrono::NaiveDate> = None;
+    let mut last_checkin_summary: Option<chrono::NaiveDate> = None;
     // 만료 통지: 10:00 KST 본 실행, 15:00 KST 재시도 (BR-50). (날짜, 슬롯)
     let mut last_expiry_notice: Option<(chrono::NaiveDate, u8)> = None;
     loop {
@@ -115,6 +120,17 @@ async fn main() -> anyhow::Result<()> {
                     notifications::sync_unresolved(&ctx).await?;
                     Ok(())
                 }).await;
+                // 가맹점 안내: 팝업 미확인 → 문자 (BR-110), 승인 마감 임박 (M-21)
+                with_lock(&pool, LOCK_PARTNER_ESCALATE, "partner_notices.escalate", || async {
+                    let n = partner_alerts::escalate(&ctx).await?;
+                    if n > 0 { tracing::info!(n, "partner notices escalated to sms"); }
+                    Ok(())
+                }).await;
+                with_lock(&pool, LOCK_APPROVAL_DUE_SOON, "bookings.approval_due_soon", || async {
+                    let n = partner_alerts::approval_due_soon(&ctx).await?;
+                    if n > 0 { tracing::info!(n, "approval due soon notices"); }
+                    Ok(())
+                }).await;
                 with_lock(&pool, LOCK_COUPONS_EXPIRE, "coupons.expire", || async {
                     let n = coupon_page::expire_due(&ctx).await?;
                     if n > 0 { tracing::info!(n, "coupons expired"); }
@@ -127,6 +143,15 @@ async fn main() -> anyhow::Result<()> {
                     with_lock(&pool, LOCK_BOOKINGS_RECONCILE, "bookings.reconcile", || async {
                         let n = bookings::reconcile(&ctx).await?;
                         tracing::info!(n, "supplier reconcile");
+                        Ok(())
+                    }).await;
+                }
+                // 매일 18시 KST 내일 체크인 요약 (M-20). 늦게 떠도 그날 안이면 보내고, 가맹점마다 하루 한 번은 DB가 막는다
+                if now.hour() >= 18 && last_checkin_summary != Some(now.date_naive()) {
+                    last_checkin_summary = Some(now.date_naive());
+                    with_lock(&pool, LOCK_CHECKIN_SUMMARY, "partner.checkin_summary", || async {
+                        let n = partner_alerts::checkin_tomorrow(&ctx, chrono::Utc::now()).await?;
+                        tracing::info!(n, "checkin summaries");
                         Ok(())
                     }).await;
                 }

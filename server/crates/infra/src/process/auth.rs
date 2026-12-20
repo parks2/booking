@@ -19,6 +19,8 @@ pub enum Purpose {
     OrderLookup,
     Refund,
     MemberPhone,
+    /// 가맹점 알림 번호 등록 (BR-115)
+    PartnerContact,
 }
 
 impl Purpose {
@@ -28,6 +30,7 @@ impl Purpose {
             "order_lookup" => Self::OrderLookup,
             "refund" => Self::Refund,
             "member_phone" => Self::MemberPhone,
+            "partner_contact" => Self::PartnerContact,
             _ => return None,
         })
     }
@@ -37,6 +40,7 @@ impl Purpose {
             Self::OrderLookup => "order_lookup",
             Self::Refund => "refund",
             Self::MemberPhone => "member_phone",
+            Self::PartnerContact => "partner_contact",
         }
     }
 }

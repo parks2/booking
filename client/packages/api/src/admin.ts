@@ -144,6 +144,7 @@ export const adminKeys = {
   partnerSettlement: (id: string) => ["admin", "partner-settlement", id] as const,
   flightAffiliate: (month: string) => ["admin", "flight-affiliate", month] as const,
   merchantAccounts: (id: string) => ["admin", "merchant-accounts", id] as const,
+  partnerNotices: (id: string, page: number) => ["admin", "partner-notices", id, page] as const,
   expiryNotice: ["admin", "settings", "expiry-notice"] as const,
   template: (id: string) => ["admin", "mms-template", id] as const,
   versions: (id: string) => ["admin", "mms-template", id, "versions"] as const,
@@ -1128,5 +1129,28 @@ export function useDecideNoShow() {
       if (!r.response.ok) throw new ApiError(r.response.status, (r.error ?? {}) as ConstructorParameters<typeof ApiError>[1]);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "no-show-reports"] }),
+  });
+}
+
+// ── 가맹점 안내 기록·운영자 수동 안내 (BR-114) ──
+
+export type AdminPartnerNotice = components["schemas"]["AdminPartnerNotice"];
+export type AdminNoticeInput = components["schemas"]["AdminNoticeInput"];
+
+export function usePartnerNotices(merchantId: string, page = 1) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: adminKeys.partnerNotices(merchantId, page),
+    queryFn: () => unwrap(api.GET("/api/admin/v1/merchants/{id}/partner-notices", { params: { path: { id: merchantId }, query: { page, size: 10 } } })),
+    placeholderData: keepPreviousData,
+  });
+}
+export function useSendPartnerNotice(merchantId: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AdminNoticeInput) =>
+      unwrap(api.POST("/api/admin/v1/merchants/{id}/partner-notices", { params: { path: { id: merchantId } }, body })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "partner-notices", merchantId] }),
   });
 }

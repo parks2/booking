@@ -42,9 +42,12 @@ pub async fn send_otp(
 ) -> Result<Json<OtpResponse>, ApiError> {
     let phone = domain::phone::Phone::parse(&req.phone)
         .map_err(|e| ApiError::BadRequest("INVALID_PHONE", e.to_string()))?;
-    let purpose = auth::Purpose::parse(&req.purpose).ok_or_else(|| {
-        ApiError::BadRequest("INVALID_PURPOSE", "purpose 값을 확인해 주세요".into())
-    })?;
+    // 가맹점 알림 번호 인증은 가맹점 API(`/contacts`)에서만 보낸다
+    let purpose = auth::Purpose::parse(&req.purpose)
+        .filter(|p| *p != auth::Purpose::PartnerContact)
+        .ok_or_else(|| {
+            ApiError::BadRequest("INVALID_PURPOSE", "purpose 값을 확인해 주세요".into())
+        })?;
     let sent = auth::send_otp_from(&s.ctx, &phone, purpose, ip.0).await?;
     Ok(Json(OtpResponse {
         verification_id: sent.verification_id,

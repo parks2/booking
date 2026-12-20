@@ -87,3 +87,10 @@ input.pin { letter-spacing: .5em; font-size: 20px; text-align: center; }
 /* 안내 팝업 */
 .popup-backdrop { position: fixed; inset: 0; background: rgba(20, 24, 22, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
 .popup { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 420px; box-shadow: 0 12px 40px rgba(0,0,0,.2); }
+/* 알림 설정 표 */
+.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--color-line); vertical-align: middle; }
+.table th { font-size: 13px; color: var(--color-ink-muted); font-weight: 600; }
+.table input[type="checkbox"] { width: 20px; height: 20px; }
+.table select { height: 36px; }
+@media (max-width: 560px) { .table th:nth-child(4), .table td:nth-child(4) { font-size: 13px; } }

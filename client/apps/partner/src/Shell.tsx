@@ -29,6 +29,7 @@ export function Shell() {
             {ready && <StayNav />}
             {u.role === "owner" && <NavLink to="/settlements">정산</NavLink>}
             {u.role === "owner" && <NavLink to="/staff">직원</NavLink>}
+            {u.role === "owner" && <NavLink to="/notify">알림</NavLink>}
             <NavLink to="/pin">PIN</NavLink>
             <NavLink to="/password">비밀번호</NavLink>
           </nav>
