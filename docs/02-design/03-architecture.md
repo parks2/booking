@@ -179,7 +179,7 @@ booking/
 |---|---|
 | local | docker-compose(postgres) + `cargo run` + `pnpm dev`. 외부 연동은 목(mock) 어댑터 사용. **벤더는 9주차까지 mock 어댑터로 개발**한다(계약 4~8주) |
 | staging | 토스·솔라피·벤더 테스트 키 사용. 운영과 같은 구성 |
-| production | 서울 리전. api 2대 이상, worker 2대(작업 중복은 SKIP LOCKED와 advisory lock으로 방지). 관리형 PostgreSQL(일일 백업, PITR). 시크릿 매니저. CDN |
+| production | **자체 서버(2026-12-20, 하루 주문 1만 건 기준)**: 앞단 2(nginx·keepalived)·앱 2(api·worker·웹·MinIO)·PostgreSQL 주/대기 2(pgBackRest, WAL 1분 보관·4주 시점 복구)·운영 관리 1 + 다른 장소 백업. worker 중복은 SKIP LOCKED와 advisory lock으로 방지. [사양 검토](../03-development/self-hosted-spec.md), [설정](../../deploy/self-hosted/README.md) |
 
 **관측성**
 - 로그는 tracing으로 JSON 형식으로 남기고, 모든 로그에 request_id를 붙인다.

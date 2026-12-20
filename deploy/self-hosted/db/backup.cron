@@ -1,0 +1,9 @@
+# 백업 저장소(10.0.40.10)의 /etc/cron.d/booking-backup — 시각은 KST
+CRON_TZ=Asia/Seoul
+# 일요일 02:10 전체, 나머지 02:10 증분 (worker 정리 작업 03:40, 공급사 대사 04:30과 겹치지 않게)
+10 2 * * 0   pgbackrest  pgbackrest --stanza=booking --type=full backup
+10 2 * * 1-6 pgbackrest  pgbackrest --stanza=booking --type=incr backup
+# 매일 06:00 백업 상태 점검 → 실패하면 모니터링 경보 (node-exporter textfile)
+0 6 * * *    pgbackrest  /usr/local/bin/pgbackrest-check.sh
+# 사진·약관 원문: MinIO 1을 매일 03:00 백업 저장소로 미러 (버전 관리와 별도로 다른 장소 사본)
+0 3 * * *    pgbackrest  mc mirror --overwrite --remove=false m1/booking-media /backup/minio/booking-media

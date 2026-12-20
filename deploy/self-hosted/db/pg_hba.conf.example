@@ -1,0 +1,10 @@
+# /etc/postgresql/16/main/pg_hba.conf — 내부망만, 비밀번호는 scram, 원격은 TLS 필수
+# TYPE   DATABASE     USER        ADDRESS          METHOD
+local    all          postgres                     peer
+hostssl  booking      booking     10.0.10.11/32    scram-sha-256   # 앱 1
+hostssl  booking      booking     10.0.10.12/32    scram-sha-256   # 앱 2
+hostssl  replication  replicator  10.0.20.11/32    scram-sha-256   # db1 ↔ db2 (전환 뒤에도 그대로 쓰게 양쪽 다)
+hostssl  replication  replicator  10.0.20.12/32    scram-sha-256
+hostssl  booking      exporter    10.0.30.10/32    scram-sha-256   # 모니터링 (pg_monitor 역할만)
+hostssl  all          dba         10.0.30.10/32    scram-sha-256   # 점프 서버 경유 DBA (접속 기록이 남는다)
+# 나머지는 모두 거절 (기본)

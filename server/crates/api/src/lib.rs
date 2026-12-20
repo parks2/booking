@@ -60,6 +60,8 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     /// HTTPS 뒤에서 운영할 때 HSTS 헤더 (`APP_ENV`가 local이 아니면 켠다)
     pub hsts: bool,
+    /// 있으면 `/internal/metrics`를 연다 (`Authorization: Bearer <값>`, 32자 이상). 앞단에서 외부 접근을 막는다
+    pub metrics_token: Option<String>,
 }
 
 pub fn router(state: AppState, config: &Config) -> Router {
@@ -130,6 +132,16 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .nest("/api/v1", v1)
         .nest("/api/admin/v1", admin::routes())
         .nest("/api/partner/v1", partner::routes());
+    if let Some(token) = config.metrics_token.clone() {
+        app = app.route(
+            "/internal/metrics",
+            get(
+                move |s: axum::extract::State<AppState>, h: http::HeaderMap| {
+                    metrics(s, h, token.clone())
+                },
+            ),
+        );
+    }
     if matches!(state.ctx.ext.storage.info().provider, "local" | "memory") {
         app = app.route("/files/{*key}", get(files::get));
     }
@@ -166,6 +178,39 @@ fn security_header(
         name,
         HeaderValue::from_static(value),
     )
+}
+
+/// Prometheus 지표. 토큰이 틀리면 없는 주소처럼 404
+async fn metrics(
+    axum::extract::State(s): axum::extract::State<AppState>,
+    headers: http::HeaderMap,
+    token: String,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let given = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    if !ct_eq(given.as_bytes(), token.as_bytes()) {
+        return http::StatusCode::NOT_FOUND.into_response();
+    }
+    match infra::process::metrics::render(&s.pool).await {
+        Ok(body) => (
+            [(
+                header::CONTENT_TYPE,
+                "text/plain; version=0.0.4; charset=utf-8",
+            )],
+            body,
+        )
+            .into_response(),
+        Err(e) => error::ApiError::from(e).into_response(),
+    }
+}
+
+/// 길이가 같을 때 상수 시간 비교
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 async fn healthz(

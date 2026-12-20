@@ -1806,3 +1806,94 @@ async fn launch_check_lists_mock_and_local_setup(pool: PgPool) {
     assert_eq!(tpl["level"], "fail");
     assert!(tpl["detail"].as_str().unwrap().contains("M-12"), "{tpl}");
 }
+
+/// 운영 지표(Prometheus): 토큰이 있어야 열리고, 없으면 없는 주소처럼 404
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn internal_metrics_require_token(pool: PgPool) {
+    let t = T::new(pool.clone()).await;
+    let token = "m".repeat(40);
+    let get = |cfg: Config, auth: Option<String>| {
+        let st = t.st.clone();
+        async move {
+            let mut req = Request::builder().uri("/internal/metrics");
+            if let Some(a) = auth {
+                req = req.header("authorization", a);
+            }
+            let res = router(st, &cfg)
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let s = res.status().as_u16();
+            let b = res.into_body().collect().await.unwrap().to_bytes();
+            (s, String::from_utf8_lossy(&b).to_string())
+        }
+    };
+    let on = Config {
+        metrics_token: Some(token.clone()),
+        ..Default::default()
+    };
+    assert_eq!(
+        get(Config::default(), Some(format!("Bearer {token}")))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(get(on.clone(), None).await.0, 404);
+    assert_eq!(get(on.clone(), Some("Bearer wrong".into())).await.0, 404);
+    sqlx::query("INSERT INTO outbox (topic, aggregate_id, payload, status, max_attempts) VALUES ('t', gen_random_uuid(), '{}', 'dead', 1)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (s, body) = get(on, Some(format!("Bearer {token}"))).await;
+    assert_eq!(s, 200, "{body}");
+    assert!(
+        body.contains("booking_outbox_jobs{status=\"dead\"} 1"),
+        "{body}"
+    );
+    assert!(body.contains("booking_outbox_ready_lag_seconds"), "{body}");
+    assert!(
+        body.contains("booking_notifications_last_hour{status=\"failed\"}"),
+        "{body}"
+    );
+    assert!(body.contains("booking_refunds_overdue 0"), "{body}");
+}
+
+/// 보존 기간 정리 (04-data-model §4): 기간 지난 것만 지우고 dead 작업·최근 행은 남긴다
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn housekeeping_deletes_only_expired_rows(pool: PgPool) {
+    let q = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+    };
+    q(
+        "INSERT INTO outbox (topic, aggregate_id, payload, status, max_attempts, done_at) VALUES
+        ('old', gen_random_uuid(), '{}', 'done', 1, now() - interval '15 days'),
+        ('new', gen_random_uuid(), '{}', 'done', 1, now() - interval '1 day'),
+        ('dead', gen_random_uuid(), '{}', 'dead', 1, NULL)",
+    )
+    .await;
+    q("INSERT INTO phone_verifications (id, phone_hash, purpose, code_hash, expires_at, created_at) VALUES
+        (gen_random_uuid(), '\\x01', 'purchase', '\\x02', now() - interval '2 days', now() - interval '2 days'),
+        (gen_random_uuid(), '\\x01', 'purchase', '\\x02', now(), now() - interval '1 hour')").await;
+    q(
+        "INSERT INTO idempotency_keys (scope, principal, key, request_hash, expires_at) VALUES
+        ('s', 'p', 'old', '\\x00', now() - interval '1 minute'),
+        ('s', 'p', 'new', '\\x00', now() + interval '1 day')",
+    )
+    .await;
+    let r = infra::process::housekeeping::run(&pool).await.unwrap();
+    assert_eq!(
+        (r.outbox_done, r.phone_verifications, r.idempotency_keys),
+        (1, 1, 1),
+        "{r:?}"
+    );
+    let left: Vec<String> = sqlx::query_scalar("SELECT topic FROM outbox ORDER BY topic")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, ["dead", "new"]);
+    let again = infra::process::housekeeping::run(&pool).await.unwrap();
+    assert_eq!(again, Default::default());
+}

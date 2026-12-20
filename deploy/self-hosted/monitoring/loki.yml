@@ -1,0 +1,22 @@
+# 로그 보관 400일 (개인정보 처리 시스템 접속 기록 1년 이상 — 대상 규모에 따라 2년이면 730d로)
+auth_enabled: false
+server: { http_listen_port: 3100 }
+common:
+  path_prefix: /loki
+  replication_factor: 1
+  ring: { kvstore: { store: inmemory } }
+schema_config:
+  configs:
+    - from: 2027-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index: { prefix: index_, period: 24h }
+storage_config:
+  filesystem: { directory: /loki/chunks }
+limits_config:
+  retention_period: 400d
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem

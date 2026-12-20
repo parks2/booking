@@ -9,7 +9,8 @@
 | `APP_ENV` | `local` · `staging` · `production` (필수) | 없거나 다른 값이면 시작 안 함. `local`은 개발용 고정 키·mock을 켠다 |
 | `ALLOW_LOCAL_REMOTE_DB` | `true`일 때만 | `APP_ENV=local`인데 DB가 로컬(localhost·127.0.0.1·::1·소켓·`postgres`·`db`)이 아니면 시작 안 함 |
 | `DATABASE_URL` | 필수 | |
-| `RUN_MIGRATIONS` | `false`면 api가 마이그레이션 안 함 | 배포 파이프라인에서 따로 돌릴 때 |
+| `RUN_MIGRATIONS` | `false`면 api가 마이그레이션 안 함 | 배포 때 `api migrate`로 한 번 돌리고 api는 false로 |
+| `METRICS_TOKEN` | 32자 이상일 때만 `/internal/metrics`를 연다 | 모니터링 서버만. 앞단에서 `/internal/` 차단 |
 
 ## 2. 비밀값 (저장소 밖, 비밀 관리 서비스)
 

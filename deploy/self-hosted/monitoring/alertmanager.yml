@@ -1,0 +1,15 @@
+# page: 당번 휴대폰(문자·메신저), warn: 업무 채널. 수신처는 팀 도구에 맞게 바꾼다
+route:
+  receiver: warn
+  group_by: [alertname]
+  group_wait: 30s
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="page"]
+      receiver: page
+      repeat_interval: 30m
+receivers:
+  - name: page
+    webhook_configs: [{ url: "http://10.0.30.10:9095/page", send_resolved: true }]
+  - name: warn
+    webhook_configs: [{ url: "http://10.0.30.10:9095/warn", send_resolved: true }]

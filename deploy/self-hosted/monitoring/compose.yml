@@ -1,0 +1,45 @@
+# 운영 관리 서버(10.0.30.10). 지표(Prometheus)·경보(Alertmanager)·대시보드(Grafana)·로그(Loki)
+name: booking-monitoring
+services:
+  prometheus:
+    image: quay.io/prometheus/prometheus:v3.4.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=90d", "--web.enable-lifecycle"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - /etc/booking/metrics_token:/etc/prometheus/metrics_token:ro
+      - /srv/prometheus:/prometheus
+    ports: ["10.0.30.10:9090:9090"]
+    restart: unless-stopped
+  alertmanager:
+    image: quay.io/prometheus/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes: ["./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["10.0.30.10:9093:9093"]
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:12.0.2
+    env_file: /etc/booking/grafana.env
+    volumes: ["/srv/grafana:/var/lib/grafana"]
+    ports: ["10.0.30.10:3000:3000"]
+    restart: unless-stopped
+  loki:
+    image: grafana/loki:3.5.0
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./loki.yml:/etc/loki/loki.yml:ro
+      - /srv/loki:/loki
+    ports: ["10.0.30.10:3100:3100"]
+    restart: unless-stopped
+  pg-exporter-db1:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    env_file: /etc/booking/pg-exporter-db1.env   # DATA_SOURCE_NAME=postgresql://exporter:<pw>@10.0.20.11:5432/booking?sslmode=require
+    restart: unless-stopped
+  pg-exporter-db2:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    env_file: /etc/booking/pg-exporter-db2.env   # ...@10.0.20.12:5432/booking
+    restart: unless-stopped
+  blackbox:
+    image: quay.io/prometheus/blackbox-exporter:v0.27.0
+    ports: ["10.0.30.10:9115:9115"]
+    restart: unless-stopped

@@ -40,9 +40,20 @@ async fn main() -> anyhow::Result<()> {
             .filter(|s| !s.is_empty())
             .collect(),
         hsts: app_env != infra::env::AppEnv::Local,
+        metrics_token: match std::env::var("METRICS_TOKEN") {
+            Ok(t) if t.len() >= 32 => Some(t),
+            Ok(_) => anyhow::bail!("METRICS_TOKEN은 32자 이상이어야 해요"),
+            Err(_) => None,
+        },
     };
 
     let pool = infra::db::connect(&database_url).await?;
+    // `api migrate` — 마이그레이션만 하고 끝낸다 (배포 때 한 번, RUN_MIGRATIONS=false 와 함께)
+    if std::env::args().nth(1).as_deref() == Some("migrate") {
+        infra::db::migrate(&pool).await?;
+        tracing::info!("migrations applied");
+        return Ok(());
+    }
     if std::env::var("RUN_MIGRATIONS").as_deref() != Ok("false") {
         infra::db::migrate(&pool).await?;
     }

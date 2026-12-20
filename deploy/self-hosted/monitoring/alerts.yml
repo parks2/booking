@@ -1,0 +1,85 @@
+groups:
+  - name: booking
+    rules:
+      - alert: ApiDown
+        expr: up{job="booking"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations: { summary: "api {{ $labels.instance }} 응답 없음 (한 대면 서비스는 계속, 두 대면 장애)" }
+      - alert: WorkerStalled
+        expr: max(booking_outbox_ready_lag_seconds) > 300
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: "실행할 작업이 5분 넘게 밀림 — worker가 멈췄거나 외부 업체 장애 (쿠폰 발급·문자 지연)" }
+      - alert: OutboxBacklog
+        expr: max(booking_outbox_jobs{status="pending"}) > 2000
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: "대기 작업 {{ $value }}건 — 업체 응답이 느린지 확인" }
+      - alert: OutboxDeadIncreased
+        expr: max(booking_outbox_jobs{status="dead"}) - max(booking_outbox_jobs{status="dead"} offset 1h) > 0
+        labels: { severity: warn }
+        annotations: { summary: "사람이 봐야 하는 작업(dead)이 늘었음 — 어드민 「발송」·환불 확인" }
+      - alert: NotificationFailureRate
+        expr: |
+          max(booking_notifications_last_hour{status="failed"})
+            / clamp_min(max(sum by (instance) (booking_notifications_last_hour)), 1) > 0.05
+          and max(sum by (instance) (booking_notifications_last_hour)) > 50
+        for: 15m
+        labels: { severity: page }
+        annotations: { summary: "최근 1시간 발송 실패율 5% 초과 — 솔라피·카카오 상태 확인" }
+      - alert: RefundsOverdue
+        expr: max(booking_refunds_overdue) > 0
+        for: 1h
+        labels: { severity: warn }
+        annotations: { summary: "처리 기한 지난 환불 {{ $value }}건 (어드민 「환불」 기한 지남)" }
+
+  - name: infra
+    rules:
+      - alert: HostDown
+        expr: up{job="node"} == 0
+        for: 3m
+        labels: { severity: page }
+        annotations: { summary: "{{ $labels.role }} 서버 {{ $labels.instance }} 응답 없음" }
+      - alert: DiskWillFill
+        expr: predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}[6h], 7*24*3600) < 0
+        for: 30m
+        labels: { severity: warn }
+        annotations: { summary: "{{ $labels.instance }} {{ $labels.mountpoint }} 7일 안에 가득 참" }
+      - alert: DiskAlmostFull
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes < 0.10
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: "{{ $labels.instance }} {{ $labels.mountpoint }} 남은 공간 10% 미만" }
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: page }
+        annotations: { summary: "{{ $labels.db }} 접속 안 됨 — 주 DB면 전환 절차 (deploy/self-hosted/README.md §6)" }
+      - alert: ReplicationLag
+        expr: max(pg_replication_lag_seconds) > 60
+        for: 5m
+        labels: { severity: warn }
+        annotations: { summary: "대기 DB 복제 지연 {{ $value }}초" }
+      - alert: PostgresConnectionsHigh
+        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: "DB 연결 80% 사용" }
+      - alert: WalArchiveFailing
+        expr: increase(pg_stat_archiver_failed_count[15m]) > 0
+        labels: { severity: page }
+        annotations: { summary: "WAL 보관 실패 — 시점 복구가 끊김, 디스크가 WAL로 찰 수 있음" }
+      - alert: BackupTooOld
+        expr: time() - booking_backup_last_success_timestamp_seconds > 36*3600
+        labels: { severity: page }
+        annotations: { summary: "36시간 넘게 성공한 백업이 없음" }
+      - alert: CertificateExpiresSoon
+        expr: probe_ssl_earliest_cert_expiry - time() < 14*24*3600
+        labels: { severity: warn }
+        annotations: { summary: "{{ $labels.instance }} 인증서 14일 안에 만료" }
+      - alert: SiteDown
+        expr: probe_success{job="https"} == 0
+        for: 3m
+        labels: { severity: page }
+        annotations: { summary: "{{ $labels.instance }} 밖에서 접속 안 됨" }

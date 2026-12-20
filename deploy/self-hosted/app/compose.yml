@@ -1,0 +1,82 @@
+# 앱 서버 1·2 공통 (docker compose -f compose.yml up -d). 서버마다 .env의 APP_HOST_IP만 다르다.
+# 이미지: server/Dockerfile, client/Dockerfile 로 만들어 사내 레지스트리에 올린 것.
+# 비밀값은 /etc/booking/app.env (root 0600, 저장소에 넣지 않음). 예시는 app.env.example
+name: booking
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "100m", max-file: "10" }   # 서버에는 짧게, 장기 보관은 Loki로 (monitoring/)
+
+services:
+  api:
+    image: ${REGISTRY}/booking/server:${TAG}
+    command: ["api"]
+    env_file: /etc/booking/app.env
+    environment:
+      RUN_MIGRATIONS: "false"        # 배포 때 한 번만: docker compose run --rm migrate
+    ports: ["${APP_HOST_IP}:8080:8080"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *logging
+    mem_limit: 2g
+
+  worker:
+    image: ${REGISTRY}/booking/server:${TAG}
+    command: ["worker"]
+    env_file: /etc/booking/app.env
+    restart: unless-stopped
+    stop_grace_period: 60s           # 실행 중 작업을 끝내고 내려간다 (못 끝내면 outbox가 회수)
+    logging: *logging
+    mem_limit: 2g
+    healthcheck: { disable: true }
+
+  # 마이그레이션 (배포마다 한 번, 한 서버에서만): docker compose run --rm migrate
+  migrate:
+    image: ${REGISTRY}/booking/server:${TAG}
+    command: ["api", "migrate"]
+    env_file: /etc/booking/app.env
+    profiles: ["deploy"]
+
+  shop:
+    image: ${REGISTRY}/booking/web-shop:${TAG}
+    ports: ["${APP_HOST_IP}:8081:8080"]
+    restart: unless-stopped
+    logging: *logging
+  partner:
+    image: ${REGISTRY}/booking/web-partner:${TAG}
+    ports: ["${APP_HOST_IP}:8082:8080"]
+    restart: unless-stopped
+    logging: *logging
+  admin:
+    image: ${REGISTRY}/booking/web-admin:${TAG}
+    ports: ["${APP_HOST_IP}:8083:8080"]
+    restart: unless-stopped
+    logging: *logging
+
+  # 사진·약관 원문 (S3 호환). 두 앱 서버의 MinIO를 사이트 복제로 묶는다 (README §4)
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    env_file: /etc/booking/minio.env
+    volumes: ["/srv/minio:/data"]
+    ports: ["${APP_HOST_IP}:9000:9000", "${APP_HOST_IP}:9001:9001"]
+    restart: unless-stopped
+    logging: *logging
+
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.9.1
+    pid: host
+    network_mode: host
+    command: ["--path.rootfs=/host", "--web.listen-address=${APP_HOST_IP}:9100"]
+    volumes: ["/:/host:ro,rslave"]
+    restart: unless-stopped
+
+  promtail:
+    image: grafana/promtail:3.5.0
+    command: ["-config.file=/etc/promtail/promtail.yml", "-config.expand-env=true"]
+    environment: { HOSTNAME: "${APP_HOST_IP}" }
+    volumes:
+      - ./promtail.yml:/etc/promtail/promtail.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped

@@ -51,6 +51,7 @@ const LOCK_UPLOADS_SWEEP: i64 = 0x0b0c_000a;
 const LOCK_PARTNER_ESCALATE: i64 = 0x0b0c_000b;
 const LOCK_APPROVAL_DUE_SOON: i64 = 0x0b0c_000c;
 const LOCK_CHECKIN_SUMMARY: i64 = 0x0b0c_000d;
+const LOCK_HOUSEKEEPING: i64 = 0x0b0c_000e;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -86,6 +87,7 @@ async fn main() -> anyhow::Result<()> {
     let mut every_minute = tokio::time::interval(Duration::from_secs(60));
     let mut last_reconcile: Option<chrono::NaiveDate> = None;
     let mut last_checkin_summary: Option<chrono::NaiveDate> = None;
+    let mut last_housekeeping: Option<chrono::NaiveDate> = None;
     // 만료 통지: 10:00 KST 본 실행, 15:00 KST 재시도 (BR-50). (날짜, 슬롯)
     let mut last_expiry_notice: Option<(chrono::NaiveDate, u8)> = None;
     loop {
@@ -143,6 +145,15 @@ async fn main() -> anyhow::Result<()> {
                     with_lock(&pool, LOCK_BOOKINGS_RECONCILE, "bookings.reconcile", || async {
                         let n = bookings::reconcile(&ctx).await?;
                         tracing::info!(n, "supplier reconcile");
+                        Ok(())
+                    }).await;
+                }
+                // 매일 03:40 KST 보존 기간 정리 (멱등 OTP·멱등 응답·끝난 작업·웹훅 원문)
+                if now.hour() == 3 && now.minute() >= 40 && last_housekeeping != Some(now.date_naive()) {
+                    last_housekeeping = Some(now.date_naive());
+                    with_lock(&pool, LOCK_HOUSEKEEPING, "housekeeping", || async {
+                        let r = infra::process::housekeeping::run(&pool).await?;
+                        tracing::info!(?r, "retention cleanup");
                         Ok(())
                     }).await;
                 }
