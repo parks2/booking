@@ -209,7 +209,7 @@ pnpm dev:partner                           # 가맹점 어드민 http://localhos
 | 웹·앱 사진을 못 읽으면 회색 슬롯 | ✅ | |
 | 상세 블록 이미지(`detail_blocks[].key`) 주소 변환 | ✅ | `url`을 붙여 내보낸다. 블록 편집은 운영 어드민 구간 |
 | 운영 저장소 준비: production은 s3 + https 공개 주소만(시작 검사), S3 올릴 때 `Cache-Control: public, max-age=31536000, immutable`, 로컬 → S3 옮기기 `api media migrate <폴더> [--from-url /files] [--dry-run]`(같은 키·같은 내용 건너뜀·다르면 충돌, 약관 원문 주소 고침), 배포 이미지(`server/Dockerfile`, `client/Dockerfile`) | ✅ | [운영 저장소 설정](production-storage.md): AWS(S3 + CloudFront OAC)·NCP(Object Storage + CDN+) 둘 다 환경 변수만 다름 |
-| 운영 버킷·CDN 업체 | ⬜ | **E2·D11: 클라우드(AWS·NCP) 결정 대기.** 정하면 위 문서대로 만들고 `api media migrate` |
+| 운영 버킷·CDN 업체 | ⬜ | **E2·D11: 자체 서버 검토 중** — [자체 서버 사양 검토](self-hosted-spec.md)(실측 근거, 권장 구성: 앞단 2·앱 2·DB 주/대기 2·운영 관리 1 + 다른 장소 백업, MinIO). 정하면 `api media migrate` |
 
 실제 S3 호환 서버로 확인: `S3_CONTRACT_ENDPOINT`(+ `_REGION`·`_BUCKET`·`_ACCESS_KEY_ID`·`_SECRET_ACCESS_KEY`·`_PATH_STYLE`)를 주면 `cargo test -p integrations --test contract s3_live`가 그 저장소로 계약 테스트를 돈다. 로컬에서는 moto S3 서버로 돌려 통과.
 

@@ -51,7 +51,7 @@
 ## 7. 저장소
 
 - production은 `STORAGE_PROVIDER=s3` + `STORAGE_PUBLIC_URL`이 `https://`가 아니면 시작하지 않는다.
-- 설정·CDN·로컬에서 옮기기: [운영 저장소 설정](production-storage.md).
+- 설정·CDN·로컬에서 옮기기: [운영 저장소 설정](production-storage.md). 자체 서버 구성·사양: [자체 서버 사양 검토](self-hosted-spec.md).
 
 ## 8. 운영 기준 데이터와 운영 점검
 
