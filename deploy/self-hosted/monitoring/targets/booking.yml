@@ -1,0 +1,3 @@
+# api (/internal/metrics). 2단계: app2 줄 주석 해제
+- targets: ["app1.booking.internal:8080"]
+#- targets: ["app2.booking.internal:8080"]

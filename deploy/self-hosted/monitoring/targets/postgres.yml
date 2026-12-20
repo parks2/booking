@@ -1,0 +1,5 @@
+# compose.yml의 pg-exporter-db1(9187)·db2(9188, --profile ha)
+- targets: ["127.0.0.1:9187"]
+  labels: { db: db1 }
+#- targets: ["127.0.0.1:9188"]
+#  labels: { db: db2 }

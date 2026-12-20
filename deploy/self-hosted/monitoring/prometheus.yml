@@ -4,50 +4,45 @@ global:
 
 rule_files: ["/etc/prometheus/alerts.yml"]
 alerting:
-  alertmanagers: [{ static_configs: [{ targets: ["alertmanager:9093"] }] }]
+  alertmanagers: [{ static_configs: [{ targets: ["ops.booking.internal:9093"] }] }]
 
+# 대상은 targets/*.yml (파일을 고치면 1~2분 안에 반영, 재시작 필요 없음). 이 파일은 단계가 바뀌어도 그대로다.
 scrape_configs:
-  # 업무 지표: api의 /internal/metrics (METRICS_TOKEN). 앞단을 거치지 않고 앱 서버로 직접
+  # 업무 지표: api의 /internal/metrics (METRICS_TOKEN). 앞단을 거치지 않고 api로 직접
   - job_name: booking
     metrics_path: /internal/metrics
     scrape_interval: 60s
     authorization: { type: Bearer, credentials_file: /etc/prometheus/metrics_token }
-    static_configs: [{ targets: ["10.0.10.11:8080", "10.0.10.12:8080"] }]
+    file_sd_configs: [{ files: [/etc/prometheus/targets/booking.yml] }]
 
   - job_name: node
-    static_configs:
-      - targets: ["10.0.10.21:9100", "10.0.10.22:9100"]
-        labels: { role: front }
-      - targets: ["10.0.10.11:9100", "10.0.10.12:9100"]
-        labels: { role: app }
-      - targets: ["10.0.20.11:9100", "10.0.20.12:9100"]
-        labels: { role: db }
-      - targets: ["10.0.40.10:9100"]
-        labels: { role: backup }
+    file_sd_configs: [{ files: [/etc/prometheus/targets/node.yml] }]
 
   # 주·대기 각각 (대기 쪽에서 복제 지연 pg_replication_lag_seconds)
   - job_name: postgres
-    static_configs:
-      - targets: ["pg-exporter-db1:9187"]
-        labels: { db: db1 }
-      - targets: ["pg-exporter-db2:9187"]
-        labels: { db: db2 }
+    file_sd_configs: [{ files: [/etc/prometheus/targets/postgres.yml] }]
 
   - job_name: minio
     metrics_path: /minio/v2/metrics/cluster
-    static_configs: [{ targets: ["10.0.10.11:9000", "10.0.10.12:9000"] }]
+    file_sd_configs: [{ files: [/etc/prometheus/targets/minio.yml] }]
 
-  # 밖에서 보이는 그대로: 응답·인증서 만료
+  # UPS (NUT, apt prometheus-nut-exporter, 9199). 경보: UpsOnBattery·UpsBatteryLow
+  - job_name: ups
+    metrics_path: /ups_metrics
+    params: { ups: [ups] }
+    file_sd_configs: [{ files: [/etc/prometheus/targets/ups.yml] }]
+
+  # 서버 BMC의 흡기 온도 등 (apt prometheus-ipmi-exporter, 9290). 경보: ServerRoomHot
+  - job_name: ipmi
+    file_sd_configs: [{ files: [/etc/prometheus/targets/ipmi.yml] }]
+
+  # 밖에서 보이는 그대로: 응답·인증서 만료. 사무실 안에서 공인 주소로 돌아 들어오는 접속(헤어핀)이 막힌
+  # 공유기면 실패하므로, 그때는 외부 업타임 감시만 쓰고 이 작업은 지운다
   - job_name: https
     metrics_path: /probe
     params: { module: [http_2xx] }
-    static_configs:
-      - targets:
-          - https://api.example.com/healthz
-          - https://www.example.com/healthz
-          - https://partner.example.com/healthz
-          - https://img.example.com/healthz
+    file_sd_configs: [{ files: [/etc/prometheus/targets/https.yml] }]
     relabel_configs:
       - { source_labels: [__address__], target_label: __param_target }
       - { source_labels: [__param_target], target_label: instance }
-      - { target_label: __address__, replacement: blackbox:9115 }
+      - { target_label: __address__, replacement: 127.0.0.1:9115 }

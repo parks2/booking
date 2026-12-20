@@ -1,0 +1,63 @@
+# 경보 규칙 단위 테스트: promtool test rules alerts.test.yml (이 폴더에서)
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'network_ups_tools_ups_status{flag="OB",instance="ops"}'
+        values: '0 0 1 1 1 1'
+      - series: 'ipmi_temperature_celsius{name="Inlet Temp",id="18",instance="srv1"}'
+        values: '25+1x40'
+    alert_rule_test:
+      - { eval_time: 2m, alertname: UpsOnBattery, exp_alerts: [{ exp_labels: { severity: page, flag: OB, instance: ops } , exp_annotations: { summary: "정전 — UPS 배터리 운전 중. 5분 뒤 앱, 8분 뒤 DB가 순서대로 내려간다 (ups/README.md)" } }] }
+      - { eval_time: 30s, alertname: UpsOnBattery, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: Watchdog
+        exp_alerts: [{ exp_labels: { severity: none }, exp_annotations: { summary: "경보 체계 정상 (외부 데드맨 서비스 전용)" } }]
+      # 25°C에서 30초마다 1도: 30°C 초과는 3분부터 → for 10m → 13분에 warn, 35°C 초과는 5.5분부터 → for 5m → 11분에 page
+      - { eval_time: 12m, alertname: ServerRoomWarm, exp_alerts: [] }
+      - eval_time: 13m30s
+        alertname: ServerRoomWarm
+        exp_alerts: [{ exp_labels: { severity: warn, instance: srv1 }, exp_annotations: { summary: "srv1 흡기 온도 52°C — 서버실 냉방 확인 (권장 18~27°C)" } }]
+      - eval_time: 11m
+        alertname: ServerRoomHot
+        exp_alerts: [{ exp_labels: { severity: page, instance: srv1 }, exp_annotations: { summary: "srv1 흡기 온도 47°C — 냉방 고장 의심, 계속 오르면 점검 모드 후 서버를 내린다" } }]
+  - interval: 1h
+    input_series:
+      - series: 'booking_backup_last_success_timestamp_seconds{repo="1"}'
+        values: '0+3600x40'
+      - series: 'booking_backup_last_success_timestamp_seconds{repo="2"}'
+        values: '0x40'
+    alert_rule_test:
+      - { eval_time: 30h, alertname: BackupTooOld, exp_alerts: [] }
+      - eval_time: 37h
+        alertname: BackupTooOld
+        exp_alerts: [{ exp_labels: { severity: page, repo: "2" }, exp_annotations: { summary: "저장소 2(1=백업 장비, 2=사무실 밖 클라우드)에 36시간 넘게 성공한 백업이 없음" } }]
+  - interval: 1h
+    input_series:
+      - series: 'up{job="node"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 31h
+        alertname: BackupStatusMissing
+        exp_alerts: [{ exp_labels: { severity: warn }, exp_annotations: { summary: "백업 상태 지표가 없음 — 백업 장비의 pgbackrest-check.sh·node-exporter 확인" } }]
+  - interval: 1m
+    input_series:
+      - series: 'booking_outbox_ready_lag_seconds{instance="app1"}'
+        values: '0 0 400x10'
+      - series: 'booking_outbox_jobs{status="dead",instance="app1"}'
+        values: '3x60 4x10'
+      - series: 'up{job="booking",instance="app1.booking.internal:8080"}'
+        values: '1 1 0x5'
+    alert_rule_test:
+      - { eval_time: 6m, alertname: WorkerStalled, exp_alerts: [] }
+      - eval_time: 8m
+        alertname: WorkerStalled
+        exp_alerts: [{ exp_labels: { severity: page }, exp_annotations: { summary: "실행할 작업이 5분 넘게 밀림 — worker가 멈췄거나 외부 업체 장애 (쿠폰 발급·문자 지연)" } }]
+      - { eval_time: 50m, alertname: OutboxDeadIncreased, exp_alerts: [] }
+      - eval_time: 62m
+        alertname: OutboxDeadIncreased
+        exp_alerts: [{ exp_labels: { severity: warn }, exp_annotations: { summary: "사람이 봐야 하는 작업(dead)이 늘었음 — 어드민 「발송」·환불 확인" } }]
+      - eval_time: 5m
+        alertname: ApiDown
+        exp_alerts: [{ exp_labels: { severity: page, job: booking, instance: "app1.booking.internal:8080" }, exp_annotations: { summary: "api app1.booking.internal:8080 응답 없음 (1단계 단일 서버면 서비스 장애, 2단계는 다른 한 대가 받음)" } }]

@@ -179,7 +179,7 @@ booking/
 |---|---|
 | local | docker-compose(postgres) + `cargo run` + `pnpm dev`. 외부 연동은 목(mock) 어댑터 사용. **벤더는 9주차까지 mock 어댑터로 개발**한다(계약 4~8주) |
 | staging | 토스·솔라피·벤더 테스트 키 사용. 운영과 같은 구성 |
-| production | **자체 서버(2026-12-20, 하루 주문 1만 건 기준)**: 앞단 2(nginx·keepalived)·앱 2(api·worker·웹·MinIO)·PostgreSQL 주/대기 2(pgBackRest, WAL 1분 보관·4주 시점 복구)·운영 관리 1 + 다른 장소 백업. worker 중복은 SKIP LOCKED와 advisory lock으로 방지. [사양 검토](../03-development/self-hosted-spec.md), [설정](../../deploy/self-hosted/README.md) |
+| production | **자체 서버(2026-12-20, 하루 주문 1만 건 기준), 단계적**: 1단계 사무실 서버실 단일 서버(nginx·api·worker·웹·MinIO·PostgreSQL 16·모니터링) + 사무실 백업 장비·클라우드에 pgBackRest(WAL 1분, 4주 시점 복구) → 2단계 IDC 서버 2대(서로 대기, keepalived 가상 IP) → 필요 시 역할 분리(앞단 2·앱 2·DB 2·운영 1). 설정은 IP 대신 이름(`*.booking.internal`)이라 단계가 바뀌어도 주소만 바꾼다. worker 중복은 SKIP LOCKED와 advisory lock으로 방지. [사양 검토](../03-development/self-hosted-spec.md), [사무실 서버실](../03-development/office-server-room.md), [설정](../../deploy/self-hosted/README.md), [IDC 이전](../../deploy/self-hosted/IDC-MOVE.md) |
 
 **관측성**
 - 로그는 tracing으로 JSON 형식으로 남기고, 모든 로그에 request_id를 붙인다.

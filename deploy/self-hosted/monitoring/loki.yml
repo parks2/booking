@@ -1,6 +1,6 @@
 # 로그 보관 400일 (개인정보 처리 시스템 접속 기록 1년 이상 — 대상 규모에 따라 2년이면 730d로)
 auth_enabled: false
-server: { http_listen_port: 3100 }
+server: { http_listen_port: 3100, grpc_listen_port: 9096 }
 common:
   path_prefix: /loki
   replication_factor: 1

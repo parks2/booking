@@ -1,8 +1,9 @@
-# 컨테이너 로그(JSON)를 모니터링 서버 Loki로 보낸다. 장기 보관·검색은 Loki에서
-server: { http_listen_port: 9080, grpc_listen_port: 0 }
+# 컨테이너 로그(JSON)와 서버의 nginx·PostgreSQL 기록을 Loki(ops.booking.internal)로 보낸다.
+# 1단계는 같은 서버, 2단계는 운영 관리 쪽 — 이름만 바뀐다. 장기 보관·검색은 Loki에서
+server: { http_listen_address: 127.0.0.1, http_listen_port: 9080, grpc_listen_port: 0 }
 positions: { filename: /tmp/positions.yaml }
 clients:
-  - url: http://10.0.30.10:3100/loki/api/v1/push
+  - url: http://ops.booking.internal:3100/loki/api/v1/push
 scrape_configs:
   - job_name: docker
     docker_sd_configs:
@@ -13,3 +14,10 @@ scrape_configs:
         target_label: service
       - target_label: host
         replacement: ${HOSTNAME}
+  # 접속 기록 (개인정보 처리 시스템): nginx JSON 기록, PostgreSQL 접속·종료 기록. 파일이 없는 서버는 그냥 넘어간다
+  - job_name: files
+    static_configs:
+      - targets: [localhost]
+        labels: { service: nginx, host: "${HOSTNAME}", __path__: /var/log/nginx/access.log }
+      - targets: [localhost]
+        labels: { service: postgresql, host: "${HOSTNAME}", __path__: /var/log/postgresql/*.log }

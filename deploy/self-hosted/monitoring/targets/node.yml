@@ -1,0 +1,9 @@
+# 서버 자원 (node-exporter 9100). 1단계는 단일 서버(app1 = db1 = srv1) + 백업 장비
+- targets: ["app1.booking.internal:9100"]
+  labels: { role: single }        # 2단계에서 role: app 으로
+#- targets: ["app2.booking.internal:9100"]
+#  labels: { role: app }
+#- targets: ["db1.booking.internal:9100", "db2.booking.internal:9100"]   # DB를 따로 둘 때
+#  labels: { role: db }
+- targets: ["backup.booking.internal:9100"]
+  labels: { role: backup }

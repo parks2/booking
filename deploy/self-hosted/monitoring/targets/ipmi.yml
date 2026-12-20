@@ -1,0 +1,3 @@
+# 각 서버에 apt prometheus-ipmi-exporter (로컬 BMC를 읽음, 9290). 사무실 서버실 온도는 이 값으로 본다
+- targets: ["app1.booking.internal:9290"]
+#- targets: ["app2.booking.internal:9290"]

@@ -1,0 +1,2 @@
+# NUT 서버(UPS를 USB·네트워크 카드로 연결한 서버) — 1단계 단일 서버, 2단계 운영 관리 서버
+- targets: ["ops.booking.internal:9199"]

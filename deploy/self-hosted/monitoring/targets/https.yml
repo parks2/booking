@@ -1,0 +1,5 @@
+- targets:
+    - https://api.example.com/healthz
+    - https://www.example.com/healthz
+    - https://partner.example.com/healthz
+    - https://img.example.com/healthz

@@ -52,7 +52,7 @@
 ## 7. 저장소
 
 - production은 `STORAGE_PROVIDER=s3` + `STORAGE_PUBLIC_URL`이 `https://`가 아니면 시작하지 않는다.
-- 설정·CDN·로컬에서 옮기기: [운영 저장소 설정](production-storage.md). 자체 서버 구성·사양: [자체 서버 사양 검토](self-hosted-spec.md).
+- 설정·CDN·로컬에서 옮기기: [운영 저장소 설정](production-storage.md). 자체 서버 구성·사양: [자체 서버 사양 검토](self-hosted-spec.md), 1단계 사무실: [사무실 서버실](office-server-room.md), 2단계: [IDC 이전](../../deploy/self-hosted/IDC-MOVE.md). 자체 서버에서는 `DATABASE_URL`·`S3_ENDPOINT`에 IP 대신 `db.booking.internal`·`s3.booking.internal:9002`를 쓴다.
 
 ## 8. 운영 기준 데이터와 운영 점검
 

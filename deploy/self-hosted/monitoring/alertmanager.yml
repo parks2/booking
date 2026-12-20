@@ -1,15 +1,28 @@
-# page: 당번 휴대폰(문자·메신저), warn: 업무 채널. 수신처는 팀 도구에 맞게 바꾼다
+# page: 당번 휴대폰(문자·메신저), warn: 업무 채널. 수신처 주소는 팀 도구에 맞게 바꾼다
+# deadman: Watchdog을 1분마다 외부 데드맨 서비스(Healthchecks.io·Better Stack 등, 사무실 밖)에 보낸다.
+#          5분 넘게 신호가 없으면 그 서비스가 당번에게 문자·전화 — 서버·정전·인터넷 장애도 알 수 있다
 route:
   receiver: warn
   group_by: [alertname]
   group_wait: 30s
   repeat_interval: 4h
   routes:
+    - matchers: [alertname="Watchdog"]
+      receiver: deadman
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
     - matchers: [severity="page"]
       receiver: page
       repeat_interval: 30m
+inhibit_rules:
+  # 정전 중에는 서버가 순서대로 내려가며 나는 경보를 묶는다
+  - source_matchers: [alertname="UpsOnBattery"]
+    target_matchers: [alertname=~"ApiDown|HostDown|PostgresDown|SiteDown|WorkerStalled"]
 receivers:
   - name: page
-    webhook_configs: [{ url: "http://10.0.30.10:9095/page", send_resolved: true }]
+    webhook_configs: [{ url: "https://alert-relay.example.com/page", send_resolved: true }]
   - name: warn
-    webhook_configs: [{ url: "http://10.0.30.10:9095/warn", send_resolved: true }]
+    webhook_configs: [{ url: "https://alert-relay.example.com/warn", send_resolved: true }]
+  - name: deadman
+    webhook_configs: [{ url: "https://deadman.example.com/ping/booking-prod", send_resolved: false }]

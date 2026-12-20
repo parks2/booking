@@ -1,11 +1,22 @@
-# 앱 서버 1·2 공통 (docker compose -f compose.yml up -d). 서버마다 .env의 APP_HOST_IP만 다르다.
-# 이미지: server/Dockerfile, client/Dockerfile 로 만들어 사내 레지스트리에 올린 것.
+# 앱 구성 (docker compose up -d). 1단계는 단일 서버 srv1 한 대, 2단계는 app1·app2에 같은 파일.
+# .env 는 /etc/booking/compose.env 링크 (BIND_IP·이름 주소·TAG). 이미지: server/Dockerfile, client/Dockerfile
 # 비밀값은 /etc/booking/app.env (root 0600, 저장소에 넣지 않음). 예시는 app.env.example
+# 앱은 IP를 모른다: DB는 db.booking.internal, S3는 s3.booking.internal — 서버가 늘어도 이 파일은 그대로다.
 name: booking
 
 x-logging: &logging
   driver: json-file
   options: { max-size: "100m", max-file: "10" }   # 서버에는 짧게, 장기 보관은 Loki로 (monitoring/)
+
+# 컨테이너는 서버의 /etc/hosts를 보지 않으므로 같은 이름을 여기서 넣는다 (값은 compose.env)
+x-names: &names
+  - "db.booking.internal:${DB_IP}"
+  - "s3.booking.internal:${S3_IP}"
+
+# 주소 대역을 고정한다: DB pg_hba.conf가 이 대역의 앱 접속을 허용한다 (같은 서버에 DB가 있는 1단계)
+networks:
+  default:
+    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
 
 services:
   api:
@@ -13,8 +24,9 @@ services:
     command: ["api"]
     env_file: /etc/booking/app.env
     environment:
-      RUN_MIGRATIONS: "false"        # 배포 때 한 번만: docker compose run --rm migrate
-    ports: ["${APP_HOST_IP}:8080:8080"]
+      RUN_MIGRATIONS: "false"        # 배포 때 한 번만: docker compose --profile deploy run --rm migrate
+    extra_hosts: *names
+    ports: ["${BIND_IP}:8080:8080"]
     restart: unless-stopped
     stop_grace_period: 30s
     logging: *logging
@@ -24,42 +36,44 @@ services:
     image: ${REGISTRY}/booking/server:${TAG}
     command: ["worker"]
     env_file: /etc/booking/app.env
+    extra_hosts: *names
     restart: unless-stopped
     stop_grace_period: 60s           # 실행 중 작업을 끝내고 내려간다 (못 끝내면 outbox가 회수)
     logging: *logging
     mem_limit: 2g
     healthcheck: { disable: true }
 
-  # 마이그레이션 (배포마다 한 번, 한 서버에서만): docker compose run --rm migrate
+  # 마이그레이션 (배포마다 한 번, 한 서버에서만)
   migrate:
     image: ${REGISTRY}/booking/server:${TAG}
     command: ["api", "migrate"]
     env_file: /etc/booking/app.env
+    extra_hosts: *names
     profiles: ["deploy"]
 
   shop:
     image: ${REGISTRY}/booking/web-shop:${TAG}
-    ports: ["${APP_HOST_IP}:8081:8080"]
+    ports: ["${BIND_IP}:8081:8080"]
     restart: unless-stopped
     logging: *logging
   partner:
     image: ${REGISTRY}/booking/web-partner:${TAG}
-    ports: ["${APP_HOST_IP}:8082:8080"]
+    ports: ["${BIND_IP}:8082:8080"]
     restart: unless-stopped
     logging: *logging
   admin:
     image: ${REGISTRY}/booking/web-admin:${TAG}
-    ports: ["${APP_HOST_IP}:8083:8080"]
+    ports: ["${BIND_IP}:8083:8080"]
     restart: unless-stopped
     logging: *logging
 
-  # 사진·약관 원문 (S3 호환). 두 앱 서버의 MinIO를 사이트 복제로 묶는다 (README §4)
+  # 사진·약관 원문 (S3 호환). 1단계 한 대, 2단계에서 다른 서버의 MinIO를 사이트 복제로 붙인다 (minio-init.sh)
   minio:
     image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
     command: ["server", "/data", "--console-address", ":9001"]
     env_file: /etc/booking/minio.env
     volumes: ["/srv/minio:/data"]
-    ports: ["${APP_HOST_IP}:9000:9000", "${APP_HOST_IP}:9001:9001"]
+    ports: ["${BIND_IP}:9000:9000", "${BIND_IP}:9001:9001"]
     restart: unless-stopped
     logging: *logging
 
@@ -67,16 +81,22 @@ services:
     image: quay.io/prometheus/node-exporter:v1.9.1
     pid: host
     network_mode: host
-    command: ["--path.rootfs=/host", "--web.listen-address=${APP_HOST_IP}:9100"]
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=${BIND_IP}:9100
+      - --collector.textfile.directory=/host/var/lib/node_exporter/textfile   # 백업 상태 등 (db/pgbackrest-check.sh)
     volumes: ["/:/host:ro,rslave"]
     restart: unless-stopped
 
   promtail:
     image: grafana/promtail:3.5.0
+    network_mode: host               # ops.booking.internal 을 서버의 /etc/hosts로 찾는다
     command: ["-config.file=/etc/promtail/promtail.yml", "-config.expand-env=true"]
-    environment: { HOSTNAME: "${APP_HOST_IP}" }
+    environment: { HOSTNAME: "${BIND_IP}" }
     volumes:
       - ./promtail.yml:/etc/promtail/promtail.yml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log/nginx:/var/log/nginx:ro
+      - /var/log/postgresql:/var/log/postgresql:ro
     restart: unless-stopped

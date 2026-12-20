@@ -1,9 +1,14 @@
-# 백업 저장소(10.0.40.10)의 /etc/cron.d/booking-backup — 시각은 KST
+# 백업 장비(backup.booking.internal)의 /etc/cron.d/booking-backup — 시각은 KST. 1·2단계 같은 파일
 CRON_TZ=Asia/Seoul
-# 일요일 02:10 전체, 나머지 02:10 증분 (worker 정리 작업 03:40, 공급사 대사 04:30과 겹치지 않게)
-10 2 * * 0   pgbackrest  pgbackrest --stanza=booking --type=full backup
-10 2 * * 1-6 pgbackrest  pgbackrest --stanza=booking --type=incr backup
-# 매일 06:00 백업 상태 점검 → 실패하면 모니터링 경보 (node-exporter textfile)
+# repo1(백업 장비 디스크): 일요일 02:10 전체, 나머지 증분
+10 2 * * 0   pgbackrest  pgbackrest --stanza=booking --repo=1 --type=full backup
+10 2 * * 1-6 pgbackrest  pgbackrest --stanza=booking --repo=1 --type=incr backup
+# repo2(사무실 밖 클라우드): 일요일 03:00 전체, 나머지 증분 — 업로드 회선을 업무 시간에 쓰지 않게 새벽에
+0 3 * * 0    pgbackrest  pgbackrest --stanza=booking --repo=2 --type=full backup
+0 3 * * 1-6  pgbackrest  pgbackrest --stanza=booking --repo=2 --type=incr backup
+# 매일 06:00 두 저장소 백업 상태 → 모니터링 지표 (경보: BackupTooOld)
 0 6 * * *    pgbackrest  /usr/local/bin/pgbackrest-check.sh
-# 사진·약관 원문: MinIO 1을 매일 03:00 백업 저장소로 미러 (버전 관리와 별도로 다른 장소 사본)
-0 3 * * *    pgbackrest  mc mirror --overwrite --remove=false m1/booking-media /backup/minio/booking-media
+# 사진·약관 원문: MinIO → 백업 장비 디스크, 그리고 사무실 밖 버킷 (worker 정리 03:40, 대사 04:30과 겹치지 않게)
+# mc 별칭: m1 = http://app1.booking.internal:9000 (읽기 전용 계정), offsite = 클라우드 버킷
+30 2 * * *   pgbackrest  mc mirror --overwrite --remove=false m1/booking-media /backup/minio/booking-media
+0 5 * * *    pgbackrest  mc mirror --overwrite --remove=false m1/booking-media offsite/booking-media-copy

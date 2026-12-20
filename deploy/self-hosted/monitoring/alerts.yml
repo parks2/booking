@@ -5,7 +5,7 @@ groups:
         expr: up{job="booking"} == 0
         for: 2m
         labels: { severity: page }
-        annotations: { summary: "api {{ $labels.instance }} 응답 없음 (한 대면 서비스는 계속, 두 대면 장애)" }
+        annotations: { summary: "api {{ $labels.instance }} 응답 없음 (1단계 단일 서버면 서비스 장애, 2단계는 다른 한 대가 받음)" }
       - alert: WorkerStalled
         expr: max(booking_outbox_ready_lag_seconds) > 300
         for: 5m
@@ -73,7 +73,12 @@ groups:
       - alert: BackupTooOld
         expr: time() - booking_backup_last_success_timestamp_seconds > 36*3600
         labels: { severity: page }
-        annotations: { summary: "36시간 넘게 성공한 백업이 없음" }
+        annotations: { summary: "저장소 {{ $labels.repo }}(1=백업 장비, 2=사무실 밖 클라우드)에 36시간 넘게 성공한 백업이 없음" }
+      - alert: BackupStatusMissing
+        expr: absent(booking_backup_last_success_timestamp_seconds)
+        for: 30h
+        labels: { severity: warn }
+        annotations: { summary: "백업 상태 지표가 없음 — 백업 장비의 pgbackrest-check.sh·node-exporter 확인" }
       - alert: CertificateExpiresSoon
         expr: probe_ssl_earliest_cert_expiry - time() < 14*24*3600
         labels: { severity: warn }
@@ -83,3 +88,50 @@ groups:
         for: 3m
         labels: { severity: page }
         annotations: { summary: "{{ $labels.instance }} 밖에서 접속 안 됨" }
+
+  # 사무실 서버실(1단계): 전원·온도. IDC로 옮기면 UPS·항온항습은 IDC 몫이라 이 묶음은 빼도 된다
+  - name: site
+    rules:
+      - alert: UpsOnBattery
+        expr: network_ups_tools_ups_status{flag="OB"} == 1
+        for: 30s
+        labels: { severity: page }
+        annotations: { summary: "정전 — UPS 배터리 운전 중. 5분 뒤 앱, 8분 뒤 DB가 순서대로 내려간다 (ups/README.md)" }
+      - alert: UpsBatteryLow
+        expr: network_ups_tools_ups_status{flag="LB"} == 1
+        labels: { severity: page }
+        annotations: { summary: "UPS 배터리 부족 — 곧 모든 서버 강제 종료" }
+      - alert: UpsBatteryReplace
+        expr: network_ups_tools_ups_status{flag="RB"} == 1
+        for: 1h
+        labels: { severity: warn }
+        annotations: { summary: "UPS가 배터리 교체를 요구함" }
+      - alert: UpsRuntimeShort
+        expr: network_ups_tools_battery_runtime < 900 and network_ups_tools_ups_status{flag="OL"} == 1
+        for: 1h
+        labels: { severity: warn }
+        annotations: { summary: "UPS 예상 운전 시간 {{ $value }}초 — 15분 미만이면 순서 있는 종료가 끝나기 전에 꺼질 수 있음" }
+      - alert: UpsMonitorDown
+        expr: up{job="ups"} == 0
+        for: 5m
+        labels: { severity: warn }
+        annotations: { summary: "UPS 상태를 읽지 못함 — 정전이 나도 순서 있는 종료가 안 될 수 있음" }
+      - alert: ServerRoomWarm
+        expr: max by (instance) (ipmi_temperature_celsius{name=~"(?i).*(inlet|ambient).*"}) > 30
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: "{{ $labels.instance }} 흡기 온도 {{ $value }}°C — 서버실 냉방 확인 (권장 18~27°C)" }
+      - alert: ServerRoomHot
+        expr: max by (instance) (ipmi_temperature_celsius{name=~"(?i).*(inlet|ambient).*"}) > 35
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: "{{ $labels.instance }} 흡기 온도 {{ $value }}°C — 냉방 고장 의심, 계속 오르면 점검 모드 후 서버를 내린다" }
+
+  # 경보 체계가 살아 있다는 신호. 항상 울리고, Alertmanager가 외부 데드맨 서비스로 계속 보낸다.
+  # 신호가 끊기면(서버·전원·인터넷·모니터링이 죽음) 외부 서비스가 당번에게 알린다
+  - name: meta
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels: { severity: none }
+        annotations: { summary: "경보 체계 정상 (외부 데드맨 서비스 전용)" }

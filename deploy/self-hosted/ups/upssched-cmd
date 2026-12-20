@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# /usr/local/bin/upssched-cmd — /etc/nut/role: single | front | app | db | ops | backup
+#   single = 1단계 사무실 단일 서버 (앞단·앱·DB·모니터링이 한 대). 2단계는 역할별 값.
+#   upssched는 이 스크립트를 nut 사용자로 부른다. 컨테이너·DB·전원을 다루려면 root가 필요하므로
+#   sudoers에 이 한 줄만 허용하고 스스로 root로 다시 실행한다:
+#     /etc/sudoers.d/nut-booking:  nut ALL=(root) NOPASSWD: /usr/local/bin/upssched-cmd
+set -u
+[[ $EUID -eq 0 ]] || exec sudo -n "$0" "$@"
+ROLE=$(cat "${ROLE_FILE:-/etc/nut/role}" 2>/dev/null || echo unknown)
+SHUTDOWN=${SHUTDOWN:-/sbin/shutdown}
+log() { logger -t upssched "[$ROLE] $*"; }
+maintenance_on() { touch /etc/nginx/booking/maintenance.on 2>/dev/null || true; }   # 손님에게 점검 화면
+stop_app() {
+  # worker는 stop_grace_period(60초) 안에 하던 작업을 끝낸다. 남은 작업은 outbox에 남아 복구 후 이어진다
+  (cd /opt/booking/app && timeout 90 docker compose stop) || true
+}
+stop_db() {
+  pg_ctlcluster 16 main stop -m fast -t 120 || true   # Ubuntu: 설정은 /etc/postgresql/16/main
+}
+
+case "$1" in
+  onbatt)  log "UPS 배터리 운전 시작" ;;
+  online)
+    log "전원 복구 — 예약된 종료 취소"
+    # 단일 서버에서 앱만 내려간 상태(5~8분 사이)에 복구되면 다시 올린다
+    if [[ "$ROLE" == "single" && -f /run/booking-ups-app-stopped ]]; then
+      (cd /opt/booking/app && docker compose start) && rm -f /run/booking-ups-app-stopped /etc/nginx/booking/maintenance.on
+      log "앱 다시 시작, 점검 모드 해제"
+    fi ;;
+  lowbatt) log "배터리 부족 — NUT 강제 종료로 넘어감" ;;
+  shutdown-app)
+    case "$ROLE" in
+      single)
+        log "정전 5분: 점검 모드, 앱 내림 (DB·모니터링은 8분까지 유지)"
+        maintenance_on; stop_app; touch /run/booking-ups-app-stopped ;;
+      app)
+        log "정전 5분: 앱 내림"; stop_app; $SHUTDOWN -h +0 ;;
+      front)
+        log "정전 5분: 앞단 내림"; systemctl stop nginx keepalived || true; $SHUTDOWN -h +0 ;;
+    esac ;;
+  shutdown-db)
+    case "$ROLE" in
+      single)
+        log "정전 8분: PostgreSQL 정상 종료 후 전원 끔"
+        (cd /opt/booking/monitoring && timeout 60 docker compose stop) || true
+        stop_db; $SHUTDOWN -h +0 ;;
+      db)
+        # 대기가 먼저 내려가도록 대기는 바로, 주는 20초 뒤 (주가 마지막 WAL을 보관할 시간)
+        if sudo -u postgres psql -Atc "select pg_is_in_recovery()" | grep -q f; then sleep 20; fi
+        log "정전 8분: PostgreSQL 정상 종료"
+        stop_db; $SHUTDOWN -h +0 ;;
+    esac ;;
+  *) log "알 수 없는 명령: $1" ;;
+esac

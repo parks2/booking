@@ -1,0 +1,2 @@
+- targets: ["app1.booking.internal:9000"]
+#- targets: ["app2.booking.internal:9000"]
