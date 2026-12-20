@@ -17,6 +17,7 @@ import { PinPage } from "./pages/PinPage";
 import { BookingsPage } from "./pages/BookingsPage";
 import { BookingPage } from "./pages/BookingPage";
 import { RoomsPage } from "./pages/RoomsPage";
+import { StaffPage } from "./pages/StaffPage";
 
 const style = document.createElement("style");
 style.textContent = cssVariables();
@@ -47,6 +48,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="bookings" element={<BookingsPage />} />
               <Route path="bookings/:no" element={<BookingPage />} />
               <Route path="rooms" element={<RoomsPage />} />
+              <Route path="staff" element={<StaffPage />} />
               <Route path="settlements" element={<SettlementsPage />} />
               <Route path="settlements/:id" element={<SettlementPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />

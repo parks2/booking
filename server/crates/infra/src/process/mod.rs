@@ -23,6 +23,7 @@ pub mod paging;
 pub mod partner_auth;
 pub mod partner_bookings;
 pub mod partner_coupons;
+pub mod partner_notices;
 pub mod partner_settlements;
 pub mod payments;
 pub mod product_delivery;

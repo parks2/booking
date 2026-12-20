@@ -480,3 +480,237 @@ async fn partner_login_lock_and_logout(pool: PgPool) {
     assert_eq!(b["revoked"].as_i64(), Some(1));
     assert_eq!(t.get("/api/partner/v1/me", &c).await.0, 401);
 }
+
+/// 대표 계정 발급 → 첫 로그인·비밀번호 바꾸기 → 토큰
+async fn owner_token(t: &T, ops: &str, merchant: &str, login_id: &str) -> String {
+    let (s, b) = t
+        .json(
+            "POST",
+            &format!("/api/admin/v1/merchants/{merchant}/accounts"),
+            Some(ops),
+            json!({ "loginId": login_id, "name": "대표", "role": "owner" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    let temp = b["temporaryPassword"].as_str().unwrap().to_string();
+    let (_, b) = t.partner_login(login_id, &temp).await;
+    let tok = b["token"].as_str().unwrap().to_string();
+    let (s, _) = t
+        .json(
+            "PUT",
+            "/api/partner/v1/me/password",
+            Some(&tok),
+            json!({ "currentPassword": temp, "newPassword": "owner-2026-pass" }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    tok
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br107_owner_manages_staff_accounts(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let owner = owner_token(&t, &ops, SURF, "surf-boss").await;
+    let other = owner_token(&t, &ops, KAYAK, "kayak-boss").await;
+
+    // 직원 만들기 → 임시 비밀번호 한 번, 대표가 아닌 역할은 못 만듦(직원 고정)
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/partner/v1/staff",
+            Some(&owner),
+            json!({ "loginId": "surf-new", "name": "새직원", "role": "owner" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["account"]["role"], "staff");
+    let staff_id = b["account"]["id"].as_str().unwrap().to_string();
+    let temp = b["temporaryPassword"].as_str().unwrap().to_string();
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/partner/v1/staff",
+            Some(&owner),
+            json!({ "loginId": "surf-new", "name": "중복" }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("LOGIN_ID_TAKEN")));
+    let (_, list) = t.get("/api/partner/v1/staff", &owner).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    // 직원 로그인 → 직원은 계정 관리 403
+    let (s, b) = t.partner_login("surf-new", &temp).await;
+    assert_eq!(s, 200);
+    let staff_tok = b["token"].as_str().unwrap().to_string();
+    let (s, _) = t
+        .json(
+            "PUT",
+            "/api/partner/v1/me/password",
+            Some(&staff_tok),
+            json!({ "currentPassword": temp, "newPassword": "staff-2026-pass" }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, _) = t.get("/api/partner/v1/staff", &staff_tok).await;
+    assert_eq!(s, 403);
+
+    // 대표 자신·다른 가맹점 직원은 못 건드림
+    let (_, me) = t.get("/api/partner/v1/me", &owner).await;
+    let (s, _) = t
+        .json(
+            "PUT",
+            &format!(
+                "/api/partner/v1/staff/{}/active",
+                me["id"].as_str().unwrap()
+            ),
+            Some(&owner),
+            json!({ "active": false }),
+        )
+        .await;
+    assert_eq!(s, 403);
+    let (s, _) = t
+        .json(
+            "PUT",
+            &format!("/api/partner/v1/staff/{staff_id}/active"),
+            Some(&other),
+            json!({ "active": false }),
+        )
+        .await;
+    assert_eq!(s, 404);
+
+    // 정지 → 직원 세션 끊김, 초기화 → 새 임시 비밀번호
+    let (s, b) = t
+        .json(
+            "PUT",
+            &format!("/api/partner/v1/staff/{staff_id}/active"),
+            Some(&owner),
+            json!({ "active": false }),
+        )
+        .await;
+    assert_eq!((s, b["active"].as_bool()), (200, Some(false)));
+    let (s, _) = t.get("/api/partner/v1/me", &staff_tok).await;
+    assert_eq!(s, 401);
+    let (s, b) = t
+        .json(
+            "POST",
+            &format!("/api/partner/v1/staff/{staff_id}/reset-password"),
+            Some(&owner),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_ne!(b["temporaryPassword"].as_str().unwrap(), temp);
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM merchant_account_events WHERE target_user_id = $1::uuid",
+    )
+    .bind(&staff_id)
+    .fetch_one(&t.st.ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 3, "만들기·정지·초기화");
+}
+
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn br113_notice_sse_list_and_ack(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let owner = owner_token(&t, &ops, SURF, "surf-boss").await;
+    let other = owner_token(&t, &ops, KAYAK, "kayak-boss").await;
+    let add = |title: &'static str, merchant: &'static str| {
+        let pool = t.st.ctx.pool.clone();
+        async move {
+            let id = uuid::Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO partner_notices (id, merchant_id, event, title, body, via_popup, via_sms)
+                 VALUES ($1, $2::uuid, 'checkin_tomorrow', $3, '내일 체크인 1건', true, false)",
+            )
+            .bind(id)
+            .bind(merchant)
+            .bind(title)
+            .execute(&pool)
+            .await
+            .unwrap();
+            id
+        }
+    };
+    let first = add("첫 안내", SURF).await;
+
+    // SSE: 처음 한 번 → 다른 가맹점 안내는 안 옴 → 내 안내가 오면 다음 이벤트
+    let req = Request::builder()
+        .uri("/api/partner/v1/events")
+        .header("authorization", format!("Bearer {owner}"))
+        .body(Body::empty())
+        .unwrap();
+    let res = router(t.st.clone(), &Config::default())
+        .oneshot(req)
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    assert!(res.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream"));
+    let mut body = res.into_body();
+    let e = next_event(&mut body).await;
+    assert!(
+        e.contains("event: notice") && e.contains(r#""unacked":1"#),
+        "{e}"
+    );
+    add("다른 가맹점", KAYAK).await;
+    add("둘째 안내", SURF).await;
+    let e = next_event(&mut body).await;
+    assert!(e.contains(r#""unacked":2"#), "{e}");
+
+    // 목록: 확인 안 한 것만은 오래된 것부터
+    let (_, b) = t.get("/api/partner/v1/notices?unacked=true", &owner).await;
+    assert_eq!(b["total"], 2);
+    assert_eq!(b["items"][0]["title"], "첫 안내");
+    // 확인 → 모든 화면에 알림, 다시 확인해도 그대로, 다른 가맹점은 404
+    let (s, b) = t
+        .json(
+            "POST",
+            &format!("/api/partner/v1/notices/{first}/ack"),
+            Some(&owner),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(b["ackedByName"], "대표");
+    let e = next_event(&mut body).await;
+    assert!(e.contains(r#""unacked":1"#), "{e}");
+    let (s, _) = t
+        .json(
+            "POST",
+            &format!("/api/partner/v1/notices/{first}/ack"),
+            Some(&owner),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, _) = t
+        .json(
+            "POST",
+            &format!("/api/partner/v1/notices/{first}/ack"),
+            Some(&other),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, 404);
+    let (_, b) = t.get("/api/partner/v1/notices", &owner).await;
+    assert_eq!(b["total"], 2, "전체 목록은 확인한 것도");
+    // 토큰 없으면 401
+    let (s, _) = t
+        .call("GET", "/api/partner/v1/events", None, None, "")
+        .await;
+    assert_eq!(s, 401);
+}
+
+async fn next_event(b: &mut Body) -> String {
+    let f = tokio::time::timeout(std::time::Duration::from_secs(5), b.frame())
+        .await
+        .expect("이벤트가 와야 함")
+        .unwrap()
+        .unwrap();
+    String::from_utf8(f.into_data().unwrap().to_vec()).unwrap()
+}

@@ -1,4 +1,5 @@
 import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
+import { NoticePopup } from "./NoticePopup";
 import { useBookingToday, usePartnerLogout, usePartnerMe } from "@yeogi/api";
 
 /** 로그인한 가맹점 계정만. 임시 비밀번호면 비밀번호 바꾸기부터 */
@@ -27,6 +28,7 @@ export function Shell() {
             <NavLink to="/redemptions">사용 내역</NavLink>
             {ready && <StayNav />}
             {u.role === "owner" && <NavLink to="/settlements">정산</NavLink>}
+            {u.role === "owner" && <NavLink to="/staff">직원</NavLink>}
             <NavLink to="/pin">PIN</NavLink>
             <NavLink to="/password">비밀번호</NavLink>
           </nav>
@@ -39,6 +41,7 @@ export function Shell() {
       <main className="main">
         <Outlet />
       </main>
+      {ready && <NoticePopup />}
     </div>
   );
 }

@@ -33,6 +33,8 @@ pub struct AppState {
     pub jwt: auth::Jwt,
     /// 믿는 프록시 수 (`X-Forwarded-For`, [`client_ip`])
     pub trusted_proxy_hops: usize,
+    /// 가맹점 안내 실시간 전달 (첫 SSE 연결 때 LISTEN 시작, [`partner::NoticeHub`])
+    pub notices: std::sync::Arc<partner::NoticeHub>,
 }
 
 impl AppState {
@@ -42,6 +44,7 @@ impl AppState {
             ctx,
             jwt,
             trusted_proxy_hops: 0,
+            notices: Default::default(),
         }
     }
 

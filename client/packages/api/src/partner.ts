@@ -1,6 +1,6 @@
 // 가맹점 어드민(반응형 웹) API 훅 — `/api/partner/v1`. 운영 어드민과 토큰·저장 키가 따로다.
 // 토큰은 탭을 닫으면 사라지게 sessionStorage (카운터 PC를 여러 사람이 쓰므로)
-import { createContext, createElement, useContext, type ReactNode } from "react";
+import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components } from "./schema";
 import { createAdminClient, type TokenStore } from "./admin";
@@ -13,7 +13,7 @@ export type PartnerSettlementView = S["PartnerSettlementView"];
 
 /** 가맹점 클라이언트: 인증 헤더·401 처리·파일 받기는 운영 어드민 클라이언트와 같다 */
 export function createPartnerClient(baseUrl: string, tokens: TokenStore, onUnauthorized?: () => void) {
-  return createAdminClient(baseUrl, tokens, onUnauthorized);
+  return { ...createAdminClient(baseUrl, tokens, onUnauthorized), baseUrl };
 }
 export type PartnerClient = ReturnType<typeof createPartnerClient>;
 
@@ -271,5 +271,106 @@ export function useUpdateRoomCalendar(id: string) {
   return useMutation({
     mutationFn: (changes: CalendarChange[]) => unwrap(api.PUT("/api/partner/v1/rooms/{id}/calendar", { params: { path: { id } }, body: { changes } })),
     onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "rooms", id] }),
+  });
+}
+
+// ── 안내 팝업 (BR-112·113) ──
+export type PartnerNotice = S["PartnerNotice"];
+
+/** 확인 안 한 팝업 (실시간 연결이 끊겼으면 30초마다 다시 읽는다) */
+export function useUnackedNotices(polling: boolean) {
+  const { api } = usePartner();
+  return useQuery({
+    queryKey: ["partner", "notices", "unacked"],
+    queryFn: () => unwrap(api.GET("/api/partner/v1/notices", { params: { query: { unacked: true, size: 20 } } })),
+    refetchInterval: polling ? 30_000 : false,
+  });
+}
+export function useNoticeAck() {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.POST("/api/partner/v1/notices/{id}/ack", { params: { path: { id } } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "notices"] }),
+  });
+}
+
+/**
+ * 실시간 안내: `GET /events`(SSE)를 fetch로 읽는다(토큰을 헤더로 보내야 해서 EventSource 대신).
+ * 이벤트가 오면 안내·예약을 다시 읽고, 끊기면 5초 뒤 다시 잇는다. 돌려주는 값: 지금 연결돼 있는지
+ */
+export function useNoticeStream(enabled: boolean) {
+  const { tokens, baseUrl } = usePartner();
+  const qc = useQueryClient();
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let stop = false;
+    let ctrl: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const connect = async () => {
+      ctrl = new AbortController();
+      try {
+        const t = tokens.get();
+        const res = await fetch(`${baseUrl}/api/partner/v1/events`, {
+          headers: { Accept: "text/event-stream", ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+          signal: ctrl.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(String(res.status));
+        setLive(true);
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          let i;
+          while ((i = buf.indexOf("\n\n")) >= 0) {
+            const chunk = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            if (chunk.split("\n").some((l) => l === "event: notice")) {
+              qc.invalidateQueries({ queryKey: ["partner", "notices"] });
+              qc.invalidateQueries({ queryKey: ["partner", "bookings"] });
+            }
+          }
+        }
+      } catch {
+        /* 끊김 → 폴링으로 대신하고 다시 잇기 */
+      }
+      setLive(false);
+      if (!stop) timer = setTimeout(connect, 5_000);
+    };
+    connect();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+      ctrl?.abort();
+    };
+  }, [enabled, tokens, baseUrl, qc]);
+  return live;
+}
+
+// ── 직원 계정 (대표, BR-107) ──
+export function useStaffAccounts() {
+  const { api } = usePartner();
+  return useQuery({ queryKey: ["partner", "staff"], queryFn: () => unwrap(api.GET("/api/partner/v1/staff")) });
+}
+export function useStaffAction() {
+  const { api } = usePartner();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      a: { action: "create"; loginId: string; name: string } | { action: "reset"; id: string } | { action: "active"; id: string; active: boolean },
+    ): Promise<{ temporaryPassword?: string; loginId?: string }> => {
+      switch (a.action) {
+        case "create":
+          return unwrap(api.POST("/api/partner/v1/staff", { body: { loginId: a.loginId, name: a.name } })).then((r) => ({ temporaryPassword: r.temporaryPassword, loginId: r.account.loginId }));
+        case "reset":
+          return unwrap(api.POST("/api/partner/v1/staff/{id}/reset-password", { params: { path: { id: a.id } } })).then((r) => ({ temporaryPassword: r.temporaryPassword, loginId: r.account.loginId }));
+        case "active":
+          return unwrap(api.PUT("/api/partner/v1/staff/{id}/active", { params: { path: { id: a.id } }, body: { active: a.active } })).then(() => ({}));
+      }
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["partner", "staff"] }),
   });
 }

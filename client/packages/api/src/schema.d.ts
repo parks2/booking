@@ -1364,6 +1364,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/partner/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * SSE: 처음에 한 번, 그 뒤 안내가 오거나 누가 확인할 때마다 `notice` 이벤트(`{unacked}`).
+         *     30초마다 keep-alive, 1분마다 세션을 다시 확인해 끊긴 세션이면 스트림을 닫는다
+         */
+        get: operations["partner_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/partner/v1/me": {
         parameters: {
             query?: never;
@@ -1408,6 +1428,39 @@ export interface paths {
         /** 직원 PIN 정하기·바꾸기 (BR-45, 90일마다 바꾸기 권장) */
         put: operations["partner_set_pin"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_notices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/notices/{id}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 팝업 확인 (한 명이 확인하면 모든 화면에서 닫힘) */
+        post: operations["partner_notice_ack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1506,6 +1559,55 @@ export interface paths {
         get: operations["partner_settlement_csv"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["partner_staff"];
+        put?: never;
+        /** 직원 계정 만들기 (대표). 임시 비밀번호는 응답에만 */
+        post: operations["partner_staff_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/staff/{id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["partner_staff_active"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partner/v1/staff/{id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["partner_staff_reset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2966,6 +3068,11 @@ export interface components {
             name: string;
             role: components["schemas"]["PartnerRole"];
         };
+        NewStaffAccount: {
+            /** @description 영문 소문자·숫자·`.`·`_`·`-` 4~40자 */
+            loginId: string;
+            name: string;
+        };
         NoShowDecision: {
             /** @description true: 노쇼 확정(정산 포함) · false: 노쇼 아님(평소처럼 이용 완료) */
             confirm: boolean;
@@ -3378,6 +3485,30 @@ export interface components {
             total: number;
         };
         /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
+        Page_PartnerNotice: {
+            items: {
+                /** Format: date-time */
+                ackedAt?: string | null;
+                ackedByName?: string | null;
+                body: string;
+                /** @description 관련 예약 (있으면 화면에서 예약 상세로) */
+                bookingNo?: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                /** @description booking_new_approval · booking_new_confirmed · booking_cancelled · checkin_tomorrow · approval_due_soon · admin_notice */
+                event: string;
+                /** Format: uuid */
+                id: string;
+                title: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description 한 쪽. `total`은 조건에 맞는 전체 건수 (마지막 쪽을 넘으면 0) */
         Page_PartnerSettlement: {
             items: {
                 accountMasked?: string | null;
@@ -3560,6 +3691,21 @@ export interface components {
         PartnerLogoutResponse: {
             /** Format: int64 */
             revoked: number;
+        };
+        PartnerNotice: {
+            /** Format: date-time */
+            ackedAt?: string | null;
+            ackedByName?: string | null;
+            body: string;
+            /** @description 관련 예약 (있으면 화면에서 예약 상세로) */
+            bookingNo?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description booking_new_approval · booking_new_confirmed · booking_cancelled · checkin_tomorrow · approval_due_soon · admin_notice */
+            event: string;
+            /** Format: uuid */
+            id: string;
+            title: string;
         };
         /** @enum {string} */
         PartnerRole: "owner" | "staff";
@@ -4176,6 +4322,9 @@ export interface components {
             status: string;
             /** Format: int32 */
             usedCount: number;
+        };
+        StaffActive: {
+            active: boolean;
         };
         StayGroup: {
             /** Format: date-time */
@@ -7139,6 +7288,24 @@ export interface operations {
             };
         };
     };
+    partner_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description text/event-stream: event=notice, data=NoticeEvent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     partner_me: {
         parameters: {
             query?: never;
@@ -7245,6 +7412,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_notices: {
+        parameters: {
+            query?: {
+                /** @description true면 확인 안 한 팝업만 (오래된 것부터) */
+                unacked?: boolean;
+                /** @description 1부터 (기본 1) */
+                page?: number;
+                /** @description 한 쪽 건수 (기본 50, 100까지) */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PartnerNotice"];
+                };
+            };
+        };
+    };
+    partner_notice_ack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerNotice"];
                 };
             };
         };
@@ -7428,6 +7642,120 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+        };
+    };
+    partner_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantAccount"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_staff_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewStaffAccount"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPassword"];
+                };
+            };
+            /** @description LOGIN_ID_TAKEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_LOGIN_ID · INVALID_NAME */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    partner_staff_active: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffActive"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantAccount"];
+                };
+            };
+        };
+    };
+    partner_staff_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedPassword"];
                 };
             };
         };

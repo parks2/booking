@@ -396,6 +396,29 @@ pub async fn create_account(
     input: &NewMerchantAccount,
 ) -> PResult<IssuedPassword> {
     admin.require(MANAGERS)?;
+    let (id, login_id, pw) = insert_account(ctx, merchant_id, input, Some(admin.id), None).await?;
+    audit(
+        ctx,
+        admin.id,
+        "merchant_user.create",
+        "merchant_user",
+        &id.to_string(),
+        serde_json::json!({ "merchant_id": merchant_id, "login_id": login_id, "role": input.role.as_str() }),
+    )
+    .await?;
+    Ok(IssuedPassword {
+        account: account(ctx, merchant_id, id).await?,
+        temporary_password: pw,
+    })
+}
+
+async fn insert_account(
+    ctx: &Ctx,
+    merchant_id: Uuid,
+    input: &NewMerchantAccount,
+    by_admin: Option<Uuid>,
+    by_member: Option<Uuid>,
+) -> PResult<(Uuid, String, String)> {
     let login_id = input.login_id.trim().to_lowercase();
     let ok_id = (4..=40).contains(&login_id.len())
         && login_id
@@ -431,8 +454,8 @@ pub async fn create_account(
     let pw = temp_password();
     let id = Uuid::now_v7();
     let r = sqlx::query(
-        "INSERT INTO merchant_users (id, merchant_id, login_id, password_hash, name, role, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO merchant_users (id, merchant_id, login_id, password_hash, name, role, created_by, created_by_member)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(merchant_id)
@@ -440,7 +463,8 @@ pub async fn create_account(
     .bind(hash_password(&pw))
     .bind(name)
     .bind(input.role.as_str())
-    .bind(admin.id)
+    .bind(by_admin)
+    .bind(by_member)
     .execute(&ctx.pool)
     .await;
     if let Err(sqlx::Error::Database(e)) = &r {
@@ -453,19 +477,7 @@ pub async fn create_account(
         }
     }
     r?;
-    audit(
-        ctx,
-        admin.id,
-        "merchant_user.create",
-        "merchant_user",
-        &id.to_string(),
-        serde_json::json!({ "merchant_id": merchant_id, "login_id": login_id, "role": input.role.as_str() }),
-    )
-    .await?;
-    Ok(IssuedPassword {
-        account: account(ctx, merchant_id, id).await?,
-        temporary_password: pw,
-    })
+    Ok((id, login_id, pw))
 }
 
 async fn account(ctx: &Ctx, merchant_id: Uuid, id: Uuid) -> PResult<MerchantAccount> {
@@ -488,17 +500,7 @@ pub async fn reset_password(
 ) -> PResult<IssuedPassword> {
     admin.require(MANAGERS)?;
     account(ctx, merchant_id, id).await?;
-    let pw = temp_password();
-    let mut tx = ctx.pool.begin().await?;
-    sqlx::query(
-        "UPDATE merchant_users SET password_hash = $2, must_change_password = true WHERE id = $1",
-    )
-    .bind(id)
-    .bind(hash_password(&pw))
-    .execute(&mut *tx)
-    .await?;
-    let n = revoke(&mut *tx, id, None, "password_reset").await?;
-    tx.commit().await?;
+    let (pw, n) = do_reset(ctx, id).await?;
     audit(
         ctx,
         admin.id,
@@ -524,16 +526,7 @@ pub async fn set_active(
 ) -> PResult<MerchantAccount> {
     admin.require(MANAGERS)?;
     account(ctx, merchant_id, id).await?;
-    let mut tx = ctx.pool.begin().await?;
-    sqlx::query("UPDATE merchant_users SET active = $2 WHERE id = $1")
-        .bind(id)
-        .bind(active)
-        .execute(&mut *tx)
-        .await?;
-    if !active {
-        revoke(&mut *tx, id, None, "deactivated").await?;
-    }
-    tx.commit().await?;
+    do_set_active(ctx, id, active).await?;
     audit(
         ctx,
         admin.id,
@@ -548,6 +541,146 @@ pub async fn set_active(
     )
     .await?;
     account(ctx, merchant_id, id).await
+}
+
+async fn do_reset(ctx: &Ctx, id: Uuid) -> PResult<(String, i64)> {
+    let pw = temp_password();
+    let mut tx = ctx.pool.begin().await?;
+    sqlx::query(
+        "UPDATE merchant_users SET password_hash = $2, must_change_password = true WHERE id = $1",
+    )
+    .bind(id)
+    .bind(hash_password(&pw))
+    .execute(&mut *tx)
+    .await?;
+    let n = revoke(&mut *tx, id, None, "password_reset").await?;
+    tx.commit().await?;
+    Ok((pw, n))
+}
+
+async fn do_set_active(ctx: &Ctx, id: Uuid, active: bool) -> PResult<()> {
+    let mut tx = ctx.pool.begin().await?;
+    sqlx::query("UPDATE merchant_users SET active = $2 WHERE id = $1")
+        .bind(id)
+        .bind(active)
+        .execute(&mut *tx)
+        .await?;
+    if !active {
+        revoke(&mut *tx, id, None, "deactivated").await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- 대표의 직원 계정 관리 (BR-107)
+// 대표는 자기 가맹점의 **직원** 계정만 만들고·초기화하고·정지한다(대표 계정·자기 자신은 운영팀이).
+// 한 일은 `merchant_account_events`에 남아 운영 어드민 계정 목록에서도 보인다.
+
+fn owner_target_err() -> ProcessError {
+    ProcessError::rule(403, "FORBIDDEN", "대표 계정은 운영팀에 요청해 주세요")
+}
+
+async fn staff_target(ctx: &Ctx, owner: &MerchantUser, id: Uuid) -> PResult<MerchantAccount> {
+    owner.require_owner()?;
+    let a = account(ctx, owner.merchant_id, id).await?;
+    if a.role != "staff" || a.id == owner.id {
+        return Err(owner_target_err());
+    }
+    Ok(a)
+}
+
+async fn member_event(ctx: &Ctx, owner: &MerchantUser, target: Uuid, action: &str) -> PResult<()> {
+    sqlx::query(
+        "INSERT INTO merchant_account_events (merchant_id, actor_user_id, target_user_id, action) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(owner.merchant_id)
+    .bind(owner.id)
+    .bind(target)
+    .bind(action)
+    .execute(&ctx.pool)
+    .await?;
+    Ok(())
+}
+
+/// 내 가맹점 계정 목록 (대표만)
+pub async fn owner_list_accounts(ctx: &Ctx, owner: &MerchantUser) -> PResult<Vec<MerchantAccount>> {
+    owner.require_ready()?;
+    owner.require_owner()?;
+    Ok(sqlx::query_as(&format!(
+        "{ACCOUNT_SELECT} WHERE merchant_id = $1 ORDER BY role, created_at"
+    ))
+    .bind(owner.merchant_id)
+    .fetch_all(&ctx.pool)
+    .await?)
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NewStaffAccount {
+    /// 영문 소문자·숫자·`.`·`_`·`-` 4~40자
+    pub login_id: String,
+    pub name: String,
+}
+
+/// 직원 계정 만들기 (대표). 임시 비밀번호는 이때 한 번만
+pub async fn owner_create_staff(
+    ctx: &Ctx,
+    owner: &MerchantUser,
+    input: &NewStaffAccount,
+) -> PResult<IssuedPassword> {
+    owner.require_ready()?;
+    owner.require_owner()?;
+    let (id, _, pw) = insert_account(
+        ctx,
+        owner.merchant_id,
+        &NewMerchantAccount {
+            login_id: input.login_id.clone(),
+            name: input.name.clone(),
+            role: PartnerRole::Staff,
+        },
+        None,
+        Some(owner.id),
+    )
+    .await?;
+    member_event(ctx, owner, id, "create").await?;
+    Ok(IssuedPassword {
+        account: account(ctx, owner.merchant_id, id).await?,
+        temporary_password: pw,
+    })
+}
+
+pub async fn owner_reset_staff(
+    ctx: &Ctx,
+    owner: &MerchantUser,
+    id: Uuid,
+) -> PResult<IssuedPassword> {
+    owner.require_ready()?;
+    staff_target(ctx, owner, id).await?;
+    let (pw, _) = do_reset(ctx, id).await?;
+    member_event(ctx, owner, id, "reset_password").await?;
+    Ok(IssuedPassword {
+        account: account(ctx, owner.merchant_id, id).await?,
+        temporary_password: pw,
+    })
+}
+
+pub async fn owner_set_staff_active(
+    ctx: &Ctx,
+    owner: &MerchantUser,
+    id: Uuid,
+    active: bool,
+) -> PResult<MerchantAccount> {
+    owner.require_ready()?;
+    staff_target(ctx, owner, id).await?;
+    do_set_active(ctx, id, active).await?;
+    member_event(
+        ctx,
+        owner,
+        id,
+        if active { "activate" } else { "deactivate" },
+    )
+    .await?;
+    account(ctx, owner.merchant_id, id).await
 }
 
 #[cfg(test)]

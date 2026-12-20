@@ -83,3 +83,7 @@ input.pin { letter-spacing: .5em; font-size: 20px; text-align: center; }
 .cal .sat { color: #2B5FB8; }
 .savebar { position: sticky; bottom: 0; background: #fff; border: 1px solid var(--color-line-strong); border-radius: 10px; padding: 10px 12px; box-shadow: 0 -4px 16px rgba(0,0,0,.06); }
 .top nav .count { display: inline-block; min-width: 18px; height: 18px; line-height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--color-urgent); color: #fff; font-size: 11px; text-align: center; }
+
+/* 안내 팝업 */
+.popup-backdrop { position: fixed; inset: 0; background: rgba(20, 24, 22, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+.popup { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 420px; box-shadow: 0 12px 40px rgba(0,0,0,.2); }

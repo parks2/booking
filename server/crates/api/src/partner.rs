@@ -12,11 +12,13 @@ use axum::{
 };
 use infra::process::paging::{Page, PageParams};
 use infra::process::partner_auth::{self as pa, MerchantUser};
+use infra::process::partner_auth::{IssuedPassword, MerchantAccount, NewStaffAccount};
 use infra::process::partner_bookings::{
     self as pb, BookingFilter, BookingToday, CalendarDay, CalendarUpdate, PartnerBooking,
     PartnerBookingDetail, PartnerRoom, RejectRequest, RevealedPhone, RoomCalendar,
 };
 use infra::process::partner_coupons::{self as pc, CouponCheck, PinStatus, Redeemed, Redemptions};
+use infra::process::partner_notices::{self as pn, PartnerNotice};
 use infra::process::settlements::{self as st, PartnerSettlement, PartnerSettlementView};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -457,6 +459,205 @@ pub async fn room_calendar_update(
     ))
 }
 
+// ---------------------------------------------------------------- 안내 팝업 (BR-112·113)
+
+/// `partner_notice` 채널을 한 연결로 LISTEN 해 가맹점 id를 화면 연결들에 나눠 준다
+#[derive(Default)]
+pub struct NoticeHub {
+    tx: tokio::sync::OnceCell<tokio::sync::broadcast::Sender<Uuid>>,
+}
+
+impl NoticeHub {
+    async fn subscribe(&self, pool: &sqlx::PgPool) -> tokio::sync::broadcast::Receiver<Uuid> {
+        let tx = self
+            .tx
+            .get_or_init(|| async {
+                let (tx, _) = tokio::sync::broadcast::channel(256);
+                let out = tx.clone();
+                let pool = pool.clone();
+                tokio::spawn(async move {
+                    loop {
+                        match sqlx::postgres::PgListener::connect_with(&pool).await {
+                            Ok(mut l) => {
+                                if let Err(e) = l.listen("partner_notice").await {
+                                    tracing::warn!(error = %e, "partner_notice LISTEN 실패");
+                                } else {
+                                    while let Ok(n) = l.recv().await {
+                                        if let Ok(id) = Uuid::parse_str(n.payload()) {
+                                            let _ = out.send(id);
+                                        }
+                                    }
+                                }
+                            }
+                            Err(e) => tracing::warn!(error = %e, "partner_notice 연결 실패"),
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    }
+                });
+                tx
+            })
+            .await;
+        tx.subscribe()
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NoticeEvent {
+    /// 확인 안 한 팝업 수 (바뀔 때마다)
+    pub unacked: i64,
+}
+
+/// SSE: 처음에 한 번, 그 뒤 안내가 오거나 누가 확인할 때마다 `notice` 이벤트(`{unacked}`).
+/// 30초마다 keep-alive, 1분마다 세션을 다시 확인해 끊긴 세션이면 스트림을 닫는다
+#[utoipa::path(operation_id = "partner_events", get, path = "/api/partner/v1/events", tag = "partner", security(("bearer" = [])),
+    responses((status = 200, description = "text/event-stream: event=notice, data=NoticeEvent")))]
+pub async fn events(
+    State(s): State<AppState>,
+    session: PartnerSession,
+) -> Result<
+    axum::response::sse::Sse<
+        impl futures_util::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>>,
+    >,
+    ApiError,
+> {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    session.user.require_ready()?;
+    let rx = s.notices.subscribe(&s.pool).await;
+    let merchant = session.user.merchant_id;
+    let mut check = tokio::time::interval(std::time::Duration::from_secs(60));
+    check.reset();
+    struct St {
+        rx: tokio::sync::broadcast::Receiver<Uuid>,
+        check: tokio::time::Interval,
+        first: bool,
+    }
+    let st = St {
+        rx,
+        check,
+        first: true,
+    };
+    let ctx = s.ctx.clone();
+    let (uid, sid) = (session.user.id, session.sid);
+    let stream = futures_util::stream::unfold(st, move |mut st| {
+        let ctx = ctx.clone();
+        async move {
+            if !st.first {
+                loop {
+                    tokio::select! {
+                        r = st.rx.recv() => match r {
+                            Ok(id) if id == merchant => break,
+                            Ok(_) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
+                            Err(_) => return None,
+                        },
+                        _ = st.check.tick() => {
+                            if !matches!(pa::session_user(&ctx, uid, sid).await, Ok(Some(_))) {
+                                return None;
+                            }
+                        }
+                    }
+                }
+            }
+            st.first = false;
+            let unacked = pn::unacked_count(&ctx, merchant).await.unwrap_or(0);
+            let ev = Event::default()
+                .event("notice")
+                .json_data(NoticeEvent { unacked })
+                .unwrap_or_else(|_| Event::default().event("notice"));
+            Some((Ok(ev), st))
+        }
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(30))))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct NoticeParams {
+    /// true면 확인 안 한 팝업만 (오래된 것부터)
+    pub unacked: Option<bool>,
+}
+
+#[utoipa::path(operation_id = "partner_notices", get, path = "/api/partner/v1/notices", tag = "partner", security(("bearer" = [])),
+    params(NoticeParams, PageParams), responses((status = 200, body = Page<PartnerNotice>)))]
+pub async fn notices(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Query(q): Query<NoticeParams>,
+    Query(p): Query<PageParams>,
+) -> Result<Json<Page<PartnerNotice>>, ApiError> {
+    Ok(Json(
+        pn::list(&s.ctx, &session.user, q.unacked.unwrap_or(false), &p).await?,
+    ))
+}
+
+/// 팝업 확인 (한 명이 확인하면 모든 화면에서 닫힘)
+#[utoipa::path(operation_id = "partner_notice_ack", post, path = "/api/partner/v1/notices/{id}/ack", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = PartnerNotice)))]
+pub async fn notice_ack(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<PartnerNotice>, ApiError> {
+    Ok(Json(pn::ack(&s.ctx, &session.user, id).await?))
+}
+
+// ---------------------------------------------------------------- 직원 계정 (대표, BR-107)
+
+#[utoipa::path(operation_id = "partner_staff", get, path = "/api/partner/v1/staff", tag = "partner", security(("bearer" = [])),
+    responses((status = 200, body = Vec<MerchantAccount>), (status = 403, body = crate::error::Problem)))]
+pub async fn staff(
+    State(s): State<AppState>,
+    session: PartnerSession,
+) -> Result<Json<Vec<MerchantAccount>>, ApiError> {
+    Ok(Json(pa::owner_list_accounts(&s.ctx, &session.user).await?))
+}
+
+/// 직원 계정 만들기 (대표). 임시 비밀번호는 응답에만
+#[utoipa::path(operation_id = "partner_staff_create", post, path = "/api/partner/v1/staff", tag = "partner", security(("bearer" = [])),
+    request_body = NewStaffAccount,
+    responses((status = 200, body = IssuedPassword), (status = 409, body = crate::error::Problem, description = "LOGIN_ID_TAKEN"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_LOGIN_ID · INVALID_NAME")))]
+pub async fn staff_create(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Json(b): Json<NewStaffAccount>,
+) -> Result<Json<IssuedPassword>, ApiError> {
+    Ok(Json(
+        pa::owner_create_staff(&s.ctx, &session.user, &b).await?,
+    ))
+}
+
+#[utoipa::path(operation_id = "partner_staff_reset", post, path = "/api/partner/v1/staff/{id}/reset-password", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), responses((status = 200, body = IssuedPassword)))]
+pub async fn staff_reset(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<IssuedPassword>, ApiError> {
+    Ok(Json(
+        pa::owner_reset_staff(&s.ctx, &session.user, id).await?,
+    ))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct StaffActive {
+    pub active: bool,
+}
+
+#[utoipa::path(operation_id = "partner_staff_active", put, path = "/api/partner/v1/staff/{id}/active", tag = "partner", security(("bearer" = [])),
+    params(("id" = Uuid, Path)), request_body = StaffActive, responses((status = 200, body = MerchantAccount)))]
+pub async fn staff_active(
+    State(s): State<AppState>,
+    session: PartnerSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<StaffActive>,
+) -> Result<Json<MerchantAccount>, ApiError> {
+    Ok(Json(
+        pa::owner_set_staff_active(&s.ctx, &session.user, id, b.active).await?,
+    ))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/login", post(login))
@@ -476,6 +677,12 @@ pub fn routes() -> Router<AppState> {
         .route("/bookings/{no}/reject", post(booking_reject))
         .route("/bookings/{no}/check-in", post(booking_check_in))
         .route("/bookings/{no}/no-show", post(booking_no_show))
+        .route("/events", get(events))
+        .route("/notices", get(notices))
+        .route("/notices/{id}/ack", post(notice_ack))
+        .route("/staff", get(staff).post(staff_create))
+        .route("/staff/{id}/reset-password", post(staff_reset))
+        .route("/staff/{id}/active", put(staff_active))
         .route("/rooms", get(rooms))
         .route(
             "/rooms/{id}/calendar",

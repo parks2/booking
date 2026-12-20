@@ -119,9 +119,9 @@ sequenceDiagram
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/home` | 오늘 할 일: 승인 대기(남은 시간), 오늘 체크인, 오늘 쿠폰 사용 수, 안 읽은 안내 수 |
-| GET | `/events` | **SSE**. `notice` 이벤트(`partner_notices` 요약). 30초마다 keep-alive (BR-113) |
-| GET | `/notices?unacked=1` | 안내 목록(폴링 대체) |
-| POST | `/notices/{id}/ack` | 팝업 확인 |
+| GET | `/events` | **SSE**. 연결 직후와 안내가 들어오거나 누가 확인할 때마다 `notice` 이벤트 `{unacked}`(DB 트리거 `pg_notify('partner_notice', merchant_id)` → api 한 연결이 LISTEN 해 나눠 줌). 30초마다 keep-alive, 1분마다 세션 재확인(끊긴 세션이면 닫음). 화면은 토큰을 헤더로 보내려고 fetch로 읽고, 끊기면 5초 뒤 다시 잇고 그동안 30초 폴링 (BR-113) ✅ |
+| GET | `/notices?unacked=true&page=` | 안내 목록(확인 안 한 것만은 오래된 것부터, 전체는 최근부터, 확인자 이름) ✅ |
+| POST | `/notices/{id}/ack` | 팝업 확인. 한 명이 확인하면 모든 화면에서 닫힘(멱등, 다른 가맹점 404) ✅ |
 | GET | `/bookings?from=&to=&status=&page=` | 자기 숙소 예약 목록(승인 대기 먼저, 체크인 날짜 순). status = awaiting_approval·confirmed·completed·no_show·cancelled(취소·거절). 이름은 연락처 기간 밖이면 가림 ✅ |
 | GET | `/bookings/{no}` · `/bookings/today` | 상세(할 수 있는 일 `canApprove`·`canCheckIn`·`canReportNoShow`, 이력, 노쇼 신고 마감) · 오늘 요약(승인 대기·가장 빠른 마감·오늘 체크인, 숙소 유무) ✅ |
 | POST | `/bookings/{no}/reveal-phone` | 연락처 원문. BR-109 기간 밖이면 403 `CONTACT_CLOSED`. 열 때마다 `merchant_access_logs(booking_phone_reveal)` ✅ |
@@ -131,7 +131,7 @@ sequenceDiagram
 | POST | `/bookings/{no}/no-show` | 노쇼 신고(직원도, 체크인 시각 ~ 다음 날 12시 KST, 체크인한 예약 불가). 운영자 확인 대기 동안 이용 완료 배치가 건너뛴다. 운영 어드민 `GET /no-show-reports`·`POST /bookings/{no}/no-show-decision {confirm, memo}`(운영·상담, 감사 로그) → `no_show` 또는 평소처럼 이용 완료 ✅ |
 | GET | `/rooms` | 내 직접 계약 객실 ✅ |
 | GET/PUT | `/rooms/{roomTypeId}/calendar?month=` | 재고 수·판매 중지 수정(owner, `{changes:[{date, allotment?, closed?}]}` 한 번에 62일까지, 날짜 순서로 잠금). 요금은 읽기 전용. `sold`보다 적게 줄이면 `422 BELOW_SOLD`, 지난 날짜·요금 없는 날짜 422 `INVALID_CHANGE` ✅ |
-| GET/POST/PUT | `/staff` | 직원 계정(owner) |
+| GET/POST | `/staff` · POST `/staff/{id}/reset-password` · PUT `/staff/{id}/active` | 직원 계정(owner). 대표는 자기 가맹점 **직원**만 만들고(역할은 직원 고정, 임시 비밀번호 한 번)·초기화·정지(세션 바로 끊김). 대표 계정·자기 자신은 403(운영팀). 한 일은 `merchant_account_events`(0021) ✅ |
 | GET/PUT | `/notify-settings` | 이벤트별 채널·방해 금지·문자 전환 시간 |
 | POST | `/contacts` → `POST /contacts/{id}/verify` | 알림 번호 등록(OTP 확인, 최대 3개) |
 
