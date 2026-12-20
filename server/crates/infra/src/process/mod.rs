@@ -29,6 +29,7 @@ pub mod partner_settlements;
 pub mod payments;
 pub mod product_delivery;
 pub mod product_detail;
+pub mod reference_data;
 pub mod refunds;
 pub mod settlements;
 

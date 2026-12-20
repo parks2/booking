@@ -1157,3 +1157,72 @@ export function useSendPartnerNotice(merchantId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "partner-notices", merchantId] }),
   });
 }
+
+// ── 운영 기준 데이터: 메시지 템플릿·약관 ──
+
+export type MessageTemplate = S["MessageTemplate"];
+export type MessageTemplateDetail = S["MessageTemplateDetail"];
+export type MessageTemplateInput = S["MessageTemplateInput"];
+export type MessageTemplatePreview = S["MessageTemplatePreview"];
+export type TermView = S["TermView"];
+export type NewTerm = S["NewTerm"];
+
+export const MESSAGE_CHANNEL_LABELS: Record<string, string> = { alimtalk: "알림톡", sms: "문자", mms: "MMS" };
+export const TERM_KIND_LABELS: Record<string, string> = {
+  service: "이용약관",
+  privacy: "개인정보 처리방침",
+  marketing: "마케팅 수신",
+  refund: "환불 정책",
+  privacy_recipient_refund: "환불 받는 분 개인정보",
+  travel_terms: "여행 상품 약관",
+  minor_notice: "미성년자 안내",
+  privacy_third_party: "개인정보 제3자 제공",
+};
+
+export function useMessageTemplates() {
+  const { api } = useAdmin();
+  return useQuery({ queryKey: ["admin", "message-templates"], queryFn: () => unwrap(api.GET("/api/admin/v1/message-templates")) });
+}
+
+export function useMessageTemplate(code: string) {
+  const { api } = useAdmin();
+  return useQuery({
+    queryKey: ["admin", "message-template", code],
+    queryFn: () => unwrap(api.GET("/api/admin/v1/message-templates/{code}", { params: { path: { code } } })),
+  });
+}
+
+export function useSaveMessageTemplate(code: string) {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MessageTemplateInput) =>
+      unwrap(api.PUT("/api/admin/v1/message-templates/{code}", { params: { path: { code } }, body })),
+    onSuccess: (d) => {
+      qc.setQueryData(["admin", "message-template", code], d);
+      qc.invalidateQueries({ queryKey: ["admin", "message-templates"] });
+    },
+  });
+}
+
+export function usePreviewMessageTemplate(code: string) {
+  const { api } = useAdmin();
+  return useMutation({
+    mutationFn: (body: MessageTemplateInput) =>
+      unwrap(api.POST("/api/admin/v1/message-templates/{code}/preview", { params: { path: { code } }, body })),
+  });
+}
+
+export function useAdminTerms() {
+  const { api } = useAdmin();
+  return useQuery({ queryKey: ["admin", "terms"], queryFn: () => unwrap(api.GET("/api/admin/v1/terms")) });
+}
+
+export function useCreateTerm() {
+  const { api } = useAdmin();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: NewTerm) => unwrap(api.POST("/api/admin/v1/terms", { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "terms"] }),
+  });
+}

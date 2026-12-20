@@ -1369,6 +1369,190 @@
         ]
       }
     },
+    "/api/admin/v1/message-templates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "코드가 보내는 템플릿 전체 (등록 안 된 것은 `missing`)",
+        "operationId": "admin_message_templates",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MessageTemplate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/message-templates/{code}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_message_template",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageTemplateDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "템플릿 저장 (운영). 법무 승인 기록 필수, 새 판으로 바뀌고 이전 문구는 기록에 남는다",
+        "operationId": "admin_save_message_template",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageTemplateDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UNKNOWN_VAR · KAKAO_TEMPLATE_REQUIRED · FALLBACK_REQUIRED · LEGAL_NOTE_REQUIRED · INVALID_BODY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/message-templates/{code}/preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "예시 값으로 채워 본 문구·바이트 (저장하지 않음)",
+        "operationId": "admin_preview_message_template",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageTemplatePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/v1/mms-templates": {
       "get": {
         "tags": [
@@ -3981,6 +4165,88 @@
           },
           "409": {
             "description": "SETTLEMENT_STATE · SAME_ADMIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/terms": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_terms",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TermView"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "약관 새 판 등록 (운영). 원문 HTML을 저장소에 올리고 sha256을 남긴다. 고치지 않고 새 판으로만",
+        "operationId": "admin_create_term",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTerm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_EXISTS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_KIND · INVALID_VERSION · INVALID_BODY · INVALID_EFFECTIVE_AT",
             "content": {
               "application/json": {
                 "schema": {
@@ -10546,6 +10812,221 @@
           }
         }
       },
+      "MessageTemplate": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "recipient",
+          "vars",
+          "quietHours",
+          "missing"
+        ],
+        "properties": {
+          "active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "approvedByLegalAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "fallbackBody": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kakaoTemplateId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "아직 등록 안 됨 → 이 템플릿을 쓰는 발송이 실패한다"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quietHours": {
+            "type": "boolean"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "vars": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "쓸 수 있는 변수 (`{이름}`)"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MessageTemplateDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MessageTemplate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "versions"
+            ],
+            "properties": {
+              "versions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MessageTemplateVersion"
+                },
+                "description": "바꾼 기록 (최근부터)"
+              }
+            }
+          }
+        ]
+      },
+      "MessageTemplateInput": {
+        "type": "object",
+        "required": [
+          "channel",
+          "body"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string",
+            "description": "alimtalk · sms · mms"
+          },
+          "fallbackBody": {
+            "type": "string",
+            "description": "알림톡 실패 때 보낼 문자, MMS면 이미지 실패 때 단문 (없으면 빈 값)"
+          },
+          "kakaoTemplateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "알림톡이면 카카오 검수를 통과한 템플릿 ID"
+          },
+          "legalNote": {
+            "type": "string",
+            "description": "법무 승인 기록 (2~200자, 예: \"법무팀 홍길동 2027-01-05 검토 #12\")"
+          }
+        }
+      },
+      "MessageTemplatePreview": {
+        "type": "object",
+        "required": [
+          "text",
+          "fallback",
+          "bytes",
+          "smsKind",
+          "fallbackBytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "description": "본문 바이트 (EUC-KR 기준)",
+            "minimum": 0
+          },
+          "fallback": {
+            "type": "string"
+          },
+          "fallbackBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "smsKind": {
+            "type": "string",
+            "description": "문자로 보낼 때 sms(90바이트 이하) · lms"
+          },
+          "text": {
+            "type": "string",
+            "description": "예시 값으로 채운 본문"
+          }
+        }
+      },
+      "MessageTemplateVersion": {
+        "type": "object",
+        "required": [
+          "version",
+          "channel",
+          "body",
+          "fallbackBody",
+          "active",
+          "legalNote",
+          "changedBy",
+          "createdAt"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          },
+          "changedBy": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fallbackBody": {
+            "type": "string"
+          },
+          "kakaoTemplateId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "legalNote": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "NewContact": {
         "type": "object",
         "required": [
@@ -10595,6 +11076,37 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "NewTerm": {
+        "type": "object",
+        "required": [
+          "kind",
+          "version",
+          "required",
+          "effectiveAt",
+          "bodyHtml"
+        ],
+        "properties": {
+          "bodyHtml": {
+            "type": "string",
+            "description": "약관 원문 HTML (법률 검토를 마친 최종본)"
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "시행 시각 (지금 이후면 그때부터 고객에게 보임)"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string",
+            "description": "판 이름 (영문 소문자·숫자·`.-`, 예: 2027.01)"
           }
         }
       },
@@ -14572,6 +15084,54 @@
         "properties": {
           "bodyUrl": {
             "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "TermView": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "required",
+          "bodyUrl",
+          "bodySha256",
+          "effectiveAt",
+          "current"
+        ],
+        "properties": {
+          "bodySha256": {
+            "type": "string"
+          },
+          "bodyUrl": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "type": "boolean",
+            "description": "지금 고객에게 보이는 판"
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "id": {
             "type": "string",

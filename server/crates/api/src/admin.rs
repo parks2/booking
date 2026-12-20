@@ -45,6 +45,10 @@ use infra::process::partner_settlements::{
 };
 use infra::process::product_delivery::{self, DeliveryConfig, DeliveryTest};
 use infra::process::product_detail::{self, DetailBlock};
+use infra::process::reference_data::{
+    self as refdata, MessageTemplate, MessageTemplateDetail, MessageTemplateInput,
+    MessageTemplatePreview, NewTerm, TermView,
+};
 use infra::process::settlements::{
     self as st, GenerateResult, SettleAccountInput, SettleAccountView, SettlementDetail,
     SettlementFilter, SettlementList,
@@ -1226,6 +1230,76 @@ pub async fn decide_no_show(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+// ── 운영 기준 데이터: 메시지 템플릿·약관 ──
+
+/// 코드가 보내는 템플릿 전체 (등록 안 된 것은 `missing`)
+#[utoipa::path(operation_id = "admin_message_templates", get, path = "/api/admin/v1/message-templates", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = Vec<MessageTemplate>)))]
+pub async fn message_templates(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<Vec<MessageTemplate>>, ApiError> {
+    Ok(Json(refdata::list_templates(&s.ctx, &a).await?))
+}
+
+#[utoipa::path(operation_id = "admin_message_template", get, path = "/api/admin/v1/message-templates/{code}", tag = "admin", security(("bearer" = [])),
+    params(("code" = String, Path)), responses((status = 200, body = MessageTemplateDetail), (status = 404, body = crate::error::Problem)))]
+pub async fn message_template(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(code): Path<String>,
+) -> Result<Json<MessageTemplateDetail>, ApiError> {
+    Ok(Json(refdata::template_detail(&s.ctx, &a, &code).await?))
+}
+
+/// 템플릿 저장 (운영). 법무 승인 기록 필수, 새 판으로 바뀌고 이전 문구는 기록에 남는다
+#[utoipa::path(operation_id = "admin_save_message_template", put, path = "/api/admin/v1/message-templates/{code}", tag = "admin", security(("bearer" = [])),
+    params(("code" = String, Path)), request_body = MessageTemplateInput,
+    responses((status = 200, body = MessageTemplateDetail),
+              (status = 422, body = crate::error::Problem, description = "UNKNOWN_VAR · KAKAO_TEMPLATE_REQUIRED · FALLBACK_REQUIRED · LEGAL_NOTE_REQUIRED · INVALID_BODY")))]
+pub async fn save_message_template(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Path(code): Path<String>,
+    Json(b): Json<MessageTemplateInput>,
+) -> Result<Json<MessageTemplateDetail>, ApiError> {
+    Ok(Json(refdata::save_template(&s.ctx, &a, &code, &b).await?))
+}
+
+/// 예시 값으로 채워 본 문구·바이트 (저장하지 않음)
+#[utoipa::path(operation_id = "admin_preview_message_template", post, path = "/api/admin/v1/message-templates/{code}/preview", tag = "admin", security(("bearer" = [])),
+    params(("code" = String, Path)), request_body = MessageTemplateInput,
+    responses((status = 200, body = MessageTemplatePreview), (status = 422, body = crate::error::Problem)))]
+pub async fn preview_message_template(
+    Admin(a): Admin,
+    Path(code): Path<String>,
+    Json(b): Json<MessageTemplateInput>,
+) -> Result<Json<MessageTemplatePreview>, ApiError> {
+    Ok(Json(refdata::preview(&a, &code, &b)?))
+}
+
+#[utoipa::path(operation_id = "admin_terms", get, path = "/api/admin/v1/terms", tag = "admin", security(("bearer" = [])),
+    responses((status = 200, body = Vec<TermView>)))]
+pub async fn terms(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+) -> Result<Json<Vec<TermView>>, ApiError> {
+    Ok(Json(refdata::list_terms(&s.ctx, &a).await?))
+}
+
+/// 약관 새 판 등록 (운영). 원문 HTML을 저장소에 올리고 sha256을 남긴다. 고치지 않고 새 판으로만
+#[utoipa::path(operation_id = "admin_create_term", post, path = "/api/admin/v1/terms", tag = "admin", security(("bearer" = [])),
+    request_body = NewTerm,
+    responses((status = 200, body = TermView), (status = 409, body = crate::error::Problem, description = "VERSION_EXISTS"),
+              (status = 422, body = crate::error::Problem, description = "INVALID_KIND · INVALID_VERSION · INVALID_BODY · INVALID_EFFECTIVE_AT")))]
+pub async fn create_term(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    Json(b): Json<NewTerm>,
+) -> Result<Json<TermView>, ApiError> {
+    Ok(Json(refdata::create_term(&s.ctx, &a, &b).await?))
+}
+
 // ── 가맹점 안내 기록·운영자 수동 안내 (BR-114) ──
 
 /// 가맹점에 보낸 안내 (시스템·운영자, 최근부터, 팝업 확인·문자 수)
@@ -1490,6 +1564,16 @@ pub fn routes() -> axum::Router<AppState> {
             "/merchants/{id}/partner-notices",
             get(merchant_partner_notices).post(send_merchant_partner_notice),
         )
+        .route("/message-templates", get(message_templates))
+        .route(
+            "/message-templates/{code}",
+            get(message_template).put(save_message_template),
+        )
+        .route(
+            "/message-templates/{code}/preview",
+            post(preview_message_template),
+        )
+        .route("/terms", get(terms).post(create_term))
         .route("/vendors", get(vendors))
         .route(
             "/merchants/{id}/settle-account",

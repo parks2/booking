@@ -69,6 +69,7 @@ pub fn content_type_for(key: &str) -> &'static str {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("png") => "image/png",
         Some("webp") => "image/webp",
+        Some("html") => "text/html; charset=utf-8",
         _ => "application/octet-stream",
     }
 }

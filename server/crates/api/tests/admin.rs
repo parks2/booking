@@ -1647,3 +1647,118 @@ async fn admin_lists_are_paged(pool: PgPool) {
         .await;
     assert_eq!(s, 400, "음수 쪽은 거절");
 }
+
+/// 운영 기준 데이터: 코드가 보내는 템플릿 목록·검사·법무 승인 기록·이력, 약관 새 판 등록(저장소·sha256)
+#[sqlx::test(migrator = "infra::db::MIGRATOR")]
+async fn message_templates_and_terms_admin(pool: PgPool) {
+    let t = T::new(pool).await;
+    let ops = t.admin("ops@example.com", Role::Ops).await;
+    let cs = t.admin("cs@example.com", Role::Cs).await;
+    let get = |tok: String, uri: &'static str| {
+        let t = &t;
+        async move { t.call("GET", uri, Some(&tok), None, "").await }
+    };
+
+    // 개발 시드는 카탈로그 전부를 덮고, 모두 검사를 통과한다 (변수 목록이 코드와 맞는지)
+    let (s, list) = get(ops.clone(), "/api/admin/v1/message-templates").await;
+    assert_eq!(s, 200, "{list}");
+    let items = list.as_array().unwrap();
+    assert_eq!(items.len(), infra::process::reference_data::CATALOG.len());
+    for it in items {
+        assert_eq!(it["missing"], false, "{}", it["code"]);
+        let (s, b) = t
+            .json(
+                "POST",
+                &format!("/api/admin/v1/message-templates/{}/preview", it["code"].as_str().unwrap()),
+                Some(&ops),
+                json!({ "channel": it["channel"], "kakaoTemplateId": "TPL-TEST", "body": it["body"], "fallbackBody": it["fallbackBody"] }),
+            )
+            .await;
+        assert_eq!(s, 200, "{} {b}", it["code"]);
+    }
+
+    let uri = "/api/admin/v1/message-templates/M-12";
+    let body = json!({ "channel": "sms", "body": "[{service}] {item} 예약이 확정됐어요. 예약번호 {booking_no}", "legalNote": "" });
+    let (s, b) = t.json("PUT", uri, Some(&ops), body.clone()).await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("LEGAL_NOTE_REQUIRED")));
+    let (s, b) = t
+        .json(
+            "PUT",
+            uri,
+            Some(&ops),
+            json!({ "channel": "sms", "body": "{code_fmt}", "legalNote": "법무 검토 #1" }),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("UNKNOWN_VAR")));
+    let (s, b) = t
+        .json(
+            "PUT",
+            uri,
+            Some(&ops),
+            json!({ "channel": "alimtalk", "body": "{item}", "legalNote": "법무 검토 #1" }),
+        )
+        .await;
+    assert_eq!(
+        (s, b["code"].as_str()),
+        (422, Some("KAKAO_TEMPLATE_REQUIRED"))
+    );
+    let mut ok = body.clone();
+    ok["legalNote"] = json!("법무팀 2027-01-05 검토 #12");
+    let (s, _) = t.json("PUT", uri, Some(&cs), ok.clone()).await;
+    assert_eq!(s, 403);
+    let (s, b) = t.json("PUT", uri, Some(&ops), ok).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["version"], 2);
+    assert_eq!(b["versions"][0]["legalNote"], "법무팀 2027-01-05 검토 #12");
+    assert_eq!(b["versions"][0]["changedBy"], "ops@example.com");
+    let (s, _) = t
+        .call(
+            "GET",
+            "/api/admin/v1/message-templates/M-99",
+            Some(&ops),
+            None,
+            "",
+        )
+        .await;
+    assert_eq!(s, 404);
+
+    // 약관: 지난 시행 시각 422 → 등록(저장소 원문 sha256 일치) → 같은 판 409
+    let future = (chrono::Utc::now() + chrono::Duration::days(7)).to_rfc3339();
+    let term = |eff: &str| json!({ "kind": "service", "version": "2027.01", "required": true, "effectiveAt": eff, "bodyHtml": "<h1>서비스 이용약관</h1><p>제1조 목적 …</p>" });
+    let (s, b) = t
+        .json(
+            "POST",
+            "/api/admin/v1/terms",
+            Some(&ops),
+            term("2020-01-01T00:00:00Z"),
+        )
+        .await;
+    assert_eq!((s, b["code"].as_str()), (422, Some("INVALID_EFFECTIVE_AT")));
+    let (s, b) = t
+        .json("POST", "/api/admin/v1/terms", Some(&ops), term(&future))
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["current"], false, "시행 전");
+    let url = b["bodyUrl"].as_str().unwrap();
+    let key = url
+        .split_once("terms/")
+        .map(|(_, k)| format!("terms/{k}"))
+        .unwrap();
+    let stored = t.st.ctx.ext.storage.get(&key).await.unwrap().unwrap();
+    use sha2::Digest;
+    assert_eq!(
+        hex::encode(sha2::Sha256::digest(&stored)),
+        b["bodySha256"].as_str().unwrap()
+    );
+    let (s, b) = t
+        .json("POST", "/api/admin/v1/terms", Some(&ops), term(&future))
+        .await;
+    assert_eq!((s, b["code"].as_str()), (409, Some("VERSION_EXISTS")));
+    let (s, list) = get(cs.clone(), "/api/admin/v1/terms").await;
+    assert_eq!(s, 200);
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["version"] == "2027.01"));
+}

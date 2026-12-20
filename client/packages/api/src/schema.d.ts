@@ -360,6 +360,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/message-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 코드가 보내는 템플릿 전체 (등록 안 된 것은 `missing`) */
+        get: operations["admin_message_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/message-templates/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_message_template"];
+        /** 템플릿 저장 (운영). 법무 승인 기록 필수, 새 판으로 바뀌고 이전 문구는 기록에 남는다 */
+        put: operations["admin_save_message_template"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/message-templates/{code}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 예시 값으로 채워 본 문구·바이트 (저장하지 않음) */
+        post: operations["admin_preview_message_template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/mms-templates": {
         parameters: {
             query?: never;
@@ -1141,6 +1192,23 @@ export interface paths {
         put?: never;
         /** 지급 완료 (재무, 확정자와 다른 사람): 원장 merchant_payout 기록 */
         post: operations["admin_mark_settlement_paid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_terms"];
+        put?: never;
+        /** 약관 새 판 등록 (운영). 원문 HTML을 저장소에 올리고 sha256을 남긴다. 고치지 않고 새 판으로만 */
+        post: operations["admin_create_term"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3252,6 +3320,64 @@ export interface components {
             senderName: string;
             templateCode: string;
         };
+        MessageTemplate: {
+            active?: boolean | null;
+            /** Format: date-time */
+            approvedByLegalAt?: string | null;
+            body?: string | null;
+            channel?: string | null;
+            code: string;
+            fallbackBody?: string | null;
+            kakaoTemplateId?: string | null;
+            /** @description 아직 등록 안 됨 → 이 템플릿을 쓰는 발송이 실패한다 */
+            missing: boolean;
+            name: string;
+            quietHours: boolean;
+            recipient: string;
+            /** @description 쓸 수 있는 변수 (`{이름}`) */
+            vars: string[];
+            /** Format: int32 */
+            version?: number | null;
+        };
+        MessageTemplateDetail: components["schemas"]["MessageTemplate"] & {
+            /** @description 바꾼 기록 (최근부터) */
+            versions: components["schemas"]["MessageTemplateVersion"][];
+        };
+        MessageTemplateInput: {
+            active?: boolean;
+            body: string;
+            /** @description alimtalk · sms · mms */
+            channel: string;
+            /** @description 알림톡 실패 때 보낼 문자, MMS면 이미지 실패 때 단문 (없으면 빈 값) */
+            fallbackBody?: string;
+            /** @description 알림톡이면 카카오 검수를 통과한 템플릿 ID */
+            kakaoTemplateId?: string | null;
+            /** @description 법무 승인 기록 (2~200자, 예: "법무팀 홍길동 2027-01-05 검토 #12") */
+            legalNote?: string;
+        };
+        MessageTemplatePreview: {
+            /** @description 본문 바이트 (EUC-KR 기준) */
+            bytes: number;
+            fallback: string;
+            fallbackBytes: number;
+            /** @description 문자로 보낼 때 sms(90바이트 이하) · lms */
+            smsKind: string;
+            /** @description 예시 값으로 채운 본문 */
+            text: string;
+        };
+        MessageTemplateVersion: {
+            active: boolean;
+            body: string;
+            changedBy: string;
+            channel: string;
+            /** Format: date-time */
+            createdAt: string;
+            fallbackBody: string;
+            kakaoTemplateId?: string | null;
+            legalNote: string;
+            /** Format: int32 */
+            version: number;
+        };
         NewContact: {
             /** @description 받는 분 이름·역할 (예: 대표 휴대폰, 프런트) */
             name: string;
@@ -3267,6 +3393,19 @@ export interface components {
             /** @description 영문 소문자·숫자·`.`·`_`·`-` 4~40자 */
             loginId: string;
             name: string;
+        };
+        NewTerm: {
+            /** @description 약관 원문 HTML (법률 검토를 마친 최종본) */
+            bodyHtml: string;
+            /**
+             * Format: date-time
+             * @description 시행 시각 (지금 이후면 그때부터 고객에게 보임)
+             */
+            effectiveAt: string;
+            kind: string;
+            required: boolean;
+            /** @description 판 이름 (영문 소문자·숫자·`.-`, 예: 2027.01) */
+            version: string;
         };
         NoShowDecision: {
             /** @description true: 노쇼 확정(정산 포함) · false: 노쇼 아님(평소처럼 이용 완료) */
@@ -4631,6 +4770,20 @@ export interface components {
             required: boolean;
             version: string;
         };
+        TermView: {
+            bodySha256: string;
+            bodyUrl: string;
+            createdBy?: string | null;
+            /** @description 지금 고객에게 보이는 판 */
+            current: boolean;
+            /** Format: date-time */
+            effectiveAt: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            required: boolean;
+            version: string;
+        };
         TestSendRequest: {
             /** @description 운영자 휴대폰 번호 */
             phone: string;
@@ -5577,6 +5730,121 @@ export interface operations {
                 };
             };
             /** @description INVALID_BANK · INVALID_ACCOUNT · INVALID_HOLDER · HOLDER_MISMATCH · ACCOUNT_NOT_FOUND */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_message_templates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageTemplate"][];
+                };
+            };
+        };
+    };
+    admin_message_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageTemplateDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_save_message_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageTemplateInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageTemplateDetail"];
+                };
+            };
+            /** @description UNKNOWN_VAR · KAKAO_TEMPLATE_REQUIRED · FALLBACK_REQUIRED · LEGAL_NOTE_REQUIRED · INVALID_BODY */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_preview_message_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageTemplateInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageTemplatePreview"];
+                };
+            };
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7114,6 +7382,66 @@ export interface operations {
             };
             /** @description SETTLEMENT_STATE · SAME_ADMIN */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_terms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermView"][];
+                };
+            };
+        };
+    };
+    admin_create_term: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTerm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermView"];
+                };
+            };
+            /** @description VERSION_EXISTS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description INVALID_KIND · INVALID_VERSION · INVALID_BODY · INVALID_EFFECTIVE_AT */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

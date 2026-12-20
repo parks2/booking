@@ -28,6 +28,8 @@ export function Shell() {
         <NavLink to="/products">상품</NavLink>
         <NavLink to="/mms-templates">바코드 이미지 생성기</NavLink>
         <NavLink to="/banned-words">금칙어</NavLink>
+        <NavLink to="/message-templates">메시지 템플릿</NavLink>
+        <NavLink to="/terms">약관</NavLink>
         <div className="who">
           <span>{me.data.email}</span>
           <span className="badge">{ROLE[me.data.role] ?? me.data.role}</span>
